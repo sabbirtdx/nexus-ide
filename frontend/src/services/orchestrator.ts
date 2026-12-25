@@ -58,3 +58,39 @@ export function approveOrchestratorPlan(id: string): Promise<OrchestratorPlan> {
 export function cancelOrchestratorPlan(id: string): Promise<OrchestratorPlan> {
   return request<OrchestratorPlan>('/orchestrator/plans/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
 }
+
+
+export type AgentNodeRun = {
+  node_id: string
+  role: string
+  title: string
+  description: string
+  depends_on: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'cancelled'
+  result: string | null
+  error: string | null
+  sequence_index: number
+}
+export type AgentRun = {
+  id: string
+  plan_id: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  execution_provider: string
+  execution_model: string
+  error: string | null
+  nodes: AgentNodeRun[]
+  events: { id: number; node_id: string | null; event_type: string; message: string; created_at: string }[]
+}
+
+export function executeOrchestratorPlan(id: string): Promise<AgentRun> {
+  return request<AgentRun>('/orchestrator/plans/' + encodeURIComponent(id) + '/execute', { method: 'POST' })
+}
+export function getAgentRun(id: string): Promise<AgentRun> {
+  return request<AgentRun>('/orchestrator/runs/' + encodeURIComponent(id))
+}
+export function getPlanRun(id: string): Promise<AgentRun> {
+  return request<AgentRun>('/orchestrator/plans/' + encodeURIComponent(id) + '/run')
+}
+export function cancelAgentRun(id: string): Promise<AgentRun> {
+  return request<AgentRun>('/orchestrator/runs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+}
