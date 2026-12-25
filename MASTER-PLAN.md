@@ -223,3 +223,8 @@ Implemented with migration `010_orchestrator_run_retries.sql`:
 - The AI Agents page shows the attempt number and exposes Retry unsuccessful agents.
 
 Latest CI run #290 passed 109 backend tests and the frontend TypeScript check/production build. Real local-model concurrency and Windows/Android runtime validation remain outstanding.
+
+
+## Proposal-linked QA evidence
+
+Terminal command requests may optionally reference a code proposal. The backend accepts the link only when the proposal is already applied and belongs to the same project. The command remains pending until separately approved and run. The execution record stores the proposal reference, exact argv, exit code, bounded output, timestamps, and audit events. The Proposal Review page links applied proposals to the Terminal page, preselecting the project and proposal. A successful command is recorded as execution evidence; it does not automatically certify code correctness.
