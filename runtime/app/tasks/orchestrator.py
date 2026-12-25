@@ -6,6 +6,8 @@ from collections import defaultdict, deque
 from uuid import uuid4
 from app.providers import ollama, openai_compatible
 from app.providers.registry import route_local_model
+from app.projects.service import get_project
+from app.tasks.context import build_task_prompt
 
 ROLES = {"planner", "architect", "frontend", "backend", "database", "security", "qa", "reviewer"}
 MAX_NODES = 12
@@ -98,14 +100,18 @@ def build_planner_prompt(user_prompt: str) -> str:
     )
 
 async def create_local_plan(user_prompt: str, preferred_provider: str | None = None,
-                            model_name: str | None = None) -> dict:
+                            model_name: str | None = None, project_id: str | None = None) -> dict:
     normalized = user_prompt.strip()
     if not normalized or len(normalized) > MAX_PROMPT:
         raise ValueError(f"Prompt must contain 1 to {MAX_PROMPT} characters.")
+    if project_id is not None:
+        get_project(project_id)
+    planning_context = build_task_prompt(normalized, project_id)
     route = await route_local_model(task_type="planning", preferred_provider=preferred_provider,
                                     model_name=model_name)
     adapter = ollama if route["provider"] == "ollama" else openai_compatible
-    response = await adapter.generate(route["model"], build_planner_prompt(normalized))
+    response = await adapter.generate(route["model"], build_planner_prompt(planning_context))
     plan = validate_plan(response["response"], normalized)
     plan["model"] = {"provider": route["provider"], "name": route["model"], "scope": "local_device"}
+    plan["project_id"] = project_id
     return plan
