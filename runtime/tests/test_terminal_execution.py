@@ -120,3 +120,19 @@ def test_workspace_without_hardlinks_passes_safety_scan(tmp_path):
     project.mkdir()
     (project / "source.py").write_text("print('safe')", encoding="utf-8")
     _assert_workspace_has_no_external_hardlinks(project)
+
+
+def test_only_one_terminal_command_can_run_per_project(client):
+    from app.tasks.terminal_execution import (
+        create_execution, approve_execution, _start_execution,
+        TerminalExecutionStateError, recover_interrupted_executions,
+    )
+    project = create_project(client)
+    first = create_execution(project["id"], "python --version")
+    second = create_execution(project["id"], "node --version")
+    approve_execution(first["id"])
+    approve_execution(second["id"])
+    _start_execution(first["id"])
+    with pytest.raises(TerminalExecutionStateError, match="already running"):
+        _start_execution(second["id"])
+    assert recover_interrupted_executions() == 1
