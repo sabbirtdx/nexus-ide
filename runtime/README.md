@@ -145,3 +145,12 @@ Migration `006_orchestrator_runs.sql` stores run and node state. Agents run sequ
 The planner request accepts optional `project_id`. The selected project is read through the existing workspace policy service and bounded source-context collector. Only approved text/source types are included; secret-like names and credential markers are excluded. Project files are explicitly treated as untrusted reference data. Specialist agents receive a bounded project snapshot and bounded dependency reports. Plans store the project association locally; deleting a project sets the plan's project reference to null.
 
 Project context is read-only. It does not grant agents filesystem write, terminal, network, or tool permissions.
+
+
+## Agent-run code proposals
+
+Successful agent runs linked to a local project can generate proposals:
+- `GET /api/v1/orchestrator/runs/{run_id}/proposals`
+- `POST /api/v1/orchestrator/runs/{run_id}/proposals/generate`
+
+Migration `008_agent_run_proposals.sql` allows a proposal to belong to exactly one completed task or successful agent run. Run-backed proposals reuse the existing safe path/type/credential validation, original-file snapshot, pending review, explicit approval, and SHA-256-guarded Apply workflow. They are displayed in the existing Proposal Review page at `/agents/runs/{run_id}/proposals`. No proposal is applied automatically.
