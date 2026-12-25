@@ -55,17 +55,18 @@ async def approve_task_record(task_id: UUID) -> dict:
         raise HTTPException(status_code=404, detail="Task not found.") from exc
     except TaskStateConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    cancel_execution(str(task_id))
 
 
 @router.post("/{task_id}/cancel", response_model=TaskResponse)
 async def cancel_task_record(task_id: UUID) -> dict:
     try:
-        return cancel_task(str(task_id))
+        updated = cancel_task(str(task_id))
     except TaskNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Task not found.") from exc
     except TaskStateConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    cancel_execution(str(task_id))
+    return updated
 
 
 @router.post("/{task_id}/execute", response_model=TaskResponse, status_code=status.HTTP_202_ACCEPTED)
