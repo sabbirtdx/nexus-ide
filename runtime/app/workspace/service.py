@@ -43,7 +43,10 @@ class UnsupportedTextFileError(Exception):
 def _project_root(project_id: str) -> Path:
     project = get_project(project_id)
     workspace_root = get_workspace_root().expanduser().resolve()
-    project_root = (workspace_root / project["workspace_path"]).resolve(strict=True)
+    try:
+        project_root = (workspace_root / project["workspace_path"]).resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Project workspace directory was not found.") from exc
 
     if project_root == workspace_root or workspace_root not in project_root.parents:
         raise InvalidWorkspacePathError("Project workspace is outside the configured root.")
@@ -72,7 +75,7 @@ def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = Fals
 
     candidate = root
     for part in parts:
-        if part in IGNORED_NAMES or part.startswith(".env"):
+        if part.casefold() in IGNORED_NAMES or part.casefold().startswith(".env"):
             raise InvalidWorkspacePathError("This workspace path is excluded by policy.")
         candidate = candidate / part
         if candidate.is_symlink():
@@ -95,9 +98,10 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
         raise WorkspaceEntryNotFoundError("Requested workspace path is not a directory.")
 
     entries = []
+    truncated = False
     with os.scandir(directory) as iterator:
         for entry in iterator:
-            if entry.name in IGNORED_NAMES or entry.name.startswith(".env"):
+            if entry.name.casefold() in IGNORED_NAMES or entry.name.casefold().startswith(".env"):
                 continue
             if entry.is_symlink():
                 continue
@@ -113,6 +117,10 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
             else:
                 continue
 
+            if len(entries) >= MAX_DIRECTORY_ENTRIES:
+                truncated = True
+                break
+
             relative_entry = path.relative_to(root).as_posix()
             entries.append({
                 "name": entry.name,
@@ -123,7 +131,6 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
             })
 
     entries.sort(key=lambda item: (item["kind"] != "directory", item["name"].casefold()))
-    truncated = len(entries) > MAX_DIRECTORY_ENTRIES
     return {
         "project_id": project_id,
         "current_path": relative_path.replace("\\", "/").strip("/"),
@@ -132,7 +139,7 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
             if relative_path and PurePosixPath(relative_path.replace("\\", "/")).parent.as_posix() != "."
             else None
         ),
-        "entries": entries[:MAX_DIRECTORY_ENTRIES],
+        "entries": entries,
         "truncated": truncated,
     }
 
