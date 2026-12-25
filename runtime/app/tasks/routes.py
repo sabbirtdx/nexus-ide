@@ -14,9 +14,12 @@ from app.tasks.service import (
     approve_task,
     cancel_task,
     create_task,
+    start_task,
     get_task,
     list_tasks,
 )
+from app.tasks.execution import cancel_execution, launch_task
+from app.providers.registry import route_local_model
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
@@ -52,6 +55,7 @@ async def approve_task_record(task_id: UUID) -> dict:
         raise HTTPException(status_code=404, detail="Task not found.") from exc
     except TaskStateConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    cancel_execution(str(task_id))
 
 
 @router.post("/{task_id}/cancel", response_model=TaskResponse)
@@ -61,4 +65,38 @@ async def cancel_task_record(task_id: UUID) -> dict:
     except TaskNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Task not found.") from exc
     except TaskStateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/{task_id}/execute", response_model=TaskResponse, status_code=status.HTTP_202_ACCEPTED)
+async def execute_task_record(task_id: UUID) -> dict:
+    """Start one approved task using a discovered local model only."""
+    try:
+        task = get_task(str(task_id))
+        if task["status"] != "queued":
+            raise TaskStateConflictError(
+                f"Only queued tasks can execute; current status is '{task['status']}'."
+            )
+        route = await route_local_model(task_type="chat")
+        started = start_task(
+            str(task_id),
+            route["provider"],
+            route["model"],
+        )
+        try:
+            launch_task(str(task_id), route["provider"], route["model"])
+        except Exception as exc:
+            from app.tasks.service import fail_task
+
+            fail_task(str(task_id), str(exc))
+            raise HTTPException(
+                status_code=500,
+                detail="The local task could not be scheduled.",
+            ) from exc
+        return started
+    except TaskNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Task not found.") from exc
+    except TaskStateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LookupError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
