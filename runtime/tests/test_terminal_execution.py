@@ -18,12 +18,13 @@ def create_project(client):
 
 def test_command_parser_uses_argument_vectors_without_shell():
     from app.tasks.terminal_execution import parse_command
+    assert parse_command("./.venv/bin/python -m pytest") == ["./.venv/bin/python", "-m", "pytest"]
     assert parse_command('python -m pytest "tests/test_one.py" -q') == [
         "python", "-m", "pytest", "tests/test_one.py", "-q"
     ]
 
 @pytest.mark.parametrize("command", [
-    "", "bash -c 'echo unsafe'", "sh -c whoami", "/tmp/python -m pytest", "./python -m pytest", "powershell -Command whoami",
+    "", "bash -c 'echo unsafe'", "sh -c whoami", "/tmp/python -m pytest", "../python -m pytest", "C:\\python.exe -m pytest", "powershell -Command whoami",
     "cmd /c dir", "rm -rf .", "curl https://example.com", "python -c 'unterminated",
 ])
 def test_command_parser_rejects_shells_and_unapproved_executables(command):
