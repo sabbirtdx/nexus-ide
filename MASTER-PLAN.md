@@ -153,3 +153,12 @@ Implemented on `feat/frontend-foundation`:
 - Invalid model output is rejected. No plan persistence, agent spawning, file writes, terminal execution, or scheduler is implemented by this milestone.
 
 **Not yet implemented:** persistent plan lifecycle, specialist agent execution, approval-gated node scheduling, workspace isolation per agent, conflict-aware merge, evidence collection, and frontend plan-review UI. Do not describe this milestone as autonomous multi-agent execution.
+
+
+## Orchestrator persistence milestone
+
+Added SQLite-backed plan persistence using migration `005_orchestrator_plans.sql`. Generated plans, bounded nodes, dependency lists, model metadata, topological order, and audit events are stored locally. Added plan list/detail endpoints and explicit approve/cancel transitions. Approval records consent for a future execution stage but does **not** start an agent, enable a node, write a file, or run a command. All node records remain `planned` with `execution_enabled=0`.
+
+The AI Agents page now submits a goal to the local planner and renders the validated dependency order. The current page shows the generated plan; persistent plan history endpoints are available but are not yet surfaced as a full history browser.
+
+Latest verification: CI run #192 passed backend tests and frontend typecheck/production build for the read-only planner foundation. CI for the persistence milestone is tracked separately and must pass before calling it verified.
