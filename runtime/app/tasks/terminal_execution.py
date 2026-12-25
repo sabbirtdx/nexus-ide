@@ -53,7 +53,9 @@ def parse_command(command: str) -> list[str]:
         raise InvalidTerminalCommandError("Command must contain between 1 and 64 arguments.")
     if any(not item or len(item) > MAX_ARGUMENT_CHARS or "\x00" in item for item in argv):
         raise InvalidTerminalCommandError("Command arguments must be non-empty and at most 2048 characters.")
-    executable = Path(argv[0]).name.casefold()
+    if "/" in argv[0] or "\\" in argv[0]:
+        raise InvalidTerminalCommandError("Use an allowlisted executable name, not an executable path.")
+    executable = argv[0].casefold()
     if executable not in _ALLOWED_EXECUTABLES:
         raise InvalidTerminalCommandError(
             "This command is not in the supported build/test tool allowlist. Shells and arbitrary executables are disabled."
@@ -81,6 +83,9 @@ def build_sandbox_argv(project_root: Path, argv: list[str]) -> list[str]:
         bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-pid", "--unshare-net",
         "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL",
+        "--rlimit", "RLIMIT_CPU", "240", "240",
+        "--rlimit", "RLIMIT_FSIZE", "67108864", "67108864",
+        "--rlimit", "RLIMIT_NOFILE", "128", "128",
         "--ro-bind", "/usr", "/usr",
         "--ro-bind", "/etc", "/etc",
     ]
