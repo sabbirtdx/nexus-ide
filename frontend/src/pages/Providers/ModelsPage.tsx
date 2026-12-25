@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Activity, Cpu, MessageSquare, RefreshCw, Send, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
-import { getOllamaModels, getOllamaStatus, OllamaModel, OllamaStatus, sendOllamaPrompt } from '../../services/providers'
+import {
+  CompatibleStatus,
+  getCompatibleModels,
+  getCompatibleStatus,
+  getOllamaModels,
+  getOllamaStatus,
+  LocalProvider,
+  OllamaModel,
+  OllamaStatus,
+  sendCompatiblePrompt,
+  sendOllamaPrompt,
+} from '../../services/providers'
+
+type AvailableModel = { name: string; size: number | null }
+type ProviderStatus = OllamaStatus | CompatibleStatus
 
 function formatBytes(bytes: number | null): string {
   if (bytes === null) return 'Size unavailable'
@@ -13,8 +27,9 @@ function formatBytes(bytes: number | null): string {
 }
 
 export default function ModelsPage() {
-  const [status, setStatus] = useState<OllamaStatus | null>(null)
-  const [models, setModels] = useState<OllamaModel[]>([])
+  const [provider, setProvider] = useState<LocalProvider>('ollama')
+  const [status, setStatus] = useState<ProviderStatus | null>(null)
+  const [models, setModels] = useState<AvailableModel[]>([])
   const [selectedModel, setSelectedModel] = useState('')
   const [prompt, setPrompt] = useState('')
   const [reply, setReply] = useState('')
@@ -22,18 +37,29 @@ export default function ModelsPage() {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [duration, setDuration] = useState<number | null>(null)
+  const [tokens, setTokens] = useState<number | null>(null)
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback(async (selectedProvider: LocalProvider, signal?: AbortSignal) => {
     setError('')
+    setReply('')
+    setTokens(null)
     try {
-      const nextStatus = await getOllamaStatus(signal)
+      const nextStatus = selectedProvider === 'ollama'
+        ? await getOllamaStatus(signal)
+        : await getCompatibleStatus(signal)
       if (signal?.aborted) return
       setStatus(nextStatus)
       if (nextStatus.status === 'connected') {
-        const available = await getOllamaModels(signal)
+        const available = selectedProvider === 'ollama'
+          ? await getOllamaModels(signal)
+          : await getCompatibleModels(signal)
         if (signal?.aborted) return
-        setModels(available)
-        setSelectedModel(current => available.some(model => model.name === current) ? current : available[0]?.name ?? '')
+        const normalized = available.map((model: OllamaModel | { name: string }) => ({
+          name: model.name,
+          size: 'size' in model && typeof model.size === 'number' ? model.size : null,
+        }))
+        setModels(normalized)
+        setSelectedModel(current => normalized.some(model => model.name === current) ? current : normalized[0]?.name ?? '')
       } else {
         setModels([])
         setSelectedModel('')
@@ -42,7 +68,8 @@ export default function ModelsPage() {
       if (!signal?.aborted) {
         setStatus(null)
         setModels([])
-        setError(reason instanceof Error ? reason.message : 'Could not inspect Ollama.')
+        setSelectedModel('')
+        setError(reason instanceof Error ? reason.message : 'Could not inspect the local provider.')
       }
     } finally {
       if (!signal?.aborted) setLoading(false)
@@ -51,9 +78,10 @@ export default function ModelsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    void refresh(controller.signal)
+    setLoading(true)
+    void refresh(provider, controller.signal)
     return () => controller.abort()
-  }, [refresh])
+  }, [provider, refresh])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -62,10 +90,17 @@ export default function ModelsPage() {
     setError('')
     setReply('')
     setDuration(null)
+    setTokens(null)
     try {
-      const result = await sendOllamaPrompt(selectedModel, prompt.trim())
-      setReply(result.response)
-      setDuration(result.total_duration)
+      if (provider === 'ollama') {
+        const result = await sendOllamaPrompt(selectedModel, prompt.trim())
+        setReply(result.response)
+        setDuration(result.total_duration)
+      } else {
+        const result = await sendCompatiblePrompt(selectedModel, prompt.trim())
+        setReply(result.response)
+        setTokens(result.total_tokens)
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Local model request failed.')
     } finally {
@@ -73,42 +108,52 @@ export default function ModelsPage() {
     }
   }
 
+  const providerName = provider === 'ollama' ? 'Ollama' : 'LM Studio / llama.cpp'
+  const endpoint = provider === 'ollama' ? 'http://127.0.0.1:11434' : 'http://127.0.0.1:1234/v1'
+
   return (
     <section className="page-shell">
       <div className="page-heading">
         <span className="page-icon"><Cpu size={21} /></span>
-        <div><p className="section-kicker">AI ECOSYSTEM · LOCAL INFERENCE</p><h1>AI APIs & Models</h1><p>Connect to Ollama running on this device. No hosted AI provider is called.</p></div>
+        <div><p className="section-kicker">AI ECOSYSTEM · LOCAL INFERENCE</p><h1>AI APIs & Models</h1><p>Connect to local inference servers. Hosted AI providers are not called.</p></div>
       </div>
 
       <section className="settings-panel provider-panel">
-        <div className="settings-heading">
-          <div><h2>Ollama · Local Provider</h2><p>Default endpoint: http://127.0.0.1:11434</p></div>
+        <div className="settings-heading"><div><h2>Local provider</h2><p>Choose the inference server running on this device.</p></div><Activity size={18} /></div>
+        <div className="provider-switch" role="group" aria-label="Local AI provider">
+          <button className={provider === 'ollama' ? 'active' : ''} onClick={() => setProvider('ollama')} aria-pressed={provider === 'ollama'}>Ollama</button>
+          <button className={provider === 'openai_compatible' ? 'active' : ''} onClick={() => setProvider('openai_compatible')} aria-pressed={provider === 'openai_compatible'}>LM Studio / llama.cpp</button>
+        </div>
+        <div className="settings-heading provider-status-heading">
+          <div><h2>{providerName}</h2><p>Default endpoint: {endpoint}</p></div>
           <span className={`provider-state ${status?.status === 'connected' ? 'is-connected' : 'is-offline'}`}>{status?.status === 'connected' ? <Wifi size={13} /> : <WifiOff size={13} />}{loading ? 'Checking' : status?.status === 'connected' ? 'Connected' : 'Offline'}</span>
         </div>
         <div className="provider-metrics">
-          <div><span>Provider</span><strong>Ollama</strong></div>
+          <div><span>Provider</span><strong>{providerName}</strong></div>
           <div><span>Available models</span><strong>{status?.model_count ?? 0}</strong></div>
           <div><span>Inference</span><strong>Local device</strong></div>
         </div>
-        <div className="provider-actions"><button className="secondary-button" onClick={() => { setLoading(true); void refresh() }} disabled={loading}><RefreshCw size={14} /> Refresh connection</button></div>
+        <div className="provider-actions"><button className="secondary-button" onClick={() => { setLoading(true); void refresh(provider) }} disabled={loading}><RefreshCw size={14} /> Refresh connection</button></div>
         {error && <p className="inline-notice" role="alert">{error}</p>}
-        {!loading && status?.status !== 'connected' && <p className="provider-help">Ollama is not reachable. Install Ollama, start its local service, and download a model before testing local inference. On Android, Ollama desktop support is not assumed.</p>}
+        {!loading && status?.status !== 'connected' && <p className="provider-help">{provider === 'ollama'
+          ? 'Ollama is not reachable. Install Ollama, start its local service, and download a model before testing local inference.'
+          : 'No compatible local server found. Start LM Studio local server or llama.cpp server with its OpenAI-compatible API enabled.'}</p>}
       </section>
 
       <section className="settings-panel provider-panel">
-        <div className="settings-heading"><div><h2>Installed local models</h2><p>Models discovered from the local Ollama service.</p></div><Activity size={18} /></div>
+        <div className="settings-heading"><div><h2>Installed local models</h2><p>Models discovered from {providerName}.</p></div><Cpu size={18} /></div>
         {models.length === 0 ? <p className="task-empty">No local models discovered.</p> : <div className="model-list">{models.map(model => <button key={model.name} className={`model-row ${selectedModel === model.name ? 'selected' : ''}`} onClick={() => setSelectedModel(model.name)}><span className="model-symbol"><Cpu size={16} /></span><span className="model-name"><strong>{model.name}</strong><small>{formatBytes(model.size)}</small></span><span className="model-choice">{selectedModel === model.name ? 'Selected' : 'Select'}</span></button>)}</div>}
       </section>
 
       <section className="settings-panel provider-panel">
         <div className="settings-heading"><div><h2>Test local inference</h2><p>Send a direct prompt to the selected local model.</p></div><MessageSquare size={18} /></div>
         <form className="provider-chat" onSubmit={submit}>
-          <label className="field-label" htmlFor="ollama-prompt">Prompt</label>
-          <textarea id="ollama-prompt" rows={4} maxLength={20000} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Ask your local model something..." />
+          <label className="field-label" htmlFor="local-model-prompt">Prompt</label>
+          <textarea id="local-model-prompt" rows={4} maxLength={20000} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Ask your local model something..." />
           <div className="provider-actions"><span>{selectedModel || 'Select an installed model first'}</span><button className="primary-button" type="submit" disabled={!selectedModel || !prompt.trim() || sending}>{sending ? 'Generating…' : 'Send prompt'} <Send size={13} /></button></div>
         </form>
-        {reply && <div className="provider-reply"><div><strong>Local model response</strong>{duration !== null && <small>{(duration / 1_000_000_000).toFixed(2)}s total duration</small>}</div><p>{reply}</p></div>}
-        <p className="privacy-note"><ShieldCheck size={14} /> Prompt is sent only to the configured loopback Ollama endpoint. This test does not execute a project task or edit files.</p>
+        {reply && <div className="provider-reply"><div><strong>Local model response</strong>{duration !== null && <small>{(duration / 1_000_000_000).toFixed(2)}s total duration</small>}{tokens !== null && <small>{tokens} tokens</small>}</div><p>{reply}</p></div>}
+        <p className="privacy-note"><ShieldCheck size={14} /> Prompt is sent only to the selected loopback provider endpoint. This test does not execute a project task or edit files.</p>
       </section>
     </section>
   )
