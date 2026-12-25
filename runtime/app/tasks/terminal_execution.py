@@ -221,7 +221,7 @@ def _start_execution(execution_id: str) -> dict:
     now = _now()
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT status FROM terminal_executions WHERE id=?", (execution_id,)).fetchone()
+        row = connection.execute("SELECT status, project_id FROM terminal_executions WHERE id=?", (execution_id,)).fetchone()
         if row is None:
             raise TerminalExecutionNotFoundError(execution_id)
         if row["status"] != "approved":
