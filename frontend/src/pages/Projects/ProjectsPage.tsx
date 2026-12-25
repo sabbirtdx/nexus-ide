@@ -79,7 +79,7 @@ export default function ProjectsPage() {
         </form>
       )}
 
-      {loading ? <div className="project-loading" role="status">Loading local projects…</div> : projects.length === 0 && !error ? (
+      {loading ? <div className="project-loading" role="status">Loading local projects…</div> : error ? null : projects.length === 0 ? (
         <div className="projects-empty"><FolderKanban size={25} /><h2>No projects yet</h2><p>Create your first project. NEXUS will create a dedicated local workspace for it.</p><button className="primary-button" onClick={() => setCreating(true)}><Plus size={15} /> Create first project</button></div>
       ) : (
         <div className="project-grid">
