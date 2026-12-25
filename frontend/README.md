@@ -1,15 +1,19 @@
 # NEXUS IDE Frontend
 
-Initial React + TypeScript + Vite UI foundation.
+React + TypeScript + Vite browser workspace.
 
-## Included
-- Chat-first landing page
-- Separate routes for planned sidebar sections
-- Responsive desktop sidebar and mobile drawer
-- Light, Dark, System themes and local accent preference
-- Honest placeholder states; no fake AI/runtime behavior
+## Implemented foundation
+
+- Chat-first home screen with honest preview-only prompt behavior.
+- Separate navigation routes for the planned product areas.
+- Animated, collapsible desktop sidebar and responsive mobile drawer.
+- Strict monochrome Light / Dark / System theme.
+- Responsive layouts, keyboard navigation shortcut, and reduced-motion support.
+- Live local runtime health polling.
+- Projects page connected to the local project registry API.
 
 ## Run
+
 Requires Node.js 20+.
 
 ```bash
@@ -18,4 +22,34 @@ npm run dev
 npm run build
 ```
 
-The frontend is not connected to a local backend, model provider, orchestrator, agent system, terminal, or project filesystem. Prompt submission only shows an explicit preview notice.
+The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
+
+## Local runtime connection
+
+The frontend checks:
+
+`http://127.0.0.1:8765/api/v1/health`
+
+Start the runtime from the repository root:
+
+```bash
+cd runtime
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+
+The Projects page uses the local API to create and list projects. Project directories are created under the runtime's local workspace root.
+
+## Not implemented yet
+
+The following areas remain planned or in progress and must not be represented as working features:
+
+- AI provider adapters and model inference
+- Model routing and orchestration
+- Specialist agent execution
+- Terminal and editor file operations
+- Workflow execution
+- MCP tools and external connections
+- Memory, usage accounting, and backup
