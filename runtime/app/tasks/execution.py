@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from app.providers import ollama, openai_compatible
 from app.tasks.service import fail_task, finish_task, get_task
+from app.tasks.context import build_task_prompt
 
 _ACTIVE: dict[str, asyncio.Task[None]] = {}
 
@@ -21,7 +22,7 @@ async def _execute(task_id: str, provider: str, model: str) -> None:
     try:
         task = get_task(task_id)
         adapter = _adapter(provider)
-        response = await adapter.generate(model, task["prompt"])
+        response = await adapter.generate(model, build_task_prompt(task["prompt"], task["project_id"]))
         finish_task(
             task_id,
             response["response"],
