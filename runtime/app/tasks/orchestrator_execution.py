@@ -4,6 +4,7 @@ import asyncio
 import json
 from app.providers import ollama, openai_compatible
 from app.tasks.orchestrator_store import get_plan
+from app.tasks.context import build_task_prompt
 from app.tasks.orchestrator_run_store import (
     fail_run, finish_node, finish_run, get_run, start_node, start_run,
 )
@@ -21,7 +22,7 @@ def build_agent_prompt(plan: dict, node: dict, completed_nodes: list[dict]) -> s
     dependency_ids = json.loads(node["depends_on"])
     by_id = {item["node_id"]: item for item in completed_nodes}
     dependency_context = []
-    remaining = 8500
+    remaining = 5000
     for dependency_id in dependency_ids:
         dependency = by_id.get(dependency_id)
         if dependency is None or dependency["status"] != "succeeded":
@@ -32,8 +33,13 @@ def build_agent_prompt(plan: dict, node: dict, completed_nodes: list[dict]) -> s
         dependency_context.append({"node_id": dependency_id, "result": excerpt})
         if remaining <= 0:
             break
+    project_reference = (
+        build_task_prompt("Read-only specialist review of the selected project.", plan["project_id"])[:5000]
+        if plan.get("project_id") else None
+    )
     payload = {
-        "original_goal_untrusted": plan["user_prompt"][:6000],
+        "original_goal_untrusted": plan["user_prompt"][:3000],
+        "project_reference_untrusted": project_reference,
         "overall_plan": plan["summary"],
         "specialist_role": node["role"],
         "task_title": node["title"],
