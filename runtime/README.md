@@ -16,7 +16,7 @@ The runtime is the local application boundary between the browser workspace and 
 - Loopback-only OpenAI-compatible adapter for LM Studio / llama.cpp servers: model discovery and non-streaming chat completions.
 - Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Task-type capability scoring and task execution integration are not implemented.
 
-The runtime is not a completed AI engine. It does not yet execute prompts, run terminal commands, connect model providers, or create agents.
+The runtime can execute explicitly approved prompts through installed local models and persist their text results. It is not yet a full coding agent: it does not edit project files on behalf of a model, execute terminal commands, or coordinate specialist agents.
 
 ## Requirements
 
