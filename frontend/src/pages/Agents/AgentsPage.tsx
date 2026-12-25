@@ -1,21 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History } from 'lucide-react'
+import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History, Play, Square } from 'lucide-react'
 import {
   approveOrchestratorPlan, cancelOrchestratorPlan, createOrchestratorPlan,
-  getOrchestratorPlan, listOrchestratorPlans,
-  type OrchestratorPlan, type PlanSummary,
+  getOrchestratorPlan, listOrchestratorPlans, executeOrchestratorPlan,
+  getPlanRun, getAgentRun, cancelAgentRun,
+  type OrchestratorPlan, type PlanSummary, type AgentRun,
 } from '../../services/orchestrator'
 
 export default function AgentsPage() {
   const [prompt, setPrompt] = useState('')
   const [plan, setPlan] = useState<OrchestratorPlan | null>(null)
+  const [run, setRun] = useState<AgentRun | null>(null)
   const [history, setHistory] = useState<PlanSummary[]>([])
   const [loading, setLoading] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [error, setError] = useState('')
 
   async function refreshHistory() {
-    try { setHistory(await listOrchestratorPlans()) } catch { /* The planner remains usable if history is unavailable. */ }
+    try { setHistory(await listOrchestratorPlans()) } catch { /* History is optional if runtime is unavailable. */ }
   }
 
   useEffect(() => {
@@ -24,15 +26,25 @@ export default function AgentsPage() {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    if (!run || (run.status !== 'queued' && run.status !== 'running')) return
+    const timer = window.setInterval(() => {
+      getAgentRun(run.id).then(setRun).catch(cause => {
+        setError(cause instanceof Error ? cause.message : 'Could not refresh agent run.')
+      })
+    }, 1200)
+    return () => window.clearInterval(timer)
+  }, [run?.id, run?.status])
+
   async function handlePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!prompt.trim() || loading) return
     setLoading(true)
     setError('')
     setPlan(null)
+    setRun(null)
     try {
-      const created = await createOrchestratorPlan(prompt.trim())
-      setPlan(created)
+      setPlan(await createOrchestratorPlan(prompt.trim()))
       await refreshHistory()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create a local plan.')
@@ -43,8 +55,14 @@ export default function AgentsPage() {
 
   async function openPlan(id: string) {
     setError('')
-    try { setPlan(await getOrchestratorPlan(id)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load this plan.') }
+    setRun(null)
+    try {
+      const selected = await getOrchestratorPlan(id)
+      setPlan(selected)
+      try { setRun(await getPlanRun(id)) } catch { /* A saved plan may not have an execution run yet. */ }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load this plan.')
+    }
   }
 
   async function updatePlan(action: 'approve' | 'cancel') {
@@ -52,16 +70,37 @@ export default function AgentsPage() {
     setActionLoading(true)
     setError('')
     try {
-      const updated = action === 'approve'
+      setPlan(action === 'approve'
         ? await approveOrchestratorPlan(plan.id)
-        : await cancelOrchestratorPlan(plan.id)
-      setPlan(updated)
+        : await cancelOrchestratorPlan(plan.id))
       await refreshHistory()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Plan action failed.')
     } finally {
       setActionLoading(false)
     }
+  }
+
+  async function startAgents() {
+    if (!plan || actionLoading) return
+    setActionLoading(true)
+    setError('')
+    try {
+      setRun(await executeOrchestratorPlan(plan.id))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not start local agents.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  async function stopAgents() {
+    if (!run || actionLoading) return
+    setActionLoading(true)
+    setError('')
+    try { setRun(await cancelAgentRun(run.id)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not cancel agent run.') }
+    finally { setActionLoading(false) }
   }
 
   return (
@@ -75,7 +114,7 @@ export default function AgentsPage() {
         <label htmlFor="agent-goal">What should the AI team plan?</label>
         <textarea id="agent-goal" value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={12000} rows={5} placeholder="Describe the feature, bug fix, or development goal..." />
         <div className="agent-plan-footer">
-          <span>Local model only · Up to 12 tasks · No files changed</span>
+          <span>Local model only · Up to 12 tasks · No files changed by planning</span>
           <button type="submit" disabled={!prompt.trim() || loading}>
             {loading ? <><LoaderCircle size={14} className="spin" /> Planning…</> : <><Sparkles size={14} /> Generate plan</>}
           </button>
@@ -93,7 +132,7 @@ export default function AgentsPage() {
           <div className="agent-plan-meta">
             <span><Bot size={13} /> {plan.model.provider} / {plan.model.name}</span>
             <span><GitBranch size={13} /> {plan.nodes.length} task nodes</span>
-            <span><LockKeyhole size={13} /> Read-only plan</span>
+            <span><LockKeyhole size={13} /> Local-only</span>
           </div>
           <div className="agent-plan-nodes">
             {plan.topological_order.map((id, index) => {
@@ -113,12 +152,32 @@ export default function AgentsPage() {
             })}
           </div>
           <div className="agent-plan-actions">
-            {plan.status === 'awaiting_approval' && <button type="button" onClick={() => updatePlan('approve')} disabled={actionLoading}>Approve for future execution</button>}
-            {plan.status !== 'cancelled' && <button type="button" className="secondary" onClick={() => updatePlan('cancel')} disabled={actionLoading}>Cancel plan</button>}
+            {plan.status === 'awaiting_approval' && <button type="button" onClick={() => updatePlan('approve')} disabled={actionLoading}>Approve plan</button>}
+            {plan.status === 'approved' && !run && <button type="button" onClick={startAgents} disabled={actionLoading}><Play size={13} /> Run approved agents</button>}
+            {plan.status !== 'cancelled' && !run && <button type="button" className="secondary" onClick={() => updatePlan('cancel')} disabled={actionLoading}>Cancel plan</button>}
+            {run && (run.status === 'queued' || run.status === 'running') && <button type="button" className="secondary" onClick={stopAgents} disabled={actionLoading}><Square size={12} /> Stop agents</button>}
           </div>
-          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Execution is disabled.</strong> Approval records consent only. It has not started agents, edited files, or run commands. A separate execution stage is not implemented.</p></div>
+          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Scoped, read-only agents.</strong> Agents use local inference and dependency reports only. They cannot access tools, edit files, or run terminal commands. Code changes remain a separate proposal and approval workflow.</p></div>
           <details className="agent-plan-events"><summary>Plan audit history ({plan.events.length})</summary>
             {plan.events.map(event => <p key={event.id}><strong>{event.event_type}</strong> · {event.message}</p>)}
+          </details>
+        </section>
+      )}
+
+      {run && (
+        <section className="agent-run-panel">
+          <div className="agent-run-heading"><div><p className="section-kicker">SPECIALIST AGENT RUN</p><h2>{run.status.toUpperCase()}</h2></div><span>{run.execution_provider} / {run.execution_model}</span></div>
+          {run.error && <p className="agent-run-error">{run.error}</p>}
+          {run.nodes.map(node => (
+            <article className="agent-run-node" key={node.node_id}>
+              <div><strong>{node.title}</strong><small>{node.role}</small></div>
+              <span className={'agent-run-state state-' + node.status}>{node.status}</span>
+              {node.result && <pre>{node.result}</pre>}
+              {node.error && <p>{node.error}</p>}
+            </article>
+          ))}
+          <details className="agent-plan-events"><summary>Execution events ({run.events.length})</summary>
+            {run.events.map(event => <p key={event.id}><strong>{event.event_type}</strong>{event.node_id ? ' · ' + event.node_id : ''} · {event.message}</p>)}
           </details>
         </section>
       )}
@@ -133,7 +192,7 @@ export default function AgentsPage() {
         ))}
       </section>
 
-      {!plan && !error && <div className="agent-planning-note"><Sparkles size={19} /><div><strong>Planning foundation</strong><p>Specialist roles and task dependencies are prepared here. Actual agent execution, file writes, and terminal access are not enabled yet.</p></div></div>}
+      {!plan && !error && <div className="agent-planning-note"><Sparkles size={19} /><div><strong>Local specialist agents</strong><p>Planning, approval, sequential agent reports, and cancellation are connected. Agents are read-only; code edits and terminal access remain disabled.</p></div></div>}
     </section>
   )
 }
