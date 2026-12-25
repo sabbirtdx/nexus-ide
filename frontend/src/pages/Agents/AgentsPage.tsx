@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History, Play, Square, Code2 } from 'lucide-react'
+import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History, Play, Square, Code2, RefreshCw } from 'lucide-react'
 import {
   approveOrchestratorPlan, cancelOrchestratorPlan, createOrchestratorPlan,
   getOrchestratorPlan, listOrchestratorPlans, executeOrchestratorPlan,
-  getPlanRun, getAgentRun, cancelAgentRun,
+  getPlanRun, getAgentRun, cancelAgentRun, retryAgentRun,
   type OrchestratorPlan, type PlanSummary, type AgentRun,
 } from '../../services/orchestrator'
 import { listProjects, type ProjectRecord } from '../../services/projects'
@@ -97,6 +97,15 @@ export default function AgentsPage() {
     finally { setActionLoading(false) }
   }
 
+  async function retryAgents() {
+    if (!run || actionLoading || !["failed", "cancelled"].includes(run.status)) return
+    setActionLoading(true)
+    setError('')
+    try { setRun(await retryAgentRun(run.id)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not retry unsuccessful agents.') }
+    finally { setActionLoading(false) }
+  }
+
   async function stopAgents() {
     if (!run || actionLoading) return
     setActionLoading(true)
@@ -175,7 +184,7 @@ export default function AgentsPage() {
 
       {run && (
         <section className="agent-run-panel">
-          <div className="agent-run-heading"><div><p className="section-kicker">SPECIALIST AGENT RUN</p><h2>{run.status.toUpperCase()}</h2></div><span>{run.execution_provider} / {run.execution_model}</span></div>
+          <div className="agent-run-heading"><div><p className="section-kicker">SPECIALIST AGENT RUN · ATTEMPT {run.attempt}</p><h2>{run.status.toUpperCase()}</h2></div><span>{run.execution_provider} / {run.execution_model}</span></div>
           {run.error && <p className="agent-run-error">{run.error}</p>}
           {run.nodes.map(node => (
             <article className="agent-run-node" key={node.node_id}>
@@ -185,6 +194,7 @@ export default function AgentsPage() {
               {node.error && <p>{node.error}</p>}
             </article>
           ))}
+          {(run.status === 'failed' || run.status === 'cancelled') && <button type="button" className="secondary" onClick={retryAgents} disabled={actionLoading}><RefreshCw size={12} /> Retry unsuccessful agents</button>}
           {run.status === 'succeeded' && plan?.project_id && <Link className="agent-proposals-link" to={"/agents/runs/" + run.id + "/proposals"}><Code2 size={13} /> Review code proposals</Link>}
           <details className="agent-plan-events"><summary>Execution events ({run.events.length})</summary>
             {run.events.map(event => <p key={event.id}><strong>{event.event_type}</strong>{event.node_id ? ' · ' + event.node_id : ''} · {event.message}</p>)}
