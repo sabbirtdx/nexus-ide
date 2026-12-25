@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRuntimeHealth } from './hooks/useRuntimeHealth'
+import ProjectsPage from './pages/Projects/ProjectsPage'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
@@ -149,8 +150,9 @@ export default function App() {
         <div className="route-content">
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
-            {Object.entries(pages).map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
+            {Object.entries(pages).filter(([path]) => path !== '/projects').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
             <Route path="*" element={<PlaceholderPage info={{ title: 'Page not found', description: 'This route is not part of the current workspace.', icon: CircleHelp }} />} />
           </Routes>
         </div>
