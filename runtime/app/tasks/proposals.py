@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 
 from app.database.connection import get_connection
 from app.tasks.service import TaskNotFoundError, get_task
+from app.tasks.orchestrator_store import get_plan
+from app.tasks.orchestrator_run_store import get_run, RunNotFoundError
 
 
 class ProposalNotFoundError(Exception):
@@ -26,6 +28,7 @@ def _proposal_from_row(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"],
         "task_id": row["task_id"],
+        "run_id": row["run_id"],
         "project_id": row["project_id"],
         "path": row["path"],
         "original_sha256": row["original_sha256"],
@@ -39,18 +42,33 @@ def _proposal_from_row(row: sqlite3.Row) -> dict:
 
 
 def create_proposal(
-    task_id: str,
+    task_id: str | None,
     project_id: str,
     path: str,
     original_sha256: str | None,
     original_content: str,
     proposed_content: str,
+    *,
+    run_id: str | None = None,
 ) -> dict:
-    task = get_task(task_id)
-    if task["status"] != "succeeded":
-        raise ProposalStateConflictError("Only completed tasks can create code proposals.")
-    if task["project_id"] != project_id:
-        raise ProposalStateConflictError("Proposal project does not match the task project.")
+    if (task_id is None) == (run_id is None):
+        raise ProposalStateConflictError("A proposal must belong to exactly one completed task or agent run.")
+    if task_id is not None:
+        task = get_task(task_id)
+        if task["status"] != "succeeded":
+            raise ProposalStateConflictError("Only completed tasks can create code proposals.")
+        if task["project_id"] != project_id:
+            raise ProposalStateConflictError("Proposal project does not match the task project.")
+    else:
+        try:
+            run = get_run(run_id or "")
+        except RunNotFoundError as exc:
+            raise ProposalNotFoundError("Agent run not found.") from exc
+        plan = get_plan(run["plan_id"])
+        if run["status"] != "succeeded":
+            raise ProposalStateConflictError("Only successful agent runs can create code proposals.")
+        if plan["project_id"] != project_id:
+            raise ProposalStateConflictError("Proposal project does not match the agent run project.")
     if len(original_content.encode("utf-8")) > 1_048_576:
         raise ValueError("Original file exceeds the proposal size limit.")
     if len(proposed_content.encode("utf-8")) > 1_048_576:
@@ -62,12 +80,12 @@ def create_proposal(
         connection.execute(
             """
             INSERT INTO code_proposals (
-                id, task_id, project_id, path, original_sha256,
+                id, task_id, run_id, project_id, path, original_sha256,
                 original_content, proposed_content, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
             """,
             (
-                proposal_id, task_id, project_id, path, original_sha256,
+                proposal_id, task_id, run_id, project_id, path, original_sha256,
                 original_content, proposed_content, now, now,
             ),
         )
@@ -89,6 +107,18 @@ def list_proposals(task_id: str) -> list[dict]:
             ORDER BY created_at ASC, path COLLATE NOCASE, id
             """,
             (task_id,),
+        ).fetchall()
+        return [_proposal_from_row(row) for row in rows]
+
+
+def list_run_proposals(run_id: str) -> list[dict]:
+    get_run(run_id)
+    with get_connection() as connection:
+        rows = connection.execute(
+            """SELECT * FROM code_proposals
+            WHERE run_id = ?
+            ORDER BY created_at ASC, path COLLATE NOCASE, id""",
+            (run_id,),
         ).fetchall()
         return [_proposal_from_row(row) for row in rows]
 
