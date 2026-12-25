@@ -122,8 +122,10 @@ def fail_run(run_id: str, node_id: str | None, error: str) -> dict:
         if row["status"] not in {"queued", "running"}:
             return get_run(run_id)
         if node_id is not None:
-            connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND node_id=? AND status='running'",
+            connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND node_id=? AND status IN ('queued','running')",
                                (safe_error, now, run_id, node_id))
+        connection.execute("UPDATE orchestrator_node_runs SET status='cancelled', error='Cancelled because another specialist agent failed.', completed_at=? WHERE run_id=? AND status='running' AND node_id != ?",
+                           (now, run_id, node_id or ''))
         connection.execute("UPDATE orchestrator_node_runs SET status='blocked', error='Blocked because the agent run failed.', completed_at=? WHERE run_id=? AND status='queued'",
                            (now, run_id))
         connection.execute("UPDATE orchestrator_runs SET status='failed', error=?, updated_at=?, completed_at=? WHERE id=? AND status IN ('queued','running')",
@@ -141,11 +143,53 @@ def finish_run(run_id: str) -> dict:
             raise RunNotFoundError(run_id)
         if row["status"] != "running":
             return get_run(run_id)
+        unfinished = connection.execute(
+            "SELECT COUNT(*) AS total FROM orchestrator_node_runs WHERE run_id=? AND status != 'succeeded'",
+            (run_id,),
+        ).fetchone()["total"]
+        if unfinished:
+            raise RunStateConflictError("All specialist nodes must succeed before the run can finish.")
         connection.execute("UPDATE orchestrator_runs SET status='succeeded', updated_at=?, completed_at=? WHERE id=?",
                            (now, now, run_id))
         connection.execute("INSERT INTO orchestrator_run_events(run_id,event_type,message,created_at) VALUES (?,'succeeded','All specialist agents completed successfully.',?)",
                            (run_id, now))
     return get_run(run_id)
+
+def retry_run(run_id: str) -> dict:
+    """Requeue only unsuccessful nodes while preserving successful node evidence."""
+    now = _now()
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT status FROM orchestrator_runs WHERE id=?", (run_id,)).fetchone()
+        if row is None:
+            raise RunNotFoundError(run_id)
+        if row["status"] not in {"failed", "cancelled"}:
+            raise RunStateConflictError("Only failed or cancelled agent runs can be retried.")
+        retryable = connection.execute(
+            "SELECT COUNT(*) AS total FROM orchestrator_node_runs WHERE run_id=? AND status IN ('failed','blocked','cancelled')",
+            (run_id,),
+        ).fetchone()["total"]
+        if not retryable:
+            raise RunStateConflictError("This run has no unsuccessful nodes to retry.")
+        connection.execute(
+            """UPDATE orchestrator_node_runs
+            SET status='queued', result=NULL, error=NULL, started_at=NULL, completed_at=NULL
+            WHERE run_id=? AND status IN ('failed','blocked','cancelled')""",
+            (run_id,),
+        )
+        connection.execute(
+            """UPDATE orchestrator_runs
+            SET status='queued', error=NULL, started_at=NULL, completed_at=NULL,
+                attempt=attempt+1, updated_at=?
+            WHERE id=?""",
+            (now, run_id),
+        )
+        connection.execute(
+            "INSERT INTO orchestrator_run_events(run_id,event_type,message,created_at) VALUES (?,'retry','Unsuccessful specialist nodes were re-queued; successful node reports were preserved.',?)",
+            (run_id, now),
+        )
+    return get_run(run_id)
+
 
 def cancel_run(run_id: str) -> dict:
     now = _now()
