@@ -147,3 +147,19 @@ def test_startup_recovery_marks_running_agent_as_failed(client, monkeypatch):
     assert current["status"] == "failed"
     assert current["nodes"][0]["status"] == "failed"
     assert current["nodes"][1]["status"] == "blocked"
+
+
+def test_agent_payload_remains_valid_json_under_size_limit():
+    import json
+    from app.tasks.orchestrator_execution import _bounded_payload_json
+    payload = {
+        "original_goal_untrusted": "goal" * 4000,
+        "project_reference_untrusted": "project" * 4000,
+        "completed_dependency_reports_untrusted": [
+            {"node_id": "dep", "result": "report" * 4000}
+        ],
+    }
+    encoded = _bounded_payload_json(payload, limit=3000)
+    assert len(encoded) <= 3000
+    parsed = json.loads(encoded)
+    assert "original_goal_untrusted" in parsed
