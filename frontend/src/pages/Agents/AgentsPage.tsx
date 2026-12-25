@@ -6,9 +6,13 @@ import {
   getPlanRun, getAgentRun, cancelAgentRun,
   type OrchestratorPlan, type PlanSummary, type AgentRun,
 } from '../../services/orchestrator'
+import { listProjects, type ProjectRecord } from '../../services/projects'
 
 export default function AgentsPage() {
   const [prompt, setPrompt] = useState('')
+  const [projectId, setProjectId] = useState('')
+  const [projects, setProjects] = useState<ProjectRecord[]>([])
+  const [projectListUnavailable, setProjectListUnavailable] = useState(false)
   const [plan, setPlan] = useState<OrchestratorPlan | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
   const [history, setHistory] = useState<PlanSummary[]>([])
@@ -23,6 +27,7 @@ export default function AgentsPage() {
   useEffect(() => {
     let active = true
     listOrchestratorPlans().then(items => { if (active) setHistory(items) }).catch(() => {})
+    listProjects().then(items => { if (active) setProjects(items) }).catch(() => { if (active) setProjectListUnavailable(true) })
     return () => { active = false }
   }, [])
 
@@ -44,7 +49,7 @@ export default function AgentsPage() {
     setPlan(null)
     setRun(null)
     try {
-      setPlan(await createOrchestratorPlan(prompt.trim()))
+      setPlan(await createOrchestratorPlan(prompt.trim(), projectId || undefined))
       await refreshHistory()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create a local plan.')
@@ -59,6 +64,7 @@ export default function AgentsPage() {
     try {
       const selected = await getOrchestratorPlan(id)
       setPlan(selected)
+      setProjectId(selected.project_id || '')
       try { setRun(await getPlanRun(id)) } catch { /* A saved plan may not have an execution run yet. */ }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load this plan.')
@@ -85,13 +91,9 @@ export default function AgentsPage() {
     if (!plan || actionLoading) return
     setActionLoading(true)
     setError('')
-    try {
-      setRun(await executeOrchestratorPlan(plan.id))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not start local agents.')
-    } finally {
-      setActionLoading(false)
-    }
+    try { setRun(await executeOrchestratorPlan(plan.id)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start local agents.') }
+    finally { setActionLoading(false) }
   }
 
   async function stopAgents() {
@@ -113,8 +115,14 @@ export default function AgentsPage() {
       <form className="agent-plan-form" onSubmit={handlePlan}>
         <label htmlFor="agent-goal">What should the AI team plan?</label>
         <textarea id="agent-goal" value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={12000} rows={5} placeholder="Describe the feature, bug fix, or development goal..." />
+        <label htmlFor="agent-project">Project context (optional)</label>
+        <select id="agent-project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+          <option value="">No project context</option>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        {projectListUnavailable && <small className="agent-project-note">Project list unavailable. You can still create a plan without project context.</small>}
         <div className="agent-plan-footer">
-          <span>Local model only · Up to 12 tasks · No files changed by planning</span>
+          <span>Local model only · Up to 12 tasks · Read-only agents</span>
           <button type="submit" disabled={!prompt.trim() || loading}>
             {loading ? <><LoaderCircle size={14} className="spin" /> Planning…</> : <><Sparkles size={14} /> Generate plan</>}
           </button>
@@ -132,7 +140,7 @@ export default function AgentsPage() {
           <div className="agent-plan-meta">
             <span><Bot size={13} /> {plan.model.provider} / {plan.model.name}</span>
             <span><GitBranch size={13} /> {plan.nodes.length} task nodes</span>
-            <span><LockKeyhole size={13} /> Local-only</span>
+            <span><LockKeyhole size={13} /> {plan.project_id ? 'Project context' : 'No project context'}</span>
           </div>
           <div className="agent-plan-nodes">
             {plan.topological_order.map((id, index) => {
@@ -157,7 +165,7 @@ export default function AgentsPage() {
             {plan.status !== 'cancelled' && !run && <button type="button" className="secondary" onClick={() => updatePlan('cancel')} disabled={actionLoading}>Cancel plan</button>}
             {run && (run.status === 'queued' || run.status === 'running') && <button type="button" className="secondary" onClick={stopAgents} disabled={actionLoading}><Square size={12} /> Stop agents</button>}
           </div>
-          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Scoped, read-only agents.</strong> Agents use local inference and dependency reports only. They cannot access tools, edit files, or run terminal commands. Code changes remain a separate proposal and approval workflow.</p></div>
+          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Scoped, read-only agents.</strong> Agents use local inference and bounded project/dependency context only. They cannot access tools, edit files, or run terminal commands. Code changes remain a separate proposal and approval workflow.</p></div>
           <details className="agent-plan-events"><summary>Plan audit history ({plan.events.length})</summary>
             {plan.events.map(event => <p key={event.id}><strong>{event.event_type}</strong> · {event.message}</p>)}
           </details>
@@ -192,7 +200,7 @@ export default function AgentsPage() {
         ))}
       </section>
 
-      {!plan && !error && <div className="agent-planning-note"><Sparkles size={19} /><div><strong>Local specialist agents</strong><p>Planning, approval, sequential agent reports, and cancellation are connected. Agents are read-only; code edits and terminal access remain disabled.</p></div></div>}
+      {!plan && !error && <div className="agent-planning-note"><Sparkles size={19} /><div><strong>Local specialist agents</strong><p>Planning, project context, approval, sequential agent reports, and cancellation are connected. Agents are read-only; code edits and terminal access remain disabled.</p></div></div>}
     </section>
   )
 }
