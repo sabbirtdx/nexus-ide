@@ -9,9 +9,11 @@ The runtime is the local application boundary between the browser workspace and 
 - Host-header validation.
 - Restricted CORS for the local Vite development origin.
 - Health and runtime-status endpoints.
-- Basic API contract tests.
+- SQLite migrations and persistent project/task records.
+- Task creation, bounded listing, detail/event history, explicit approval, and cancellation.
+- Task creation starts in `awaiting_approval`; approval only queues work. No task is executed yet.
 
-This is an initial runtime foundation, not a completed AI engine. It does not yet execute prompts, access project files, run terminal commands, connect model providers, or create agents.
+The runtime is not a completed AI engine. It does not yet execute prompts, run terminal commands, connect model providers, or create agents.
 
 ## Requirements
 
@@ -68,6 +70,11 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `GET /api/v1/projects/{project_id}/files`
 - `GET /api/v1/projects/{project_id}/files/content?path=...`
 - `PUT /api/v1/projects/{project_id}/files/content` (hash-guarded save)
+- `GET /api/v1/tasks?limit=50`
+- `POST /api/v1/tasks` (creates an approval-gated task)
+- `GET /api/v1/tasks/{task_id}` (includes event history)
+- `POST /api/v1/tasks/{task_id}/approve` (queues; does not execute)
+- `POST /api/v1/tasks/{task_id}/cancel`
 
 Interactive API documentation is available at `/docs` while the local runtime is running.
 
