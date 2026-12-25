@@ -166,9 +166,9 @@ export default function ProposalReviewPage() {
                     </div>
                   ) : (
                     <div className="proposal-large-diff">
-                      <div><strong>Original</strong><pre>{proposal.original_content.slice(0, 12000)}</pre></div>
-                      <div><strong>Proposed</strong><pre>{proposal.proposed_content.slice(0, 12000)}</pre></div>
-                      <small>Large file: showing bounded side-by-side content instead of an expanded line diff.</small>
+                      <div><strong>Original</strong><pre>{proposal.original_content}</pre></div>
+                      <div><strong>Proposed</strong><pre>{proposal.proposed_content}</pre></div>
+                      <small>Large file: full original and proposed contents are available in the scrollable panes.</small>
                     </div>
                   )}
                   <footer className="proposal-card-footer">
