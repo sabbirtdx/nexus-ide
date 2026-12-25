@@ -55,3 +55,16 @@ def test_invalid_project_identifier_is_rejected(client: TestClient) -> None:
     response = client.get("/api/v1/projects/../../etc/passwd")
 
     assert response.status_code in {404, 422}
+
+def test_local_frontend_can_preflight_project_creation(client: TestClient) -> None:
+    response = client.options(
+        "/api/v1/projects",
+        headers={
+            "origin": "http://127.0.0.1:5173",
+            "access-control-request-method": "POST",
+            "access-control-request-headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
