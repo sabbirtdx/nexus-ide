@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Activity, Cpu, MessageSquare, RefreshCw, Send, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
 import { getOllamaModels, getOllamaStatus, OllamaModel, OllamaStatus, sendOllamaPrompt } from '../../services/providers'
 
@@ -54,7 +55,7 @@ export default function ModelsPage() {
     return () => controller.abort()
   }, [refresh])
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selectedModel || !prompt.trim() || sending) return
     setSending(true)
