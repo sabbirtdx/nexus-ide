@@ -72,9 +72,9 @@ async def capabilities() -> dict[str, Any]:
             "loopback_openai_compatible_status",
             "loopback_openai_compatible_model_discovery",
             "loopback_openai_compatible_chat",
-            "loopback_openai_compatible_status",
-            "loopback_openai_compatible_model_discovery",
-            "loopback_openai_compatible_chat",
+            "unified_local_provider_catalog",
+            "unified_local_model_catalog",
+            "local_only_model_routing",
         ],
         "not_implemented": [
             "project_update_and_delete",
