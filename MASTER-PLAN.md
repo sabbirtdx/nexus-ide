@@ -65,8 +65,8 @@ Sidebar: persistent/collapsible on desktop, adaptive on tablet, drawer on mobile
 ## G — Chat-first experience
 Opening screen is New Chat. Prompt composer, project selector, and later attachment/tool controls. Submission waits for a real runtime response. Show plan, assumptions, permissions, agent activity, diffs, logs, and test evidence. Stop must cancel actual work, not just animate the UI.
 
-## H — Theme and visual system
-Modes: Light, Dark, System. Accent choices: Violet, Blue, Emerald, Rose, Amber; custom hex may follow. CSS variables define surfaces, text, borders, accent, focus, and status colors. Persist locally. System follows OS changes. Target WCAG AA contrast, keyboard navigation, visible focus, reduced motion, scalable text, and touch-friendly controls.
+## H — Theme and visual system (strict monochrome)
+Modes: Light, Dark, System. The product interface uses a strict monochrome palette only: white, black, and neutral grays. Light mode uses white surfaces with black text; dark mode uses black surfaces with white text. Blue, navy, purple, violet, green, pink, red, orange, RGB effects, colorful gradients, and custom accent colors are prohibited in the product UI. CSS variables define backgrounds, surfaces, text, borders, muted states, focus, and monochrome status indicators. Persist the theme locally and follow OS changes in System mode. Use purposeful grayscale motion, an animated active sidebar indicator, collapsible desktop navigation, a touch-friendly mobile drawer, visible focus, WCAG AA contrast, and reduced-motion support.
 
 ## I — Projects and workspace
 Create/open/import local projects; validate paths; file tree, editor, terminal, preview, diff viewer. Agent work must be isolated. Detect conflicts and show diffs. Never silently overwrite user changes. Index large repositories incrementally and cancellably.
