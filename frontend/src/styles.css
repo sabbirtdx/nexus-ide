@@ -481,3 +481,8 @@ a { color: inherit; }
   .provider-actions button { width: 100%; }
   .provider-state { align-self: flex-start; }
 }
+
+.provider-switch { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.provider-switch button { min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--muted); font-size: 9px; cursor: pointer; }
+.provider-switch button.active { border-color: var(--line-strong); background: var(--text); color: var(--bg); }
+.provider-status-heading { margin-top: 19px; }
