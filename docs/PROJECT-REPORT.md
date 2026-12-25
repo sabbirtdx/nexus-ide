@@ -1,0 +1,241 @@
+# NEXUS IDE — Product & Architecture Report
+
+> **Document type:** Product blueprint  
+> **Status:** Proposed design; implementation not yet verified  
+> **Repository:** https://github.com/sabbirtdx/nexus-ide
+
+## 1. Executive summary
+
+NEXUS IDE is envisioned as a free-first, open-source, terminal-first and local-first AI development platform. A user submits a goal in natural language. A central orchestrator decomposes the goal into tasks, selects eligible AI models, creates only the specialist agents needed, coordinates their work, runs validation, and presents a traceable result.
+
+The platform is intended to provide a browser-based development workspace while keeping the core runtime and project data under the user's control.
+
+This document describes intended behavior and design constraints. It is not an implementation specification for every internal API, nor evidence that any planned capability is already operational.
+
+## 2. Product goals
+
+1. Make coordinated multi-agent development accessible through a single task prompt.
+2. Keep the core platform open-source and usable without a mandatory subscription.
+3. Support local models and optional hosted model providers through a common adapter layer.
+4. Keep project execution and data local by default.
+5. Provide a responsive browser interface for mobile, tablet and desktop.
+6. Make progress auditable through task states, logs, diffs and test evidence.
+7. Require human approval for sensitive, destructive, paid or externally visible actions.
+
+### Non-goals for the initial foundation
+
+- Replacing an operating system or terminal.
+- Guaranteeing that every model provider has a free or unlimited tier.
+- Claiming every device can run large local models.
+- Deploying to production without explicit user approval.
+- Presenting planned capabilities as shipped features.
+
+## 3. Primary user journey
+
+1. The user installs and starts NEXUS from a terminal.
+2. The runtime checks dependencies, initializes local storage and performs health checks.
+3. If remote browser access is enabled, a tunnel adapter establishes a secure session and returns its actual URL.
+4. The user opens the browser workspace and selects a project.
+5. The user submits one goal in natural language.
+6. The planner builds a dependency-aware task graph.
+7. The model router selects providers according to capability, availability, policy and budget.
+8. The agent factory activates only the roles required for the task.
+9. Agents work in scoped, isolated workspaces and report structured results.
+10. Review and QA stages inspect changes and run available checks.
+11. NEXUS presents a final report with completed, failed, blocked and untested items.
+12. Any protected action waits for explicit approval.
+
+## 4. Logical architecture
+
+~~~mermaid
+flowchart TB
+    U["User"] --> UI["Responsive Web IDE"]
+    UI --> API["Local Authenticated API"]
+    API --> ORCH["Orchestrator"]
+    ORCH --> PLAN["Planner and Task Graph"]
+    PLAN --> ROUTER["Policy-aware Model Router"]
+    ROUTER --> PROVIDERS["Provider Adapters"]
+    ORCH --> FACTORY["Dynamic Agent Factory"]
+    FACTORY --> AGENTS["Specialist Agents"]
+    AGENTS --> SANDBOX["Isolated Workspace Manager"]
+    SANDBOX --> CHECKS["Tests, Builds and Review"]
+    CHECKS --> EVIDENCE["Evidence and Activity Log"]
+    API <--> DB["Local Database and Project Memory"]
+    UI <--> TUNNEL["Optional Secure Tunnel"]
+~~~
+
+### Component responsibilities
+
+| Component | Responsibility | Key design constraint |
+|---|---|---|
+| Web IDE | Projects, editor, terminal, preview, activity | Responsive and accessible |
+| Local API | Authenticated application boundary | Validate every request |
+| Orchestrator | Owns task lifecycle and coordination | Deterministic state transitions |
+| Planner | Converts goals into dependency-aware tasks | Plans must be inspectable |
+| Model router | Chooses eligible model/provider | Respect user policy, quota and budget |
+| Agent factory | Activates specialist roles dynamically | Avoid unnecessary agents |
+| Agent runtime | Executes scoped tasks | Least privilege and bounded tools |
+| Workspace manager | Isolates project operations | Detect file conflicts |
+| Memory engine | Stores project context and decisions | User-controlled retention |
+| Evidence engine | Captures logs, diffs and test results | No fabricated success |
+| Tunnel adapter | Optional remote browser access | Authenticated HTTPS only |
+
+A modular monolith is the recommended starting point. Separate services should be introduced only when measured scale, isolation or reliability requirements justify them.
+
+## 5. AI provider and routing design
+
+### Provider categories
+
+- **Hosted APIs:** OpenRouter, OpenAI, Anthropic, Google, DeepSeek, Groq and compatible endpoints.
+- **Local inference:** Ollama and compatible runtimes, subject to operating-system and hardware support.
+
+### Routing signals
+
+The router should evaluate:
+
+- Task type and required capabilities.
+- Coding/reasoning quality and tool-call reliability.
+- Context-window requirements.
+- Provider health, latency and availability.
+- Pricing, quota and free-tier eligibility.
+- User allowlists, denylists and budget ceilings.
+
+### Cost and quota safeguards
+
+- External API charges are never implied to be free because NEXUS is open source.
+- Paid providers remain disabled until the user configures and authorizes them.
+- Enforce per-task and per-project budget limits.
+- Respect provider rate limits and terms; never rotate keys to evade quotas.
+- Record estimated and actual usage where provider data makes this possible.
+- If no eligible provider is available, pause or request user direction instead of silently incurring cost.
+
+## 6. Multi-agent execution model
+
+Potential agent roles include Architect, Planner, Frontend, Backend, Database, Research, Security, QA, Reviewer and DevOps.
+
+The orchestrator should:
+
+1. Define a task contract with inputs, outputs and acceptance criteria.
+2. Build dependencies before dispatching parallel work.
+3. Grant each agent only the tools and files required.
+4. Isolate workspaces or branches where practical.
+5. Detect overlapping file changes before integration.
+6. Require review for high-impact changes.
+7. Preserve task-level logs and evidence.
+
+Agent count should be dynamic. A small task should not spawn a large team simply because the platform supports it.
+
+## 7. Workspace and user experience
+
+The intended browser workspace includes:
+
+- Project dashboard and recent work.
+- File explorer and editor.
+- Integrated terminal and command output.
+- Preview panel.
+- Diff and review interface.
+- Agent/team activity.
+- Task graph and execution history.
+- Provider configuration and usage controls.
+- Project memory and settings.
+
+The mobile interface should prioritize touch-friendly navigation, collapsible panels, readable diffs, and an always-accessible stop control. Desktop layouts may expose more panels simultaneously.
+
+## 8. Local runtime and remote access
+
+The local runtime is intended to own orchestration, project metadata, agent coordination and workspace access. Optional remote access should be provided through a replaceable tunnel adapter.
+
+### Required lifecycle
+
+- Validate prerequisites.
+- Initialize configuration and database.
+- Start required runtime components.
+- Run health checks.
+- Establish an optional tunnel.
+- Verify the returned URL and authentication path.
+- Print the URL only after successful verification.
+- Close child processes and tunnel sessions during shutdown.
+
+Temporary tunnel URLs may expire or change. Persistent URLs may require a user-owned domain or relay. Remote access must never expose an unauthenticated shell or administrative endpoint.
+
+## 9. Security model
+
+### Trust boundaries
+
+- Browser session to local API.
+- Orchestrator to agent runtime.
+- Agent runtime to filesystem and terminal.
+- NEXUS to third-party model providers.
+- NEXUS to developer-service integrations.
+- Local runtime to optional tunnel provider.
+
+### Minimum controls
+
+- Encrypted secret storage where supported.
+- Secret redaction in logs and UI.
+- Least-privilege agent and connector permissions.
+- Explicit approval gates for paid usage, destructive operations, production deployment, Git push and release.
+- Auditable tool calls and state transitions.
+- Workspace isolation and path validation.
+- Prompt-injection defenses for untrusted repository files and tool output.
+- Global stop/kill mechanism.
+- Secure defaults for network binding and remote access.
+
+Security controls must be tested; a checklist alone is not proof of security.
+
+## 10. Platform strategy
+
+Target environments are intended to include Linux, Windows, macOS, Android/Termux and mobile browsers. Support must be declared separately for the CLI, local runtime, local model execution, editor and tunnel features.
+
+Android/Termux support requires real device testing for process lifecycle, filesystem permissions, background execution, memory pressure and networking. Large local models may be impractical on phones; hosted APIs remain optional alternatives, subject to user authorization and provider cost.
+
+## 11. Developer-service integrations
+
+Model providers and developer integrations are separate concepts.
+
+Potential integrations include GitHub, Cloudflare, Firebase, Vercel, Netlify, Supabase, PostgreSQL-compatible services and custom REST APIs. Every connector should document:
+
+- Supported operations.
+- Authentication and permission scopes.
+- Data accessed or changed.
+- Approval requirements.
+- Failure and retry behavior.
+- Audit events.
+
+Only implemented and tested operations should be advertised as supported.
+
+## 12. Reliability and evidence policy
+
+Every task should end in an explicit state such as Completed, Failed, Blocked, Cancelled or Not Tested.
+
+A completion claim should be supported by appropriate evidence: changed files, command output, test results, review findings or deployment confirmation. A planned test is not a passing test. A command that was not run must be reported as Not Tested.
+
+## 13. Suggested delivery phases
+
+| Phase | Deliverable | Acceptance evidence |
+|---|---|---|
+| 0 | Product foundation, license, threat model | Maintainer decisions documented |
+| 1 | CLI and local runtime | Install/start/stop/doctor tests |
+| 2 | Provider adapters and routing | Contract, quota and budget tests |
+| 3 | Orchestrator, task graph and agent lifecycle | Traceable end-to-end task |
+| 4 | Workspace isolation and browser IDE | File conflict and execution tests |
+| 5 | Review, QA and evidence reporting | Reproducible validation report |
+| 6 | Developer-service integrations | Scope and permission tests |
+| 7 | Tunnel, platform hardening and release | Security and platform test matrix |
+
+## 14. Decisions still required
+
+- Final open-source license (for example, MIT or Apache-2.0).
+- Initial supported operating systems and minimum hardware.
+- Initial database and task-queue choices.
+- Initial sandbox/isolation mechanism.
+- First supported model providers.
+- First tunnel provider and authentication model.
+- Data retention and backup defaults.
+- Release and security disclosure process.
+
+## 15. Current maturity statement
+
+This repository is currently a documentation-first project foundation. No installer, runtime, orchestration engine, agent implementation, provider adapter, tunnel, integration, automated test suite or release is claimed by this report.
+
+As implementation is added, each status should be updated only with verifiable code, reproducible tests and documented platform evidence.
