@@ -76,3 +76,16 @@ def test_task_prompt_marks_project_files_as_untrusted(client):
 
 def test_task_without_project_keeps_original_prompt():
     assert build_task_prompt("Just answer this.", None) == "Just answer this."
+
+
+def test_project_context_never_exceeds_provider_prompt_limit(client):
+    test_client, tmp_path = client
+    project = test_client.post(
+        "/api/v1/projects", json={"name": "Prompt budget"}
+    ).json()
+    root = tmp_path / "workspaces" / project["id"]
+    (root / "README.md").write_text("Project context line. " * 220, encoding="utf-8")
+
+    prompt = build_task_prompt("Explain this project. " * 600, project["id"])
+    assert len(prompt) <= 20_000
+    assert "User request:" in prompt or prompt.startswith("Explain this project.")
