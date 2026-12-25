@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, Code2, FilePlus2, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeft, Check, Code2, FilePlus2, RefreshCw, ShieldCheck, X, Terminal } from 'lucide-react'
 import { getTask, TaskDetail } from '../../services/tasks'
 import { getAgentRun, getOrchestratorPlan, type AgentRun, type OrchestratorPlan } from '../../services/orchestrator'
 import {
@@ -197,6 +197,7 @@ export default function ProposalReviewPage() {
                         <button className="primary-button" onClick={() => void act(proposal.id, 'approve')} disabled={busyId === proposal.id}><Check size={13} /> Approve</button>
                       </>}
                       {proposal.status === 'approved' && <button className="primary-button" onClick={() => void act(proposal.id, 'apply')} disabled={busyId === proposal.id}>{busyId === proposal.id ? 'Applying…' : 'Apply approved change'}</button>}
+                      {proposal.status === 'applied' && <Link className="secondary-button" to={"/terminal?projectId=" + encodeURIComponent(proposal.project_id) + "&proposalId=" + encodeURIComponent(proposal.id)}><Terminal size={13} /> Verify with Terminal</Link>}
                     </div>
                   </footer>
                 </article>
@@ -205,7 +206,7 @@ export default function ProposalReviewPage() {
           </div>
         </>
       )}
-      <p className="workspace-safety-note">AI proposals are untrusted until reviewed. Apply requires a separate approval and verifies the original file hash. Terminal execution and file deletion remain disabled.</p>
+      <p className="workspace-safety-note">AI proposals are untrusted until reviewed. Apply requires a separate approval and verifies the original file hash. Terminal verification requires its own explicit command approval; file deletion remains unavailable.</p>
     </section>
   )
 }
