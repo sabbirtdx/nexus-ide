@@ -14,7 +14,7 @@ The runtime is the local application boundary between the browser workspace and 
 - Task creation starts in `awaiting_approval`; approval only queues work. A separate Run locally action starts an in-process task using the local-only model router. Text responses and errors are persisted; cancellation cancels the in-flight async request; running tasks left by a runtime restart are marked failed on startup. Task execution does not write project files or run terminal commands.
 - Loopback-only Ollama adapter: connection status, installed model discovery, and non-streaming local chat inference.
 - Loopback-only OpenAI-compatible adapter for LM Studio / llama.cpp servers: model discovery and non-streaming chat completions.
-- Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Task-type capability scoring and task execution integration are not implemented.
+- Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Approved task execution uses this router for local chat inference; task-type capability scoring is not implemented.
 
 The runtime can execute explicitly approved prompts through installed local models and persist their text results. It is not yet a full coding agent: it does not edit project files on behalf of a model, execute terminal commands, or coordinate specialist agents.
 
