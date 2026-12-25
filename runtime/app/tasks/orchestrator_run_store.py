@@ -119,14 +119,14 @@ def fail_run(run_id: str, node_id: str | None, error: str) -> dict:
         row = connection.execute("SELECT status FROM orchestrator_runs WHERE id=?", (run_id,)).fetchone()
         if row is None:
             raise RunNotFoundError(run_id)
-        if row["status"] != "running":
+        if row["status"] not in {"queued", "running"}:
             return get_run(run_id)
         if node_id is not None:
             connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND node_id=? AND status='running'",
                                (safe_error, now, run_id, node_id))
         connection.execute("UPDATE orchestrator_node_runs SET status='blocked', error='Blocked because the agent run failed.', completed_at=? WHERE run_id=? AND status='queued'",
                            (now, run_id))
-        connection.execute("UPDATE orchestrator_runs SET status='failed', error=?, updated_at=?, completed_at=? WHERE id=? AND status='running'",
+        connection.execute("UPDATE orchestrator_runs SET status='failed', error=?, updated_at=?, completed_at=? WHERE id=? AND status IN ('queued','running')",
                            (safe_error, now, now, run_id))
         connection.execute("INSERT INTO orchestrator_run_events(run_id,node_id,event_type,message,created_at) VALUES (?,?,'failed',?,?)",
                            (run_id, node_id, safe_error, now))
