@@ -75,8 +75,7 @@ async def _execute_run(run_id: str) -> None:
         try:
             current = get_run(run_id)
             running = next((item for item in current["nodes"] if item["status"] == "running"), None)
-            if running is not None:
-                fail_run(run_id, running["node_id"], str(exc)[:1000])
+            fail_run(run_id, running["node_id"] if running is not None else None, str(exc)[:1000])
         except Exception:
             pass
     finally:
