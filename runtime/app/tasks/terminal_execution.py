@@ -66,8 +66,9 @@ def sandbox_capability() -> dict:
     if not sys.platform.startswith("linux"):
         return {"available": False, "sandbox": "bubblewrap", "reason": "The isolated command runner currently requires Linux with Bubblewrap. Windows and Android/Termux are not enabled."}
     executable = shutil.which("bwrap")
-    if not executable:
-        return {"available": False, "sandbox": "bubblewrap", "reason": "Bubblewrap (bwrap) is not installed. Execution remains disabled until the OS sandbox is available."}
+    prlimit = shutil.which("prlimit")
+    if not executable or not prlimit:
+        return {"available": False, "sandbox": "bubblewrap", "reason": "Bubblewrap (bwrap) and util-linux prlimit are both required. Execution remains disabled until both are available."}
     required = [Path("/usr"), Path("/etc")]
     missing = [str(path) for path in required if not path.is_dir()]
     if missing:
@@ -79,13 +80,12 @@ def build_sandbox_argv(project_root: Path, argv: list[str]) -> list[str]:
     if not capability["available"]:
         raise SandboxUnavailableError(capability["reason"])
     bwrap = shutil.which("bwrap")
+    prlimit = shutil.which("prlimit")
     args = [
+        prlimit, "--cpu=240:240", "--fsize=67108864:67108864", "--nofile=128:128", "--",
         bwrap, "--die-with-parent", "--new-session",
         "--unshare-user", "--unshare-pid", "--unshare-net",
         "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL",
-        "--rlimit", "RLIMIT_CPU", "240", "240",
-        "--rlimit", "RLIMIT_FSIZE", "67108864", "67108864",
-        "--rlimit", "RLIMIT_NOFILE", "128", "128",
         "--ro-bind", "/usr", "/usr",
         "--ro-bind", "/etc", "/etc",
     ]
