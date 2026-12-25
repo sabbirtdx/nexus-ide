@@ -162,3 +162,20 @@ Added SQLite-backed plan persistence using migration `005_orchestrator_plans.sql
 The AI Agents page now submits a goal to the local planner and renders the validated dependency order. The current page shows the generated plan; persistent plan history endpoints are available but are not yet surfaced as a full history browser.
 
 Latest verification: CI run #192 passed backend tests and frontend typecheck/production build for the read-only planner foundation. CI for the persistence milestone is tracked separately and must pass before calling it verified.
+
+
+## Specialist-agent execution milestone
+
+Implemented an approval-gated, sequential local agent runner:
+- A plan must first be approved; a separate Run agents action starts the run.
+- One local model is selected for the run using the local-only router.
+- Specialist nodes execute in validated topological order. Dependency reports are included as bounded, untrusted reference data for downstream agents.
+- Each node report, status, error, provider/model, and run event is persisted in SQLite.
+- A failed node marks remaining queued nodes blocked and fails the run.
+- User cancellation stops the in-flight async inference and marks active/queued nodes cancelled.
+- Runtime startup recovery marks interrupted queued/running agent runs failed.
+- The frontend displays live run state, specialist reports, errors, cancellation, and execution event history.
+
+**Hard limits:** agents are report-only. They have no filesystem, terminal, browser, network, or tool permissions. They cannot edit files or apply proposals. Execution is sequential, not parallel. A plan supports one run only; retry/resume is not implemented. Project context is not yet attached to plans. This milestone is not full autonomous coding.
+
+Latest CI run #216 passed backend tests and frontend typecheck/production build for the agent-run milestone.
