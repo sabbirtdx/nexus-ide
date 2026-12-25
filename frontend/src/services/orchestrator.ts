@@ -74,6 +74,7 @@ export type AgentNodeRun = {
 export type AgentRun = {
   id: string
   plan_id: string
+  attempt: number
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   execution_provider: string
   execution_model: string
@@ -93,4 +94,8 @@ export function getPlanRun(id: string): Promise<AgentRun> {
 }
 export function cancelAgentRun(id: string): Promise<AgentRun> {
   return request<AgentRun>('/orchestrator/runs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+}
+
+export function retryAgentRun(id: string): Promise<AgentRun> {
+  return request<AgentRun>('/orchestrator/runs/' + encodeURIComponent(id) + '/retry', { method: 'POST' })
 }
