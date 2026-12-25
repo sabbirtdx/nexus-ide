@@ -77,7 +77,7 @@ def test_sandbox_command_has_no_network_and_only_writable_project_mount(monkeypa
     assert "--unshare-pid" in command
     assert "--cap-drop" in command and "ALL" in command
     assert ["--bind", str(project_root), "/workspace"] == [
-        command[index:index + 4] for index, item in enumerate(command)
+        command[index:index + 3] for index, item in enumerate(command)
         if item == "--bind"
     ][0]
     assert "--clearenv" in command
