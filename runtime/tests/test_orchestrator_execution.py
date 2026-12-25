@@ -112,3 +112,38 @@ def test_plan_cannot_be_executed_twice(client, monkeypatch):
     create_run("plan-agent-test", "ollama", "fake-local")
     with pytest.raises(RunStateConflictError):
         create_run("plan-agent-test", "ollama", "fake-local")
+
+
+def test_agent_failure_blocks_dependent_nodes(client, monkeypatch):
+    from app.tasks import orchestrator_routes, orchestrator_execution
+    create_approved_plan(client, monkeypatch)
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "failing-local"}
+    async def fail_generate(model, prompt):
+        raise RuntimeError("Local model request failed.")
+    monkeypatch.setattr(orchestrator_routes, "route_local_model", local_route)
+    monkeypatch.setattr(orchestrator_execution.ollama, "generate", fail_generate)
+    started = client.post("/api/v1/orchestrator/plans/plan-agent-test/execute")
+    run_id = started.json()["id"]
+    current = client.get(f"/api/v1/orchestrator/runs/{run_id}").json()
+    for _ in range(100):
+        if current["status"] not in {"queued", "running"}:
+            break
+        time.sleep(0.025)
+        current = client.get(f"/api/v1/orchestrator/runs/{run_id}").json()
+    assert current["status"] == "failed"
+    assert current["nodes"][0]["status"] == "failed"
+    assert current["nodes"][1]["status"] == "blocked"
+
+def test_startup_recovery_marks_running_agent_as_failed(client, monkeypatch):
+    from app.tasks import orchestrator_routes
+    from app.tasks.orchestrator_run_store import create_run, start_run, start_node, recover_interrupted_runs
+    create_approved_plan(client, monkeypatch)
+    run = create_run("plan-agent-test", "ollama", "local-test")
+    start_run(run["id"])
+    start_node(run["id"], "planner")
+    assert recover_interrupted_runs() == 1
+    current = client.get(f"/api/v1/orchestrator/runs/{run['id']}").json()
+    assert current["status"] == "failed"
+    assert current["nodes"][0]["status"] == "failed"
+    assert current["nodes"][1]["status"] == "blocked"
