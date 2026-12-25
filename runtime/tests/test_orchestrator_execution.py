@@ -163,3 +163,138 @@ def test_agent_payload_remains_valid_json_under_size_limit():
     assert len(encoded) <= 3000
     parsed = json.loads(encoded)
     assert "original_goal_untrusted" in parsed
+
+
+def _parallel_plan():
+    plan = sample_plan()
+    plan["id"] = "parallel-agent-plan"
+    plan["summary"] = "Run independent specialists concurrently."
+    plan["topological_order"] = ["architect", "backend", "qa"]
+    plan["nodes"] = [
+        {"id": "architect", "role": "architect", "title": "Independent architecture review",
+         "description": "Review architecture independently.", "depends_on": [],
+         "status": "planned", "execution_enabled": False},
+        {"id": "backend", "role": "backend", "title": "Independent backend review",
+         "description": "Review backend independently.", "depends_on": [],
+         "status": "planned", "execution_enabled": False},
+        {"id": "qa", "role": "qa", "title": "Integrated QA review",
+         "description": "Review both specialist reports.", "depends_on": ["architect", "backend"],
+         "status": "planned", "execution_enabled": False},
+    ]
+    return plan
+
+def _create_parallel_approved_plan(client, monkeypatch, plan=None):
+    from app.tasks import orchestrator_routes
+    selected = plan or _parallel_plan()
+    async def fake_plan(prompt, preferred_provider=None, model_name=None, project_id=None):
+        return selected
+    monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_plan)
+    created = client.post("/api/v1/orchestrator/plan", json={"prompt": "Review this project."})
+    assert created.status_code == 200
+    approved = client.post(f"/api/v1/orchestrator/plans/{selected['id']}/approve")
+    assert approved.status_code == 200
+
+def _wait_for_run(client, run_id):
+    current = client.get(f"/api/v1/orchestrator/runs/{run_id}").json()
+    for _ in range(160):
+        if current["status"] not in {"queued", "running"}:
+            break
+        time.sleep(0.025)
+        current = client.get(f"/api/v1/orchestrator/runs/{run_id}").json()
+    return current
+
+def test_independent_specialists_run_in_parallel_and_dependencies_wait(client, monkeypatch):
+    import asyncio
+    from app.tasks import orchestrator_routes, orchestrator_execution
+    _create_parallel_approved_plan(client, monkeypatch)
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "parallel-local"}
+    active = 0
+    maximum_active = 0
+    async def fake_generate(model, prompt):
+        nonlocal active, maximum_active
+        active += 1
+        maximum_active = max(maximum_active, active)
+        try:
+            if "Integrated QA review" in prompt:
+                assert "Architecture report" in prompt
+                assert "Backend report" in prompt
+            await asyncio.sleep(0.08)
+            if "Independent architecture review" in prompt:
+                return {"response": "Architecture report"}
+            if "Independent backend review" in prompt:
+                return {"response": "Backend report"}
+            return {"response": "Integrated QA passed"}
+        finally:
+            active -= 1
+    monkeypatch.setattr(orchestrator_routes, "route_local_model", local_route)
+    monkeypatch.setattr(orchestrator_execution.ollama, "generate", fake_generate)
+    started = client.post("/api/v1/orchestrator/plans/parallel-agent-plan/execute")
+    assert started.status_code == 202
+    current = _wait_for_run(client, started.json()["id"])
+    assert current["status"] == "succeeded"
+    assert maximum_active == 2
+    assert [node["status"] for node in current["nodes"]] == ["succeeded"] * 3
+    assert current["nodes"][2]["result"] == "Integrated QA passed"
+
+def test_parallel_agent_failure_cancels_siblings_and_blocks_dependents(client, monkeypatch):
+    import asyncio
+    from app.tasks import orchestrator_routes, orchestrator_execution
+    _create_parallel_approved_plan(client, monkeypatch)
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "parallel-failing"}
+    both_started = asyncio.Event()
+    active = 0
+    async def fake_generate(model, prompt):
+        nonlocal active
+        active += 1
+        if active == 2:
+            both_started.set()
+        try:
+            if "Independent architecture review" in prompt:
+                await asyncio.wait_for(both_started.wait(), timeout=2)
+                raise RuntimeError("Architecture specialist failed.")
+            if "Independent backend review" in prompt:
+                await asyncio.wait_for(both_started.wait(), timeout=2)
+                await asyncio.sleep(10)
+                return {"response": "Must be cancelled"}
+            raise AssertionError("Dependent QA must not start after failure.")
+        finally:
+            active -= 1
+    monkeypatch.setattr(orchestrator_routes, "route_local_model", local_route)
+    monkeypatch.setattr(orchestrator_execution.ollama, "generate", fake_generate)
+    started = client.post("/api/v1/orchestrator/plans/parallel-agent-plan/execute")
+    current = _wait_for_run(client, started.json()["id"])
+    assert current["status"] == "failed"
+    states = {node["node_id"]: node["status"] for node in current["nodes"]}
+    assert states["architect"] == "failed"
+    assert states["backend"] == "cancelled"
+    assert states["qa"] == "blocked"
+
+def test_failed_agent_run_can_retry_only_unsuccessful_nodes(client, monkeypatch):
+    from app.tasks import orchestrator_routes, orchestrator_execution
+    create_approved_plan(client, monkeypatch)
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "retry-local"}
+    calls = 0
+    async def fake_generate(model, prompt):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("Temporary local model failure.")
+        if "Architecture plan" in prompt:
+            return {"response": "Architecture report retained after retry."}
+        assert "Architecture report retained after retry." in prompt
+        return {"response": "QA report after retry."}
+    monkeypatch.setattr(orchestrator_routes, "route_local_model", local_route)
+    monkeypatch.setattr(orchestrator_execution.ollama, "generate", fake_generate)
+    started = client.post("/api/v1/orchestrator/plans/plan-agent-test/execute")
+    failed = _wait_for_run(client, started.json()["id"])
+    assert failed["status"] == "failed"
+    assert failed["attempt"] == 1
+    retried = client.post(f"/api/v1/orchestrator/runs/{failed['id']}/retry")
+    assert retried.status_code == 202
+    completed = _wait_for_run(client, failed["id"])
+    assert completed["status"] == "succeeded"
+    assert completed["attempt"] == 2
+    assert all(node["status"] == "succeeded" for node in completed["nodes"])
