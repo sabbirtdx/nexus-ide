@@ -81,7 +81,7 @@ async def capabilities() -> dict[str, Any]:
             "workspace_file_delete",
             "terminal_execution",
             "hosted_ai_provider_adapters",
-            "model_routing",
+            "task_aware_model_routing",
             "task_execution",
             "agent_execution",
             "memory",
