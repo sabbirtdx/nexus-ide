@@ -4,6 +4,7 @@ import ProjectsPage from './pages/Projects/ProjectsPage'
 import ProjectWorkspacePage from './pages/Projects/ProjectWorkspacePage'
 import NewTaskPage from './pages/Tasks/NewTaskPage'
 import TaskHistoryPage from './pages/Tasks/TaskHistoryPage'
+import ModelsPage from './pages/Providers/ModelsPage'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
@@ -156,8 +157,9 @@ export default function App() {
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
             <Route path="/tasks" element={<TaskHistoryPage />} />
+            <Route path="/models" element={<ModelsPage />} />
             <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
-            {Object.entries(pages).filter(([path]) => path !== '/projects' && path !== '/tasks').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
+            {Object.entries(pages).filter(([path]) => path !== '/projects' && path !== '/tasks' && path !== '/models').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
             <Route path="*" element={<PlaceholderPage info={{ title: 'Page not found', description: 'This route is not part of the current workspace.', icon: CircleHelp }} />} />
           </Routes>
         </div>
