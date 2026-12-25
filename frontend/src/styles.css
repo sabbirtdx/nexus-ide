@@ -621,3 +621,21 @@ a { color: inherit; }
 .agent-history-item strong { overflow: hidden; color: var(--text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .agent-history-item small { color: var(--muted); font-size: 8px; }
 .agent-history-item em { flex: 0 0 auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; font-style: normal; text-transform: uppercase; }
+
+.agent-run-panel { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.agent-run-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.agent-run-heading h2 { margin: 4px 0 0; color: var(--text); font-size: 13px; }
+.agent-run-heading > span { color: var(--muted); font-size: 9px; }
+.agent-run-error { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 10px; }
+.agent-run-node { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.agent-run-node > div { min-width: 0; display: grid; gap: 4px; }
+.agent-run-node > div strong { color: var(--text); font-size: 10px; }
+.agent-run-node > div small { color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.agent-run-state { align-self: start; padding: 4px 7px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.agent-run-state.state-running { color: var(--text); border-color: var(--line-strong); }
+.agent-run-state.state-succeeded { color: var(--text); }
+.agent-run-node pre { grid-column: 1 / -1; max-height: 240px; margin: 0; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font: 10px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-run-node > p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 9px; }
+@media (max-width: 650px) {
+  .agent-run-heading { align-items: flex-start; flex-direction: column; }
+}
