@@ -16,7 +16,7 @@ def _now() -> str:
 
 def _plan(row: sqlite3.Row, nodes: list[dict], events: list[dict]) -> dict:
     return {
-        "id": row["id"], "summary": row["summary"], "user_prompt": row["user_prompt"],
+        "id": row["id"], "summary": row["summary"], "user_prompt": row["user_prompt"], "project_id": row["project_id"],
         "execution_policy": row["execution_policy"], "status": row["status"],
         "model": {"provider": row["model_provider"], "name": row["model_name"], "scope": "local_device"},
         "topological_order": json.loads(row["topological_order"]),
@@ -32,10 +32,10 @@ def save_plan(plan: dict) -> dict:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             """INSERT INTO orchestrator_plans
-            (id, summary, user_prompt, execution_policy, status, model_provider, model_name,
+            (id, summary, user_prompt, project_id, execution_policy, status, model_provider, model_name,
              topological_order, created_at, updated_at)
-            VALUES (?, ?, ?, 'read_only_plan', 'awaiting_approval', ?, ?, ?, ?, ?)""",
-            (plan["id"], plan["summary"], plan["user_prompt"], model["provider"], model["name"],
+            VALUES (?, ?, ?, ?, 'read_only_plan', 'awaiting_approval', ?, ?, ?, ?, ?)""",
+            (plan["id"], plan["summary"], plan["user_prompt"], plan.get("project_id"), model["provider"], model["name"],
              json.dumps(plan["topological_order"]), now, now),
         )
         for position, node in enumerate(plan["nodes"]):
@@ -77,7 +77,7 @@ def list_plans(limit: int = 50) -> list[dict]:
     with get_connection() as connection:
         rows = connection.execute(
             """SELECT p.id, p.summary, p.status, p.model_provider, p.model_name,
-                      p.created_at, p.updated_at, COUNT(n.node_id) AS node_count
+                      p.project_id, p.created_at, p.updated_at, COUNT(n.node_id) AS node_count
                FROM orchestrator_plans p LEFT JOIN orchestrator_plan_nodes n ON n.plan_id = p.id
                GROUP BY p.id ORDER BY p.created_at DESC, p.id DESC LIMIT ?""",
             (limit,),
