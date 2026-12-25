@@ -11,7 +11,7 @@ import signal
 import sys
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from app.database.connection import get_connection
 from app.projects.service import ProjectNotFoundError, get_project
@@ -54,9 +54,19 @@ def parse_command(command: str) -> list[str]:
         raise InvalidTerminalCommandError("Command must contain between 1 and 64 arguments.")
     if any(not item or len(item) > MAX_ARGUMENT_CHARS or "\x00" in item for item in argv):
         raise InvalidTerminalCommandError("Command arguments must be non-empty and at most 2048 characters.")
-    if "/" in argv[0] or "\\" in argv[0]:
-        raise InvalidTerminalCommandError("Use an allowlisted executable name, not an executable path.")
-    executable = argv[0].casefold()
+    executable_token = argv[0]
+    if "/" in executable_token or "\\" in executable_token:
+        relative_executable = PurePosixPath(executable_token)
+        if (
+            "\\" in executable_token
+            or not executable_token.startswith("./")
+            or relative_executable.is_absolute()
+            or any(part in {"", ".", ".."} for part in relative_executable.parts)
+        ):
+            raise InvalidTerminalCommandError("Executable paths must be safe paths relative to the selected project.")
+        executable = relative_executable.name.casefold()
+    else:
+        executable = executable_token.casefold()
     if executable not in _ALLOWED_EXECUTABLES:
         raise InvalidTerminalCommandError(
             "This command is not in the supported build/test tool allowlist. Shells and arbitrary executables are disabled."
