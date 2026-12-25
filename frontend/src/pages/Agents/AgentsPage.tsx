@@ -194,7 +194,7 @@ export default function AgentsPage() {
               {node.error && <p>{node.error}</p>}
             </article>
           ))}
-          {(run.status === 'failed' || run.status === 'cancelled') && <button type="button" className="secondary" onClick={retryAgents} disabled={actionLoading}><RefreshCw size={12} /> Retry unsuccessful agents</button>}
+          {(run.status === 'failed' || run.status === 'cancelled') && <button type="button" className="secondary-button" onClick={retryAgents} disabled={actionLoading}><RefreshCw size={12} /> Retry unsuccessful agents</button>}
           {run.status === 'succeeded' && plan?.project_id && <Link className="agent-proposals-link" to={"/agents/runs/" + run.id + "/proposals"}><Code2 size={13} /> Review code proposals</Link>}
           <details className="agent-plan-events"><summary>Execution events ({run.events.length})</summary>
             {run.events.map(event => <p key={event.id}><strong>{event.event_type}</strong>{event.node_id ? ' · ' + event.node_id : ''} · {event.message}</p>)}
