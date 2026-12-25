@@ -186,3 +186,10 @@ Latest CI run #216 passed backend tests and frontend typecheck/production build 
 Plans may now be attached to an optional local project. The planner and specialist agents reuse the existing bounded workspace context collector, including text-file allowlists, sensitive-name and credential-marker filtering, file-count/byte limits, and untrusted-reference labelling. Project association is stored with the plan and becomes null if the project is removed. The AI Agents page includes an optional project selector.
 
 Latest CI run #231 passed backend tests and frontend typecheck/production build for project-aware planning and agent context.
+
+
+## Agent-run code proposal integration
+
+Successful specialist-agent runs can now generate code proposals directly. Proposals are stored against the agent run (not represented as fake completed tasks), use the same path/type/secret validation and workspace snapshot checks as task proposals, and appear in the existing Proposal Review UI. Approval and Apply remain separate actions; Apply rechecks the original SHA-256 and records a conflict if the file changed. The new migration `008_agent_run_proposals.sql` preserves existing task proposals while adding run-backed proposal ownership.
+
+Latest CI run #246 passed backend tests and frontend typecheck/production build for agent-run proposal generation and review.
