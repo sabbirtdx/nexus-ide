@@ -138,3 +138,10 @@ Additional API routes:
 Migration `006_orchestrator_runs.sql` stores run and node state. Agents run sequentially in topological order; downstream agents receive bounded dependency reports marked untrusted. Failures block queued nodes. Startup recovery marks interrupted runs failed.
 
 **Agent permission boundary:** current agents only generate text reports using local inference. They do not have filesystem, terminal, browser, network, or tool access. They cannot edit or apply code. One run per plan is supported; retry/resume and parallel scheduling are not implemented.
+
+
+## Project-aware plans
+
+The planner request accepts optional `project_id`. The selected project is read through the existing workspace policy service and bounded source-context collector. Only approved text/source types are included; secret-like names and credential markers are excluded. Project files are explicitly treated as untrusted reference data. Specialist agents receive a bounded project snapshot and bounded dependency reports. Plans store the project association locally; deleting a project sets the plan's project reference to null.
+
+Project context is read-only. It does not grant agents filesystem write, terminal, network, or tool permissions.
