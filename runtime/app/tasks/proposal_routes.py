@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -30,6 +30,7 @@ from app.workspace.service import (
     list_workspace_entries,
     read_workspace_text_file,
     write_workspace_text_file,
+    _relative_parts,
 )
 
 router = APIRouter(tags=["code proposals"])
@@ -80,11 +81,16 @@ def _parse_changes(response: str) -> list[dict[str, str]]:
         path = item["path"].strip().replace("\\", "/")
         content = item["content"]
         pure = PurePosixPath(path)
-        if not path or pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        windows_path = PureWindowsPath(path)
+        if not path or pure.is_absolute() or windows_path.is_absolute() or windows_path.drive or any(part in {"", ".", ".."} for part in pure.parts):
             raise HTTPException(status_code=422, detail="Proposal contains an unsafe relative path.")
         if path in seen:
             raise HTTPException(status_code=422, detail="Proposal contains duplicate file paths.")
         seen.add(path)
+        try:
+            _relative_parts(path)
+        except InvalidWorkspacePathError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if pure.name.casefold() == ".gitignore":
             pass
         elif pure.suffix.casefold() not in ALLOWED_SUFFIXES:
@@ -118,6 +124,8 @@ def _snapshot_target(project_id: str, path: str) -> tuple[str | None, str]:
     if existing["kind"] != "file":
         raise InvalidWorkspacePathError("Proposal target already exists as a directory.")
     snapshot = read_workspace_text_file(project_id, path)
+    if any(pattern.search(snapshot["content"]) for pattern in SECRET_PATTERNS):
+        raise InvalidWorkspacePathError("Existing file contains potential credential material and cannot be included in a proposal.")
     return snapshot["sha256"], snapshot["content"]
 
 
