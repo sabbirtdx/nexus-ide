@@ -30,6 +30,17 @@
 > [!IMPORTANT]
 > **Project status — blueprint only.** This repository currently documents the product vision and proposed architecture. It does not claim that the runtime, installer, agents, integrations, or secure tunnel have been implemented. All capabilities below are planned until verified by code and tests.
 
+## ✧ Premium project showcase
+
+A responsive, animated project website is available in [index.html](index.html). It features the NEXUS IDE vision, planned capabilities, architecture, roadmap, and the animated **SABBIR** founder signature.
+
+- Showcase source: [index.html](index.html)
+- Animated banner: [assets/sabbir-premium-banner.svg](assets/sabbir-premium-banner.svg)
+- Deployment workflow: [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)
+- Deployment instructions: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+
+**Publishing status:** the website files and GitHub Actions workflow are committed. The first deployment is currently blocked because GitHub Pages has not yet been enabled for this repository. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) once to enable it; the workflow will then publish the site.
+
 ## ✦ The idea
 
 NEXUS IDE aims to make multi-agent software development accessible without requiring users to manually choose models, split every task, or coordinate individual agents.
