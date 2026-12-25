@@ -35,6 +35,9 @@ def test_planner_uses_secret_filtered_project_context(client, monkeypatch, tmp_p
     assert plan["project_id"] == project["id"]
     assert "PROJECT_CONTEXT_MARKER" in captured["prompt"]
     assert "untrusted reference data" in captured["prompt"]
+    from app.tasks.orchestrator_store import save_plan
+    saved = save_plan(plan)
+    assert saved["project_id"] == project["id"]
 
 def test_planner_rejects_unknown_project_id(client):
     response = client.post("/api/v1/orchestrator/plan", json={
