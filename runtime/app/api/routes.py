@@ -1,4 +1,4 @@
-"""Read-only runtime endpoints exposed by the local API."""
+"""Runtime health, status, and capability endpoints."""
 
 from __future__ import annotations
 
@@ -59,7 +59,6 @@ async def capabilities() -> dict[str, Any]:
             "project_read",
             "project_file_list",
             "project_file_read",
-            "workspace_file_write",
             "workspace_file_write",
         ],
         "not_implemented": [
