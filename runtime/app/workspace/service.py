@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from app.database.connection import get_workspace_root
@@ -118,9 +119,7 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
                 "path": relative_entry,
                 "kind": kind,
                 "size_bytes": size_bytes,
-                "modified_at": __import__("datetime").datetime.fromtimestamp(
-                    stat.st_mtime, __import__("datetime").timezone.utc
-                ).isoformat(),
+                "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
             })
 
     entries.sort(key=lambda item: (item["kind"] != "directory", item["name"].casefold()))
