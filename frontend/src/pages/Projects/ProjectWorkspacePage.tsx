@@ -96,7 +96,7 @@ export default function ProjectWorkspacePage() {
               return <span className="breadcrumb-part" key={path}><ChevronRight size={12} /><button className={index === breadcrumbs.length - 1 ? 'current' : ''} onClick={() => { setCurrentPath(path); setSelectedFile('') }}>{part}</button></span>
             })}
           </div>
-          {listing?.parent_path !== null && listing?.parent_path !== undefined && (
+          {currentPath !== '' && (
             <button className="parent-folder" onClick={() => { setCurrentPath(listing.parent_path ?? ''); setSelectedFile('') }}><ArrowLeft size={13} /> Parent folder</button>
           )}
           {loading ? <p className="file-tree-message">Loading files…</p> : listing?.entries.length ? (
