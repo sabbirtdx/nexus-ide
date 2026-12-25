@@ -347,3 +347,44 @@ a { color: inherit; }
   .projects-heading-actions button { flex: 1; }
   .project-grid { grid-template-columns: 1fr; }
 }
+
+.project-card { display: block; color: var(--text); text-decoration: none; }
+.workspace-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+.workspace-heading h1 { margin: 5px 0 6px; font-size: 27px; font-weight: 680; letter-spacing: -.045em; }
+.workspace-heading p:not(.section-kicker) { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.back-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 18px; color: var(--muted); text-decoration: none; font-size: 10px; transition: color .18s ease; }
+.back-link:hover { color: var(--text); }
+.workspace-browser { min-height: 440px; display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+.file-explorer { min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.file-explorer-header, .file-preview-header { min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 13px; border-bottom: 1px solid var(--line); }
+.file-explorer-header strong { font-size: 9px; letter-spacing: .13em; }
+.file-explorer-header span { color: var(--muted); font-size: 9px; }
+.file-breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; min-height: 36px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.file-breadcrumbs button { max-width: 100px; overflow: hidden; padding: 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.file-breadcrumbs button:hover, .file-breadcrumbs button.current { color: var(--text); background: var(--surface); }
+.breadcrumb-part { display: inline-flex; align-items: center; gap: 2px; color: var(--subtle); }
+.parent-folder { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); text-align: left; font-size: 9px; }
+.parent-folder:hover { color: var(--text); background: var(--surface); }
+.file-list { padding: 6px; overflow: auto; }
+.file-entry { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; font-size: 10px; transition: color .15s ease, background .15s ease; }
+.file-entry span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-entry > svg:last-child { margin-left: auto; }
+.file-entry:hover, .file-entry.selected { background: var(--surface-hover); color: var(--text); }
+.file-entry.directory > svg:first-child { color: var(--text); }
+.file-tree-message { padding: 12px; color: var(--muted); font-size: 9px; line-height: 1.6; }
+.file-preview { min-width: 0; display: flex; flex-direction: column; }
+.file-preview-header { color: var(--muted); font-size: 9px; }
+.file-preview-header span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-preview-header span:last-child { flex: 0 0 auto; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 7px; font-weight: 700; letter-spacing: .1em; }
+.code-preview { flex: 1; max-height: 680px; margin: 0; padding: 17px; overflow: auto; color: var(--text); background: var(--bg); font: 11px/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre; }
+.file-preview-empty { flex: 1; min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; padding: 25px; color: var(--muted); text-align: center; font-size: 10px; }
+.file-preview-empty strong { color: var(--text); font-size: 12px; }
+.file-preview-empty span { max-width: 260px; line-height: 1.6; }
+.workspace-safety-note { margin: 12px 0 0; color: var(--muted); font-size: 9px; line-height: 1.6; }
+@media (max-width: 720px) {
+  .workspace-heading { align-items: flex-start; flex-direction: column; }
+  .workspace-browser { grid-template-columns: 1fr; }
+  .file-explorer { min-height: 220px; max-height: 330px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .file-preview { min-height: 300px; }
+  .code-preview { max-height: 460px; font-size: 10px; }
+}
