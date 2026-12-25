@@ -9,36 +9,52 @@ export type PlanNode = {
   status: 'planned'
   execution_enabled: false
 }
-
+export type PlanEvent = { id: number; event_type: string; message: string; created_at: string }
+export type PlanSummary = {
+  id: string; summary: string; status: 'awaiting_approval' | 'approved' | 'cancelled'
+  model_provider: string; model_name: string; node_count: number; created_at: string; updated_at: string
+}
 export type OrchestratorPlan = {
-  id: string
-  summary: string
-  user_prompt: string
-  nodes: PlanNode[]
+  id: string; summary: string; user_prompt: string; nodes: PlanNode[]
   execution_policy: 'read_only_plan'
-  requires_approval_before_execution: true
-  topological_order: string[]
-  execution_started: false
+  status: 'awaiting_approval' | 'approved' | 'cancelled'
+  requires_approval_before_execution: boolean
+  topological_order: string[]; execution_started: false
   model: { provider: string; name: string; scope: 'local_device' }
+  events: PlanEvent[]; created_at: string; updated_at: string
 }
 
-async function readError(response: Response): Promise<string> {
-  try {
-    const body: unknown = await response.json()
-    if (typeof body === 'object' && body !== null && 'detail' in body) return String(body.detail)
-  } catch {
-    // Use the HTTP status when the response is not JSON.
-  }
-  return 'Planning request failed with HTTP ' + response.status
-}
-
-export async function createOrchestratorPlan(prompt: string): Promise<OrchestratorPlan> {
-  const response = await fetch(API_BASE_URL + '/orchestrator/plan', {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(API_BASE_URL + path, {
+    ...init,
+    headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
     credentials: 'omit',
-    body: JSON.stringify({ prompt }),
   })
-  if (!response.ok) throw new Error(await readError(response))
-  return response.json() as Promise<OrchestratorPlan>
+  if (!response.ok) {
+    let message = 'Request failed with HTTP ' + response.status
+    try {
+      const body: unknown = await response.json()
+      if (typeof body === 'object' && body !== null && 'detail' in body) message = String(body.detail)
+    } catch { /* Keep the HTTP fallback. */ }
+    throw new Error(message)
+  }
+  return response.json() as Promise<T>
+}
+
+export function createOrchestratorPlan(prompt: string): Promise<OrchestratorPlan> {
+  return request<OrchestratorPlan>('/orchestrator/plan', {
+    method: 'POST', body: JSON.stringify({ prompt }),
+  })
+}
+export function listOrchestratorPlans(): Promise<PlanSummary[]> {
+  return request<PlanSummary[]>('/orchestrator/plans?limit=30')
+}
+export function getOrchestratorPlan(id: string): Promise<OrchestratorPlan> {
+  return request<OrchestratorPlan>('/orchestrator/plans/' + encodeURIComponent(id))
+}
+export function approveOrchestratorPlan(id: string): Promise<OrchestratorPlan> {
+  return request<OrchestratorPlan>('/orchestrator/plans/' + encodeURIComponent(id) + '/approve', { method: 'POST' })
+}
+export function cancelOrchestratorPlan(id: string): Promise<OrchestratorPlan> {
+  return request<OrchestratorPlan>('/orchestrator/plans/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
 }
