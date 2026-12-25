@@ -23,7 +23,7 @@ def test_command_parser_uses_argument_vectors_without_shell():
     ]
 
 @pytest.mark.parametrize("command", [
-    "", "bash -c 'echo unsafe'", "sh -c whoami", "powershell -Command whoami",
+    "", "bash -c 'echo unsafe'", "sh -c whoami", "/tmp/python -m pytest", "./python -m pytest", "powershell -Command whoami",
     "cmd /c dir", "rm -rf .", "curl https://example.com", "python -c 'unterminated",
 ])
 def test_command_parser_rejects_shells_and_unapproved_executables(command):
@@ -81,6 +81,7 @@ def test_sandbox_command_has_no_network_and_only_writable_project_mount(monkeypa
         if item == "--bind"
     ][0]
     assert "--clearenv" in command
+    assert ["--rlimit", "RLIMIT_CPU", "240", "240"] == command[command.index("--rlimit"):command.index("--rlimit") + 4]
     assert str(Path.home()) not in command
 
 def test_terminal_capability_reports_sandbox_status(client):
