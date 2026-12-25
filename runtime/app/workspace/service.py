@@ -1,8 +1,11 @@
-"""Read-only file listing and UTF-8 preview with strict workspace boundaries."""
+"""Safe project-scoped workspace listing, preview, and atomic file writes."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -33,11 +36,15 @@ class WorkspaceEntryNotFoundError(Exception):
 
 
 class WorkspaceFileTooLargeError(Exception):
-    """Raised when a file exceeds the safe preview limit."""
+    """Raised when a file exceeds the safe preview or write limit."""
 
 
 class UnsupportedTextFileError(Exception):
     """Raised when a file cannot be decoded as UTF-8 text."""
+
+
+class WorkspaceConflictError(Exception):
+    """Raised when a file changed since the client last read it."""
 
 
 def _project_root(project_id: str) -> Path:
@@ -55,7 +62,7 @@ def _project_root(project_id: str) -> Path:
     return project_root
 
 
-def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = False) -> Path:
+def _relative_parts(relative_path: str) -> list[str]:
     normalized = relative_path.replace("\\", "/")
     if "\x00" in normalized:
         raise InvalidWorkspacePathError("Null bytes are not allowed in workspace paths.")
@@ -64,10 +71,18 @@ def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = Fals
     windows_path = PureWindowsPath(relative_path)
     if posix_path.is_absolute() or windows_path.is_absolute() or windows_path.drive:
         raise InvalidWorkspacePathError("Absolute paths are not allowed.")
-
-    parts = [part for part in posix_path.parts if part not in {"", "."}]
     if any(part == ".." for part in posix_path.parts):
         raise InvalidWorkspacePathError("Parent-directory traversal is not allowed.")
+
+    parts = [part for part in posix_path.parts if part not in {"", "."}]
+    for part in parts:
+        if part.casefold() in IGNORED_NAMES or part.casefold().startswith(".env"):
+            raise InvalidWorkspacePathError("This workspace path is excluded by policy.")
+    return parts
+
+
+def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = False) -> Path:
+    parts = _relative_parts(relative_path)
     if not parts:
         if allow_root:
             return root
@@ -75,8 +90,6 @@ def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = Fals
 
     candidate = root
     for part in parts:
-        if part.casefold() in IGNORED_NAMES or part.casefold().startswith(".env"):
-            raise InvalidWorkspacePathError("This workspace path is excluded by policy.")
         candidate = candidate / part
         if candidate.is_symlink():
             raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
@@ -157,14 +170,102 @@ def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
         )
 
     try:
-        content = target.read_text(encoding="utf-8")
+        content_bytes = target.read_bytes()
+        content = content_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
 
     return {
         "project_id": project_id,
         "path": relative_path.replace("\\", "/"),
-        "size_bytes": size_bytes,
+        "size_bytes": len(content_bytes),
         "content": content,
+        "sha256": hashlib.sha256(content_bytes).hexdigest(),
         "encoding": "utf-8",
+    }
+
+
+def write_workspace_text_file(
+    project_id: str,
+    relative_path: str,
+    content: str,
+    expected_sha256: str | None,
+) -> dict:
+    root = _project_root(project_id)
+    parts = _relative_parts(relative_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative file path is required.")
+
+    filename = parts[-1]
+    parent_relative = "/".join(parts[:-1])
+    parent = _resolve_relative(root, parent_relative, allow_root=True)
+    if not parent.is_dir():
+        raise WorkspaceEntryNotFoundError("Parent directory was not found.")
+
+    target = parent / filename
+    if target.is_symlink():
+        raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
+
+    exists = target.exists()
+    if exists and not target.is_file():
+        raise WorkspaceEntryNotFoundError("Target path is not a regular file.")
+
+    if exists:
+        current_size = target.stat().st_size
+        if current_size > MAX_TEXT_FILE_BYTES:
+            raise WorkspaceFileTooLargeError("Existing file exceeds the safe write limit.")
+        current_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+        if expected_sha256 is None or not hmac.compare_digest(
+            expected_sha256.lower(), current_hash
+        ):
+            raise WorkspaceConflictError(
+                "File changed or was not loaded before editing. Reload it before saving."
+            )
+    elif expected_sha256 is not None:
+        raise WorkspaceConflictError("File no longer exists. Reload the workspace before saving.")
+
+    content_bytes = content.encode("utf-8")
+    if len(content_bytes) > MAX_TEXT_FILE_BYTES:
+        raise WorkspaceFileTooLargeError(
+            f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte write limit."
+        )
+
+    temporary = parent / f".nexus-write-{uuid.uuid4().hex}.tmp"
+    file_descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o600,
+    )
+    try:
+        with os.fdopen(file_descriptor, "wb") as handle:
+            handle.write(content_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        if exists:
+            os.chmod(temporary, target.stat().st_mode & 0o777)
+
+        os.replace(temporary, target)
+        try:
+            directory_fd = os.open(parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            # Directory fsync is not supported on every platform.
+            pass
+    except Exception:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+    return {
+        "project_id": project_id,
+        "path": relative_path.replace("\\", "/"),
+        "size_bytes": len(content_bytes),
+        "sha256": hashlib.sha256(content_bytes).hexdigest(),
+        "created": not exists,
     }
