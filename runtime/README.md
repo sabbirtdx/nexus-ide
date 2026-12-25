@@ -113,3 +113,15 @@ Tests must be run in the target environment before any build or runtime claim is
 The local runtime exposes `POST /api/v1/orchestrator/plan`. Send a JSON body with `prompt` and optional local `provider` (`ollama` or `openai_compatible`) and `model`. The endpoint uses only an installed local model and returns a validated dependency graph with a topological order. Plans are not persisted or executed. Every node is marked planned with execution disabled; no file writes or terminal commands are available through this endpoint.
 
 The planner accepts 1–12 nodes and validates role allowlists, unique IDs, dependency references, and acyclic ordering. Malformed model output is rejected. This is a planning foundation, not a running multi-agent system.
+
+
+## Orchestrator plan persistence and approval
+
+Migration `005_orchestrator_plans.sql` creates local plan, node, and event tables. API routes:
+- `POST /api/v1/orchestrator/plan` — generate and persist a validated local-model plan.
+- `GET /api/v1/orchestrator/plans?limit=50` — list recent plans (limit 1–100).
+- `GET /api/v1/orchestrator/plans/{plan_id}` — read a plan and its audit events.
+- `POST /api/v1/orchestrator/plans/{plan_id}/approve` — record approval for a future execution stage.
+- `POST /api/v1/orchestrator/plans/{plan_id}/cancel` — cancel a plan.
+
+Approval is not execution. Node status remains `planned`, `execution_enabled` remains false, and no agent, filesystem write, or terminal command is started.
