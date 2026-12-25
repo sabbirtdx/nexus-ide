@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
-
 from app.providers import ollama, openai_compatible
 from app.tasks.service import fail_task, finish_task, get_task
 
