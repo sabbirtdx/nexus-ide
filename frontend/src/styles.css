@@ -419,3 +419,29 @@ a { color: inherit; }
   .save-review-grid pre { max-height: 150px; }
   .save-review-heading { padding: 15px; }
 }
+
+
+/* Persistent task workflow */
+.task-composer { text-align: left; }
+.task-composer .field-label { display: block; margin: 9px 0 6px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.task-composer input { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; outline: none; background: var(--bg); color: var(--text); font: inherit; font-size: 11px; }
+.task-composer input:focus, .task-composer textarea:focus { border-color: var(--line-strong); }
+.task-composer textarea { margin-top: 2px; }
+.task-history-panel { margin-top: 20px; }
+.task-empty { padding: 28px 10px; color: var(--muted); font-size: 11px; text-align: center; }
+.task-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 16px 0; border-top: 1px solid var(--line); }
+.task-row-main { min-width: 0; flex: 1; }
+.task-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.task-row-title > strong { font-size: 12px; }
+.task-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; }
+.task-row-main > p { margin: 8px 0; color: var(--muted); font-size: 10px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-row-main > small { color: var(--muted); font-size: 8px; }
+.task-row-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+.task-row-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 31px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--text); color: var(--bg); font-size: 9px; cursor: pointer; }
+.task-row-actions .secondary-action { background: transparent; color: var(--text); }
+.task-row-actions button:disabled { opacity: .5; cursor: wait; }
+@media (max-width: 620px) {
+  .task-row { flex-direction: column; }
+  .task-row-actions { width: 100%; }
+  .task-row-actions button { flex: 1; min-height: 38px; }
+}
