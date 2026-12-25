@@ -65,7 +65,8 @@ export default function ModelsPage() {
           size: 'size' in model && typeof model.size === 'number' ? model.size : null,
         }))
         setModels(normalized)
-        setSelectedModel(current => normalized.some(model => model.name === routeResult?.model) ? routeResult.model : normalized.some(model => model.name === current) ? current : normalized[0]?.name ?? '')
+        const preferredModel = routeResult?.model
+        setSelectedModel(current => preferredModel && normalized.some(model => model.name === preferredModel) ? preferredModel : normalized.some(model => model.name === current) ? current : normalized[0]?.name ?? '')
       } else {
         setModels([])
         setSelectedModel('')
