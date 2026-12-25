@@ -1,5 +1,15 @@
 <div align="center">
 
+<a href="https://www.youtube.com/@nusuaiofficial">
+  <img src="assets/sabbir-premium-banner.svg" alt="NEXUS IDE — Sabbir, Founder and Developer — YouTube NUSU AI" width="100%" />
+</a>
+
+[▶ YouTube: NUSU AI — @nusuaiofficial](https://www.youtube.com/@nusuaiofficial)
+
+</div>
+
+<div align="center">
+
 # ◈ NEXUS IDE
 
 ### ONE PROMPT. A COLLABORATIVE AI DEVELOPMENT TEAM.
