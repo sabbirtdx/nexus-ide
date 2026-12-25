@@ -18,6 +18,28 @@ def _adapter(provider: str):
         return openai_compatible
     raise ValueError("Unsupported local provider.")
 
+def _bounded_payload_json(payload: dict, limit: int = 16000) -> str:
+    """Keep structured agent input valid JSON while reducing lower-priority context."""
+    while True:
+        encoded = json.dumps(payload, ensure_ascii=False)
+        if len(encoded) <= limit:
+            return encoded
+        project = payload.get("project_reference_untrusted")
+        if isinstance(project, str) and project:
+            payload["project_reference_untrusted"] = project[: max(0, len(project) - 1000)]
+            continue
+        dependencies = payload.get("completed_dependency_reports_untrusted", [])
+        largest = max(dependencies, key=lambda item: len(item.get("result", "")), default=None)
+        if largest is not None and largest.get("result"):
+            largest["result"] = largest["result"][: max(0, len(largest["result"]) - 500)]
+            continue
+        goal = payload.get("original_goal_untrusted")
+        if isinstance(goal, str) and goal:
+            payload["original_goal_untrusted"] = goal[: max(0, len(goal) - 1000)]
+            continue
+        raise ValueError("Agent input exceeds the local provider prompt budget.")
+
+
 def build_agent_prompt(plan: dict, node: dict, completed_nodes: list[dict]) -> str:
     dependency_ids = json.loads(node["depends_on"])
     by_id = {item["node_id"]: item for item in completed_nodes}
@@ -53,7 +75,7 @@ def build_agent_prompt(plan: dict, node: dict, completed_nodes: list[dict]) -> s
         "You have no tools and no filesystem, network, or terminal access. Do not claim to edit "
         "files, run commands, test code, or complete actions you cannot perform. State assumptions, "
         "risks, and concrete next steps. Do not output secrets or credentials. Return plain text only.\\n\\n"
-        "TASK DATA (JSON):\\n" + json.dumps(payload, ensure_ascii=False)[:18000]
+        "TASK DATA (JSON):\\n" + _bounded_payload_json(payload)
     )
 
 async def _execute_run(run_id: str) -> None:
