@@ -189,7 +189,7 @@ def test_startup_recovery_marks_running_tasks_failed(client):
     assert "restarted" in detail["error"]
 
 
-def test_approved_task_runs_local_model_and_persists_result(client, monkeypatch):
+def test_approved_task_runs_local_model_with_project_context(client, monkeypatch, tmp_path):
     from app.tasks import execution, routes as task_routes
 
     async def local_route(*, task_type):
@@ -197,15 +197,24 @@ def test_approved_task_runs_local_model_and_persists_result(client, monkeypatch)
 
     async def fake_generate(model, prompt):
         assert model == "fake-local"
-        assert prompt == "Answer using local inference."
+        assert "Answer using local inference." in prompt
+        assert "def app(): return 'project-context-loaded'" in prompt
+        assert "untrusted reference data" in prompt
         return {"response": "Local execution completed."}
 
     monkeypatch.setattr(task_routes, "route_local_model", local_route)
     monkeypatch.setattr(execution.ollama, "generate", fake_generate)
 
+    project = client.post("/api/v1/projects", json={"name": "Context execution"}).json()
+    project_file = tmp_path / "workspaces" / project["id"] / "main.py"
+    project_file.write_text("def app(): return 'project-context-loaded'\\n", encoding="utf-8")
     task = client.post(
         "/api/v1/tasks",
-        json={"title": "Run local", "prompt": "Answer using local inference."},
+        json={
+            "title": "Run local",
+            "prompt": "Answer using local inference.",
+            "project_id": project["id"],
+        },
     ).json()
     client.post(f"/api/v1/tasks/{task['id']}/approve")
     started = client.post(f"/api/v1/tasks/{task['id']}/execute")
