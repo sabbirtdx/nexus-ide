@@ -11,8 +11,17 @@
       <stop offset="1" stop-color="#ff65c3"><animate attributeName="stop-color" values="#ff65c3;#42e8ff;#a78bfa;#ff65c3" dur="8s" repeatCount="indefinite"/></stop>
     </linearGradient>
     <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      <feGaussianBlur stdDeviation="5" result="blur"><animate attributeName="stdDeviation" values="3;8;3" dur="3.4s" repeatCount="indefinite"/></feGaussianBlur><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
+    <linearGradient id="nameShine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".46" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".54" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+      <animateTransform attributeName="gradientTransform" type="translate" values="-1 0;1 0" dur="3.2s" repeatCount="indefinite"/>
+    </linearGradient>
+    <clipPath id="sabbirClip"><text x="174" y="251" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="54" font-weight="900" letter-spacing="5">SABBIR</text></clipPath>
     <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#8290c8" stroke-opacity=".09" stroke-width="1"/></pattern>
   </defs>
   <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
@@ -28,7 +37,11 @@
   <text x="170" y="133" fill="#f7f8ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="58" font-weight="800" letter-spacing="3">NEXUS <tspan fill="url(#neon)" filter="url(#glow)">IDE</tspan></text>
   <text x="174" y="169" fill="#aab4d2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" letter-spacing="4">ONE PROMPT. A COLLABORATIVE AI DEVELOPMENT TEAM.</text>
   <path d="M174 193H1110" stroke="#9ba8d5" stroke-opacity=".18"/>
-  <text x="174" y="251" fill="url(#neon)" filter="url(#glow)" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="54" font-weight="900" letter-spacing="5">SABBIR<tspan fill="#f7f8ff"><animate attributeName="opacity" values="1;.75;1" dur="3s" repeatCount="indefinite"/></tspan></text>
+  <text x="174" y="251" fill="url(#neon)" filter="url(#glow)" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="54" font-weight="900" letter-spacing="5">SABBIR</text>
+  <rect x="160" y="195" width="420" height="68" fill="url(#nameShine)" clip-path="url(#sabbirClip)" opacity=".9"/>
+  <path d="M174 263H470" stroke="url(#neon)" stroke-width="3" stroke-linecap="round" filter="url(#glow)">
+    <animate attributeName="stroke-dasharray" values="0 300;296 4;0 300" dur="3.2s" repeatCount="indefinite"/>
+  </path>
   <text x="178" y="282" fill="#d7dcf2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" letter-spacing="3">FOUNDER  ·  DEVELOPER</text>
   <g transform="translate(815 235)">
     <rect width="295" height="54" rx="15" fill="#171a2d" stroke="#ff4d6d" stroke-opacity=".7"/>
