@@ -150,14 +150,14 @@ Implemented on `feat/frontend-foundation`:
 - Planner output is validated as a dependency graph: 1–12 nodes, allowlisted specialist roles, unique safe IDs, valid dependencies, and cycle rejection.
 - The response includes a topological execution order and explicit `read_only_plan`, `execution_enabled=false`, and `execution_started=false` markers.
 - User prompt content is labelled untrusted in the planner prompt. The planner is instructed not to execute tools, edit files, run commands, or claim verification.
-- Invalid model output is rejected. No plan persistence, agent spawning, file writes, terminal execution, or scheduler is implemented by this milestone.
+- Invalid model output is rejected. This section records the original read-only planner milestone; subsequent milestones below add persistence, specialist execution, and separate guarded terminal execution.
 
-**Not yet implemented:** persistent plan lifecycle, specialist agent execution, approval-gated node scheduling, workspace isolation per agent, conflict-aware merge, evidence collection, and frontend plan-review UI. Do not describe this milestone as autonomous multi-agent execution.
+At this historical milestone, persistence and execution were not yet implemented. Current capabilities and remaining gaps are recorded in the later milestone sections; do not interpret this initial milestone snapshot as the current project status.
 
 
 ## Orchestrator persistence milestone
 
-Added SQLite-backed plan persistence using migration `005_orchestrator_plans.sql`. Generated plans, bounded nodes, dependency lists, model metadata, topological order, and audit events are stored locally. Added plan list/detail endpoints and explicit approve/cancel transitions. Approval records consent for a future execution stage but does **not** start an agent, enable a node, write a file, or run a command. All node records remain `planned` with `execution_enabled=0`.
+Added SQLite-backed plan persistence using migration `005_orchestrator_plans.sql`. Generated plans, bounded nodes, dependency lists, model metadata, topological order, and audit events are stored locally. Added plan list/detail endpoints and explicit approve/cancel transitions. At the time of this persistence milestone, approval only recorded consent and did not start agents. The later specialist-agent milestone adds a separate execution action; approval still never runs agents automatically.
 
 The AI Agents page now submits a goal to the local planner and renders the validated dependency order. The current page shows the generated plan; persistent plan history endpoints are available but are not yet surfaced as a full history browser.
 
@@ -176,7 +176,7 @@ Implemented an approval-gated, sequential local agent runner:
 - Runtime startup recovery marks interrupted queued/running agent runs failed.
 - The frontend displays live run state, specialist reports, errors, cancellation, and execution event history.
 
-**Hard limits:** agents are report-only. They have no filesystem, terminal, browser, network, or tool permissions. They cannot edit files or apply proposals. Execution is sequential, not parallel. A plan supports one run only; retry/resume is not implemented. Project context is not yet attached to plans. This milestone is not full autonomous coding.
+**Current hard limits:** agents are report-only and have no filesystem, terminal, browser, network, or tool permissions. They cannot edit files or apply proposals. Up to two dependency-ready agents can run concurrently. One persisted run record exists per plan; retry increments its attempt and requeues only unsuccessful nodes while preserving successful reports. This is not full autonomous coding.
 
 Latest CI run #216 passed backend tests and frontend typecheck/production build for the agent-run milestone.
 
@@ -209,3 +209,17 @@ A project-scoped terminal request and review workflow is implemented:
 Limitations: Windows and Android/Termux execution are deliberately disabled; no automatic fallback to a host shell exists. The CI suite validates request lifecycle and sandbox command construction, but a real Bubblewrap execution on a supported Linux host and adversarial security review are still required. Memory and process-count cgroup limits are not yet configured.
 
 Latest CI run #278: backend 106 tests passed; frontend TypeScript check and production build passed. This validates request/state handling and sandbox argument construction only; a real Bubblewrap host execution test is still outstanding.
+
+
+## Parallel specialist scheduling and retry milestone
+
+Implemented with migration `010_orchestrator_run_retries.sql`:
+- The scheduler launches up to two dependency-ready specialist agents concurrently.
+- A node starts only after every declared dependency has succeeded.
+- If one agent fails, active siblings are cancelled, the failed node is marked failed, and downstream/queued nodes are blocked.
+- User cancellation stops the parent scheduler and all active specialist tasks.
+- Failed or cancelled runs can be retried through `POST /api/v1/orchestrator/runs/{run_id}/retry`.
+- Retry increments the persisted attempt number, requeues only failed/blocked/cancelled nodes, and preserves successful reports as dependency evidence.
+- The AI Agents page shows the attempt number and exposes Retry unsuccessful agents.
+
+Latest CI run #290 passed 109 backend tests and the frontend TypeScript check/production build. Real local-model concurrency and Windows/Android runtime validation remain outstanding.
