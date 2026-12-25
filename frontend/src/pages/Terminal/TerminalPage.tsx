@@ -136,7 +136,7 @@ export default function TerminalPage() {
 
       <div className="terminal-security-note">
         <ShieldCheck size={19} />
-        <div><strong>Restricted execution · Network disabled</strong><p>Only the selected project is writable. System mounts are read-only, direct shell commands are not accepted, and each exact command requires separate approval.</p></div>
+        <div><strong>Restricted execution · Network disabled</strong><p>The selected project is the only persistent writable host path; /tmp is disposable. System mounts are read-only, direct shell commands are not accepted, and each exact command requires separate approval.</p></div>
       </div>
 
       {error && <div className="project-error" role="alert"><strong>Terminal request failed</strong><span>{error}</span></div>}
