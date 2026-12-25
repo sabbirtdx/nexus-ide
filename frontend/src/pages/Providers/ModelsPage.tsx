@@ -12,6 +12,9 @@ import {
   OllamaStatus,
   sendCompatiblePrompt,
   sendOllamaPrompt,
+  recommendLocalModel,
+  LocalModelRoute,
+  LocalRouteTask,
 } from '../../services/providers'
 
 type AvailableModel = { name: string; size: number | null }
@@ -38,6 +41,9 @@ export default function ModelsPage() {
   const [error, setError] = useState('')
   const [duration, setDuration] = useState<number | null>(null)
   const [tokens, setTokens] = useState<number | null>(null)
+  const [routeTask, setRouteTask] = useState<LocalRouteTask>('chat')
+  const [routeLoading, setRouteLoading] = useState(false)
+  const [routeResult, setRouteResult] = useState<LocalModelRoute | null>(null)
 
   const refresh = useCallback(async (selectedProvider: LocalProvider, signal?: AbortSignal) => {
     setError('')
@@ -59,7 +65,7 @@ export default function ModelsPage() {
           size: 'size' in model && typeof model.size === 'number' ? model.size : null,
         }))
         setModels(normalized)
-        setSelectedModel(current => normalized.some(model => model.name === current) ? current : normalized[0]?.name ?? '')
+        setSelectedModel(current => normalized.some(model => model.name === routeResult?.model) ? routeResult.model : normalized.some(model => model.name === current) ? current : normalized[0]?.name ?? '')
       } else {
         setModels([])
         setSelectedModel('')
@@ -74,7 +80,7 @@ export default function ModelsPage() {
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
-  }, [])
+  }, [routeResult])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -82,6 +88,22 @@ export default function ModelsPage() {
     void refresh(provider, controller.signal)
     return () => controller.abort()
   }, [provider, refresh])
+
+  async function chooseLocalRoute() {
+    setRouteLoading(true)
+    setError('')
+    try {
+      const recommendation = await recommendLocalModel(routeTask)
+      setRouteResult(recommendation)
+      setProvider(recommendation.provider)
+      setSelectedModel(recommendation.model)
+    } catch (reason) {
+      setRouteResult(null)
+      setError(reason instanceof Error ? reason.message : 'No local model route is available.')
+    } finally {
+      setRouteLoading(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -120,9 +142,19 @@ export default function ModelsPage() {
 
       <section className="settings-panel provider-panel">
         <div className="settings-heading"><div><h2>Local provider</h2><p>Choose the inference server running on this device.</p></div><Activity size={18} /></div>
+        <div className="route-recommendation">
+          <div className="route-controls">
+            <label htmlFor="route-task-type">Task type</label>
+            <select id="route-task-type" value={routeTask} onChange={event => setRouteTask(event.target.value as LocalRouteTask)}>
+              <option value="chat">Chat</option><option value="coding">Coding</option><option value="reasoning">Reasoning</option>
+            </select>
+            <button className="secondary-button" type="button" onClick={() => void chooseLocalRoute()} disabled={routeLoading}>{routeLoading ? 'Routing…' : 'Auto-select local model'}</button>
+          </div>
+          {routeResult && <div className="route-result"><strong>{routeResult.provider_label} · {routeResult.model}</strong><p>{routeResult.reason}</p><small>Local-only · Hosted fallback disabled</small></div>}
+        </div>
         <div className="provider-switch" role="group" aria-label="Local AI provider">
-          <button className={provider === 'ollama' ? 'active' : ''} onClick={() => setProvider('ollama')} aria-pressed={provider === 'ollama'}>Ollama</button>
-          <button className={provider === 'openai_compatible' ? 'active' : ''} onClick={() => setProvider('openai_compatible')} aria-pressed={provider === 'openai_compatible'}>LM Studio / llama.cpp</button>
+          <button className={provider === 'ollama' ? 'active' : ''} onClick={() => { setRouteResult(null); setProvider('ollama') }} aria-pressed={provider === 'ollama'}>Ollama</button>
+          <button className={provider === 'openai_compatible' ? 'active' : ''} onClick={() => { setRouteResult(null); setProvider('openai_compatible') }} aria-pressed={provider === 'openai_compatible'}>LM Studio / llama.cpp</button>
         </div>
         <div className="settings-heading provider-status-heading">
           <div><h2>{providerName}</h2><p>Default endpoint: {endpoint}</p></div>
