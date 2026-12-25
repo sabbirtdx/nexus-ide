@@ -50,7 +50,8 @@ class TaskDetailResponse(TaskResponse):
 
 class CodeProposalResponse(BaseModel):
     id: str
-    task_id: str
+    task_id: str | None = None
+    run_id: str | None = None
     project_id: str
     path: str
     original_sha256: str | None
