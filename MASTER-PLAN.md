@@ -71,6 +71,8 @@ Modes: Light, Dark, System. The product interface uses a strict monochrome palet
 ## I — Projects and workspace
 Create/open/import local projects; validate paths; file tree, editor, terminal, preview, diff viewer. Agent work must be isolated. Detect conflicts and show diffs. Never silently overwrite user changes. Index large repositories incrementally and cancellably.
 
+**Implemented foundation:** local project create/list/read, per-project UUID workspace directories, bounded read-only directory listing, and UTF-8 text preview (1 MiB maximum). The workspace API rejects traversal, skips symlinks, and hides `.env*` and selected dependency/cache directories. File writes, deletes, editor save, and terminal execution remain unimplemented.
+
 ## J — Orchestrator
 Parse goal → inspect allowed project scope → plan → build dependency graph → estimate model/tool/budget needs → request protected approvals → execute → collect evidence → QA/review → final report. Persist every state transition with timestamp and actor. Retries are bounded and idempotency-aware.
 
@@ -134,4 +136,4 @@ Code exists; behavior is real; tests are written and run; errors/offline states 
 PC OS minimum versions; desktop packaging; Android runtime feasibility; Python packaging; database migrations; per-OS sandbox; first local model; OS credential vault; backup encryption/retention; secure tunnel policy.
 
 ## Z — Current truth and first milestone
-The initial repository audit found documentation and branding only. The first milestone now includes a React + TypeScript + Vite chat-first shell, separate routes, a strict monochrome Light/Dark/System theme, animated collapsible sidebar, mobile drawer, live local runtime health polling, and a Projects page connected to the local API. The FastAPI runtime exposes health/status/capability endpoints and a SQLite-backed project registry with isolated workspace directories. AI inference, terminal execution, provider adapters, model routing, orchestration, and agent execution remain unimplemented until separately built and tested.
+The initial repository audit found documentation and branding only. The current foundation includes a React + TypeScript + Vite chat-first shell, separate routes, strict monochrome Light/Dark/System theme, animated collapsible sidebar, mobile drawer, live local runtime health polling, Projects CRUD-read foundation, and a read-only project file explorer. The FastAPI runtime exposes health/status/capability endpoints, SQLite migrations, project registry, isolated workspace directories, and bounded read-only file APIs. Frontend production build and the initial 10 backend tests passed in CI before the newest workspace expansion; rerun CI to validate the latest workspace changes. AI inference, terminal execution, provider adapters, model routing, orchestration, and agent execution remain unimplemented until separately built and tested.
