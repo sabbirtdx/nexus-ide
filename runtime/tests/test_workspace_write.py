@@ -95,3 +95,40 @@ def test_write_rejects_secret_and_traversal_paths(client: TestClient) -> None:
             json={"path": path, "content": "not allowed"},
         )
         assert response.status_code == 400
+
+def test_create_new_file_in_existing_directory(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client)
+    root = tmp_path / "workspaces" / project["id"]
+    (root / "src").mkdir()
+
+    response = client.put(
+        f"/api/v1/projects/{project['id']}/files/content",
+        json={"path": "src/new.py", "content": "print('new')\n"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["created"] is True
+    assert (root / "src" / "new.py").read_text(encoding="utf-8") == "print('new')\n"
+
+
+def test_save_endpoint_allows_only_local_frontend_origin(client: TestClient) -> None:
+    allowed = client.options(
+        "/api/v1/projects/00000000-0000-4000-8000-000000000000/files/content",
+        headers={
+            "origin": "http://127.0.0.1:5173",
+            "access-control-request-method": "PUT",
+            "access-control-request-headers": "content-type",
+        },
+    )
+    denied = client.options(
+        "/api/v1/projects/00000000-0000-4000-8000-000000000000/files/content",
+        headers={
+            "origin": "https://untrusted.example",
+            "access-control-request-method": "PUT",
+            "access-control-request-headers": "content-type",
+        },
+    )
+
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+    assert denied.status_code == 400
