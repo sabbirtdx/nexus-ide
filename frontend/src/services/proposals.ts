@@ -2,7 +2,8 @@ export type ProposalStatus = 'pending' | 'approved' | 'applied' | 'rejected' | '
 
 export type CodeProposal = {
   id: string
-  task_id: string
+  task_id: string | null
+  run_id: string | null
   project_id: string
   path: string
   original_sha256: string | null
@@ -55,4 +56,12 @@ export function rejectProposal(proposalId: string): Promise<CodeProposal> {
 
 export function applyProposal(proposalId: string): Promise<CodeProposal> {
   return request(`/proposals/${encodeURIComponent(proposalId)}/apply`, 'POST')
+}
+
+export function listRunProposals(runId: string): Promise<CodeProposal[]> {
+  return request('/orchestrator/runs/' + encodeURIComponent(runId) + '/proposals')
+}
+
+export function generateRunProposals(runId: string): Promise<CodeProposal[]> {
+  return request('/orchestrator/runs/' + encodeURIComponent(runId) + '/proposals/generate', 'POST')
 }
