@@ -141,3 +141,15 @@ PC OS minimum versions; desktop packaging; Android runtime feasibility; Python p
 
 ## Z — Current truth and first milestone
 The repository foundation includes a React + TypeScript + Vite chat-first shell, separate routes, strict monochrome Light/Dark/System theme, responsive sidebar/drawer, Projects workspace, file explorer, and explicit hash-guarded save approval. The FastAPI runtime provides loopback-bound health/status, SQLite migrations, project registry, workspace APIs, and persistent approval-gated tasks. Local Ollama and OpenAI-compatible adapters, model discovery, deterministic local-only routing, and text inference are implemented. Completed project-linked tasks can generate structured local-model code proposals. Proposals are stored as pending, validated for path/type/credential risks, reviewed in a dedicated line-diff page, approved per file, and applied only through a separate user action with SHA-256 conflict checks. CI run #169 verified 60 backend tests and the frontend production build; the latest secret-filter regression test and documentation changes are awaiting the next CI run. Autonomous specialist agents, terminal execution, file deletion, task-graph orchestration, and Android real-device validation remain incomplete.
+
+
+## Orchestrator milestone — read-only planning foundation
+
+Implemented on `feat/frontend-foundation`:
+- `POST /api/v1/orchestrator/plan` generates a bounded plan using an installed local model only.
+- Planner output is validated as a dependency graph: 1–12 nodes, allowlisted specialist roles, unique safe IDs, valid dependencies, and cycle rejection.
+- The response includes a topological execution order and explicit `read_only_plan`, `execution_enabled=false`, and `execution_started=false` markers.
+- User prompt content is labelled untrusted in the planner prompt. The planner is instructed not to execute tools, edit files, run commands, or claim verification.
+- Invalid model output is rejected. No plan persistence, agent spawning, file writes, terminal execution, or scheduler is implemented by this milestone.
+
+**Not yet implemented:** persistent plan lifecycle, specialist agent execution, approval-gated node scheduling, workspace isolation per agent, conflict-aware merge, evidence collection, and frontend plan-review UI. Do not describe this milestone as autonomous multi-agent execution.
