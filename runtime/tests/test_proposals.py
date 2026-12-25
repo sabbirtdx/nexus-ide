@@ -21,8 +21,6 @@ def create_completed_project_task(client: TestClient) -> tuple[dict, dict, Path]
     project_response = client.post("/api/v1/projects", json={"name": "Proposal Test"})
     assert project_response.status_code == 201
     project = project_response.json()
-    root = Path(client.app.state.started_at and project["id"])
-    # The test fixture workspace root is derived from NEXUS_WORKSPACE_ROOT.
     import os
     root = Path(os.environ["NEXUS_WORKSPACE_ROOT"]) / project["id"]
     (root / "src").mkdir()
@@ -142,3 +140,27 @@ def test_proposal_parser_rejects_traversal_and_secret_material() -> None:
                 "content": "api_key = 'this-is-a-long-secret-value'",
             }]
         }))
+
+
+
+def test_proposal_does_not_store_existing_file_with_credential_material(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project, task, target = create_completed_project_task(client)
+    target.write_text("api_key = 'this-is-a-long-secret-value'\\n", encoding="utf-8")
+
+    async def fake_generate(model: str, prompt: str) -> dict:
+        return {
+            "response": json.dumps({
+                "changes": [{"path": "src/app.py", "content": "print('safe')\\n"}]
+            })
+        }
+
+    monkeypatch.setattr("app.tasks.proposal_routes.ollama.generate", fake_generate)
+    response = client.post(f"/api/v1/tasks/{task['id']}/proposals/generate")
+
+    assert response.status_code == 400
+    assert "credential" in response.json()["detail"].lower()
+    assert target.read_text(encoding="utf-8") == "api_key = 'this-is-a-long-secret-value'\\n"
+    assert client.get(f"/api/v1/tasks/{task['id']}/proposals").json() == []
