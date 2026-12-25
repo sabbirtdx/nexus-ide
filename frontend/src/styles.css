@@ -507,3 +507,50 @@ a { color: inherit; }
 .task-composer select:focus { border-color: var(--line-strong); }
 .project-load-note { margin: 4px 0 8px; color: var(--muted); font-size: 9px; line-height: 1.6; }
 .project-load-note a { color: var(--text); text-decoration: underline; }
+
+
+/* Explicit AI code proposal review */
+.proposal-page { min-width: 0; }
+.proposal-heading-actions { display: flex; align-items: center; gap: 7px; }
+.proposal-task-prompt { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.proposal-task-prompt strong { font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+.proposal-task-prompt p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.proposal-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; color: var(--muted); font-size: 9px; }
+.proposal-summary span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.proposal-list { display: flex; flex-direction: column; gap: 13px; }
+.proposal-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+.proposal-card-heading { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 13px; border-bottom: 1px solid var(--line); }
+.proposal-card-heading > div { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.proposal-card-heading strong { overflow-wrap: anywhere; font: 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.proposal-status { flex: 0 0 auto; padding: 5px 7px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; }
+.proposal-applied { color: var(--text); border-color: var(--line-strong); }
+.proposal-diff { max-height: 520px; overflow: auto; background: var(--bg); }
+.proposal-diff-line { min-width: max-content; display: grid; grid-template-columns: 38px 38px 18px minmax(400px, 1fr); min-height: 22px; font: 10px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.proposal-diff-line > span { padding: 2px 6px; color: var(--subtle); text-align: right; user-select: none; border-right: 1px solid var(--line); }
+.proposal-diff-line > code { padding: 2px 3px; color: var(--muted); text-align: center; }
+.proposal-diff-line > pre { margin: 0; padding: 2px 8px; color: var(--text); white-space: pre; }
+.proposal-diff-line.diff-add { background: rgba(128, 128, 128, .14); }
+.proposal-diff-line.diff-remove { background: rgba(128, 128, 128, .08); }
+.proposal-diff-line.diff-add > code, .proposal-diff-line.diff-remove > code { font-weight: 800; color: var(--text); }
+.proposal-large-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 12px; }
+.proposal-large-diff > div { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; }
+.proposal-large-diff strong { display: block; padding: 8px; border-bottom: 1px solid var(--line); font-size: 9px; }
+.proposal-large-diff pre { max-height: 240px; margin: 0; padding: 9px; overflow: auto; color: var(--text); font: 9px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.proposal-large-diff small { grid-column: 1 / -1; color: var(--muted); font-size: 8px; }
+.proposal-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.proposal-card-footer > span { color: var(--muted); font-size: 8px; line-height: 1.5; }
+.proposal-card-footer > div { display: flex; flex: 0 0 auto; gap: 6px; }
+.proposal-card-footer button { min-height: 30px; padding-inline: 9px; font-size: 9px; }
+.proposal-empty { margin-top: 18px; }
+.proposal-empty button { margin-top: 5px; }
+.proposal-empty small { color: var(--muted); font-size: 9px; }
+@media (max-width: 650px) {
+  .proposal-heading-actions { width: 100%; }
+  .proposal-heading-actions button { flex: 1; }
+  .proposal-summary, .proposal-card-footer { align-items: flex-start; flex-direction: column; }
+  .proposal-card-footer > div { width: 100%; }
+  .proposal-card-footer button { flex: 1; }
+  .proposal-large-diff { grid-template-columns: 1fr; }
+  .proposal-large-diff small { grid-column: 1; }
+  .proposal-diff-line { grid-template-columns: 30px 30px 16px minmax(280px, 1fr); }
+}
