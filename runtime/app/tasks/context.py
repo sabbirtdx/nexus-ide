@@ -39,7 +39,7 @@ def _is_safe_text_candidate(path: str, size_bytes: int | None) -> bool:
         return False
     if suffix in SENSITIVE_SUFFIXES:
         return False
-    if any(part in name.split(".") for part in SENSITIVE_NAME_PARTS):
+    if any(marker in name for marker in SENSITIVE_NAME_PARTS):
         return False
     if any(part in name for part in ("id_rsa", "id_ed25519", "service-account")):
         return False
@@ -81,6 +81,15 @@ def collect_project_context(project_id: str) -> dict:
             ):
                 continue
 
+            content_lower = document["content"].casefold()
+            if any(marker in content_lower for marker in (
+                "-----begin private key-----",
+                "-----begin rsa private key-----",
+                "-----begin openssh private key-----",
+                "aws_secret_access_key",
+                "private_key",
+            )):
+                continue
             content_bytes = document["content"].encode("utf-8")
             if total_bytes + len(content_bytes) > MAX_CONTEXT_TOTAL_BYTES:
                 truncated = True
