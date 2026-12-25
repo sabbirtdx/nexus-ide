@@ -193,3 +193,17 @@ Latest CI run #231 passed backend tests and frontend typecheck/production build 
 Successful specialist-agent runs can now generate code proposals directly. Proposals are stored against the agent run (not represented as fake completed tasks), use the same path/type/secret validation and workspace snapshot checks as task proposals, and appear in the existing Proposal Review UI. Approval and Apply remain separate actions; Apply rechecks the original SHA-256 and records a conflict if the file changed. The new migration `008_agent_run_proposals.sql` preserves existing task proposals while adding run-backed proposal ownership.
 
 Latest CI run #246 passed backend tests and frontend typecheck/production build for agent-run proposal generation and review.
+
+
+## Guarded local terminal execution milestone
+
+A project-scoped terminal request and review workflow is implemented:
+- Commands are parsed into argv vectors and run without a host shell; executable names are allowlisted.
+- Each request starts pending. Explicit approval and a separate Run action are required.
+- Linux execution is fail-closed and requires both Bubblewrap and util-linux `prlimit`.
+- Bubblewrap creates a fresh mount/PID/network/IPC/UTS namespace; only the selected project is writable, common system paths are read-only, HOME/TMP are isolated, and the sandbox has no network.
+- CPU time (240 seconds), file size (64 MiB), open descriptors (128), wall time (300 seconds), and captured output (256 KiB) are bounded.
+- Cancellation kills the sandbox process group; interrupted running commands are marked failed on runtime startup.
+- A separate Terminal page displays capability, exact command approval, status, output, and history.
+
+Limitations: Windows and Android/Termux execution are deliberately disabled; no automatic fallback to a host shell exists. The CI suite validates request lifecycle and sandbox command construction, but a real Bubblewrap execution on a supported Linux host and adversarial security review are still required. Memory and process-count cgroup limits are not yet configured.
