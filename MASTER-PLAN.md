@@ -201,8 +201,8 @@ A project-scoped terminal request and review workflow is implemented:
 - Commands are parsed into argv vectors and run without a host shell; executable names are allowlisted.
 - Each request starts pending. Explicit approval and a separate Run action are required.
 - Linux execution is fail-closed and requires both Bubblewrap and util-linux `prlimit`.
-- Bubblewrap creates a fresh mount/PID/network/IPC/UTS namespace; only the selected project is writable, common system paths are read-only, HOME/TMP are isolated, and the sandbox has no network.
-- CPU time (240 seconds), file size (64 MiB), open descriptors (128), wall time (300 seconds), and captured output (256 KiB) are bounded.
+- Bubblewrap creates a fresh mount/PID/network/IPC/UTS namespace; only the selected project is persistently writable (with disposable /tmp), common system paths are read-only, HOME/TMP are isolated, and the sandbox has no network.
+- CPU time (240 seconds), file size (64 MiB), open descriptors (128), wall time (300 seconds), and captured output (256 KiB) are bounded. Workspaces with hard-linked regular files are rejected to reduce host-file aliasing risk; the preflight scan is capped at 100,000 files.
 - Cancellation kills the sandbox process group; interrupted running commands are marked failed on runtime startup.
 - A separate Terminal page displays capability, exact command approval, status, output, and history.
 
