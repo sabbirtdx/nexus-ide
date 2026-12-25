@@ -16,6 +16,7 @@ from app.database.connection import initialize_database
 from app.projects.routes import router as projects_router
 from app.providers.routes import router as providers_router
 from app.providers.compatible_routes import router as compatible_providers_router
+from app.providers.registry_routes import router as registry_router
 from app.tasks.routes import router as tasks_router
 from app.workspace.routes import router as workspace_router
 
@@ -58,6 +59,7 @@ app.include_router(workspace_router)
 app.include_router(tasks_router)
 app.include_router(providers_router)
 app.include_router(compatible_providers_router)
+app.include_router(registry_router)
 
 
 @app.get("/", include_in_schema=False)
