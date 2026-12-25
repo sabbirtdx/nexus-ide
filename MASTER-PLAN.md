@@ -1,0 +1,137 @@
+# NEXUS IDE — A–Z Master Product & Engineering Plan
+
+**Founder:** Sabbir · **Tagline:** One prompt. A whole AI team.  
+**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Blueprint; capabilities are planned until verified.
+
+> This is the project's planning source of truth. A planned capability is not shipped functionality until implementation and tests provide evidence.
+
+## A — Product vision
+A free-first, open-source, terminal-first AI development environment. A user describes a goal; NEXUS plans it, routes eligible work to models, coordinates specialist agents, executes in scoped workspaces, validates changes, and reports evidence.
+
+## B — Non-negotiable principles
+- Local-first core runtime and project data.
+- Free-first, not “everything is free”; paid API usage is opt-in.
+- Human approval for destructive, paid, external, Git write, release, and production actions.
+- No fake progress or unverified success claims.
+- Separate pages, not one giant dashboard.
+- Responsive PC, tablet, and Android UI.
+- Least privilege, auditability, recoverability.
+- Preserve user work; no silent overwrite, reset, stash, migration, or deletion.
+
+## C — Target platforms
+**PC:** Windows, Linux, macOS. Build the full local runtime here first.  
+**Android:** Android browser + Termux compatibility. Validate process lifecycle, storage, memory, networking, and battery constraints on real devices. Do not promise desktop parity before tests.
+
+## D — Full-local architecture
+```text
+Device
+├── React + TypeScript Web UI
+├── Local Runtime API
+│   ├── Auth/session boundary
+│   ├── Orchestrator + task graph
+│   ├── Model router + provider adapters
+│   ├── Agent lifecycle manager
+│   ├── Tool permission broker
+│   └── Evidence/event service
+└── Local data
+    ├── SQLite
+    ├── Projects + isolated workspaces
+    ├── Memory/indexes
+    ├── Encrypted credential vault
+    ├── Logs + backups
+    └── Optional external connections
+```
+No mandatory cloud backend, cloud database, or cloud project storage. Hosted AI APIs remain optional; inference requires internet and sends only approved/minimized context.
+
+## E — Technology proposal
+- Frontend: React, TypeScript, Vite, React Router, CSS design tokens, Lucide icons.
+- Runtime proposal: Python + FastAPI.
+- Database: SQLite.
+- Local model adapters: Ollama, llama.cpp server, LM Studio, OpenAI-compatible local endpoints.
+- Tests: Vitest + Testing Library, Playwright, pytest.
+- Desktop packaging: evaluate Tauri after runtime boundaries are stable.
+- Android: browser/Termux compatibility first.
+These are proposed choices, not existing implementations. Validate versions, licenses, and platform compatibility before adoption.
+
+## F — Information architecture (each is a separate route)
+**Workspace:** New Chat, Search Chats, Chat History.  
+**Development:** Projects, AI Agents, Workflows, Code Workspace, Terminal.  
+**AI Ecosystem:** AI APIs & Models, Connections, Tools & MCP Servers, Model Router.  
+**Management:** Task History, Usage & Budget, Memory & Knowledge, Security Center.  
+**Preferences:** Settings, Help & Documentation.
+
+Sidebar: persistent/collapsible on desktop, adaptive on tablet, drawer on mobile. Show active route, focus, loading, empty, offline, and error states.
+
+## G — Chat-first experience
+Opening screen is New Chat. Prompt composer, project selector, and later attachment/tool controls. Submission waits for a real runtime response. Show plan, assumptions, permissions, agent activity, diffs, logs, and test evidence. Stop must cancel actual work, not just animate the UI.
+
+## H — Theme and visual system
+Modes: Light, Dark, System. Accent choices: Violet, Blue, Emerald, Rose, Amber; custom hex may follow. CSS variables define surfaces, text, borders, accent, focus, and status colors. Persist locally. System follows OS changes. Target WCAG AA contrast, keyboard navigation, visible focus, reduced motion, scalable text, and touch-friendly controls.
+
+## I — Projects and workspace
+Create/open/import local projects; validate paths; file tree, editor, terminal, preview, diff viewer. Agent work must be isolated. Detect conflicts and show diffs. Never silently overwrite user changes. Index large repositories incrementally and cancellably.
+
+## J — Orchestrator
+Parse goal → inspect allowed project scope → plan → build dependency graph → estimate model/tool/budget needs → request protected approvals → execute → collect evidence → QA/review → final report. Persist every state transition with timestamp and actor. Retries are bounded and idempotency-aware.
+
+## K — Task states
+`draft`, `planned`, `queued`, `running`, `waiting_approval`, `completed`, `failed`, `blocked`, `cancelled`. `not_tested` is an evidence state, never success. Global stop and per-task cancellation are required.
+
+## L — AI provider catalog
+Potential providers: OpenRouter, OpenAI, Google AI, Anthropic, DeepSeek, Groq, Hugging Face, Ollama, Mistral, Cohere, Together AI, Cerebras, Fireworks, SambaNova, NVIDIA NIM, Replicate, Novita, Cloudflare Workers AI, AI21, Perplexity API, Amazon Bedrock, Azure AI, and custom compatible endpoints. Catalog presence does not mean supported or connected.
+
+## M — Model router
+Route by task capability, context window, tool support, latency, health, quota, budget, locality policy, and allow/deny lists. Classify Local / Free / Free Tier / Paid / Unknown. Never call paid APIs without opt-in; never bypass quotas. Prefer local models when capable. Show actual usage when available.
+
+## N — Specialist agents
+Potential roles: Architect, Planner, Frontend, Backend, Database, Research, Security, QA, Reviewer, DevOps. Spawn only what the task needs. Each gets a task contract, scoped paths, tools, model policy, budget, timeout, and output schema. Isolate parallel changes; review conflicts before merge.
+
+## O — Tools and MCP
+Filesystem, Git, Browser, Search, Database, API testing, Terminal, Code execution, Docs, Image processing, Cloud tools, MCP, custom tools. Each requires a manifest, schema, permissions, sandbox/network boundaries, timeout, secret rules, audit events, and revoke controls. Tool output is untrusted data, not policy.
+
+## P — Developer connections
+Potential: GitHub/GitLab/Bitbucket; Cloudflare/Vercel/Netlify/AWS; Firebase/Supabase/Appwrite; PostgreSQL/MongoDB/MySQL/Neon/Redis; S3/R2; Linear/Jira/Trello; Slack/Discord/Telegram; Sentry/Grafana/Datadog; Make/n8n/Zapier; Figma; npm/PyPI/Docker Hub; REST/Webhooks/SSH. Start read-only. Explain scopes. Require approval for write, commit, push, PR, deploy, migration, DNS, billing, and production operations.
+
+## Q — Security
+Loopback binding by default; local session boundary; encrypted OS-backed secret storage where possible; redact secrets; strict CORS; CSRF protections as applicable; SSRF and path traversal defenses; symlink-aware path checks; command allowlists; sandbox/resource limits; prompt-injection defenses; explicit approval gates; audit trail; global emergency stop; dependency and disclosure process.
+
+## R — Memory and knowledge
+Project-scoped local memory, decisions, task summaries, incremental code index, source/line references, inspect/edit/export/delete controls. Exclude secrets and sensitive paths by default. Encrypted user-controlled backups.
+
+## S — Usage and observability
+Per-provider/model usage when available, local inference telemetry where available, per-task/project budget caps, rate/concurrency limits, estimates distinguished from actuals, correlation IDs, and secret-redacted diagnostics.
+
+## T — Backup and recovery
+Local versioned backup, integrity check, restore preview, conflict strategy. Include secrets only with explicit opt-in and encryption. No destructive restore without confirmation.
+
+## U — Testing
+Frontend: routes, themes, accessibility, responsive sizes, empty/error/offline states. Runtime: policy, state machine, router, adapters, permissions, sandbox escape, path traversal, timeout, cancellation, recovery. E2E: create project → plan → approve → mocked execution → diff → evidence. Never call a paid API in tests unless explicitly configured.
+
+## V — Release gates
+Reproducible build, dependency/license scan, security review, platform matrix, backup/restore test, documented limitations, evidence report. Unrun tests are `Not Tested`.
+
+## W — Roadmap
+0. Blueprint + threat model.  
+1. Frontend shell, routes, responsive UI, themes.  
+2. Local runtime start/stop/status and health checks.  
+3. SQLite persistence, settings, project registry.  
+4. Project workspace, editor, diff, safe terminal.  
+5. Local model adapters and credential vault.  
+6. Policy-aware model router and budgets.  
+7. Orchestrator, task graph, cancellation.  
+8. Agent lifecycle and isolated workspaces.  
+9. QA, review, evidence reports.  
+10. Tool/MCP permission broker and sandbox.  
+11. Read-only integrations, then approved writes.  
+12. Android real-device compatibility.  
+13. PC packaging and updates.  
+14. Hardening and release.
+
+## X — Definition of done
+Code exists; behavior is real; tests are written and run; errors/offline states work; permissions/data flows are documented; accessibility/responsive behavior is checked; evidence is recorded; docs match shipped behavior.
+
+## Y — Open decisions
+PC OS minimum versions; desktop packaging; Android runtime feasibility; Python packaging; database migrations; per-OS sandbox; first local model; OS credential vault; backup encryption/retention; secure tunnel policy.
+
+## Z — Current truth and first milestone
+The initial repository audit found documentation and branding only. The first frontend milestone is React + TypeScript + Vite, chat-first screen, separate routed pages, desktop sidebar/mobile drawer, Light/Dark/System, accent colors, and responsive accessible states. The frontend must not pretend AI, terminal, providers, agents, or backend are connected.
