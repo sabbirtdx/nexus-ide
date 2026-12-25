@@ -83,8 +83,13 @@ def build_sandbox_argv(project_root: Path, argv: list[str]) -> list[str]:
         "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL",
         "--ro-bind", "/usr", "/usr",
         "--ro-bind", "/etc", "/etc",
-        "--symlink", "usr/bin", "/bin",
-        "--symlink", "usr/sbin", "/sbin",
+    ]
+    # Bind common executable/library locations read-only. No host home or data
+    # directory is mounted; only the selected project is writable.
+    for system_path in ("/bin", "/sbin", "/lib", "/lib64", "/opt"):
+        if Path(system_path).exists():
+            args.extend(["--ro-bind", system_path, system_path])
+    args.extend([
         "--dev", "/dev", "--proc", "/proc",
         "--tmpfs", "/tmp", "--dir", "/workspace",
         "--bind", str(project_root), "/workspace",
@@ -101,12 +106,7 @@ def build_sandbox_argv(project_root: Path, argv: list[str]) -> list[str]:
         "--setenv", "GIT_CONFIG_GLOBAL", "/dev/null",
         "--",
         *argv,
-    ]
-    for optional in ("/opt",):
-        if Path(optional).is_dir():
-            args[args.index("--dev")] = "--dev"
-            insert_at = args.index("--dev")
-            args[insert_at:insert_at] = ["--ro-bind", optional, optional]
+    ])
     return args
 
 def _record(row) -> dict:
