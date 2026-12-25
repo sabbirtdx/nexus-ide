@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { FolderKanban, Plus, RefreshCw, X } from 'lucide-react'
 import { createProject, listProjects, ProjectRecord } from '../../services/projects'
 
@@ -84,7 +85,7 @@ export default function ProjectsPage() {
       ) : (
         <div className="project-grid">
           {projects.map(project => (
-            <article className="project-card" key={project.id}>
+            <Link className="project-card" key={project.id} to={`/projects/${project.id}`}>
               <div className="project-card-top"><span className="project-card-icon"><FolderKanban size={18} /></span><span className="project-local-label">LOCAL</span></div>
               <h2>{project.name}</h2>
               <p>{project.description || 'No description added.'}</p>
