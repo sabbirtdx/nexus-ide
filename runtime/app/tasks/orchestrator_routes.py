@@ -62,3 +62,61 @@ async def cancel_plan_record(plan_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Plan not found.") from exc
     except PlanStateConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+from app.providers.registry import route_local_model
+from app.tasks.orchestrator_execution import launch_run, cancel_run_execution
+from app.tasks.orchestrator_run_store import (
+    RunNotFoundError, RunStateConflictError, cancel_run, create_run,
+    get_plan_run, get_run,
+)
+
+
+@router.post("/plans/{plan_id}/execute", status_code=202)
+async def execute_approved_plan(plan_id: str) -> dict:
+    try:
+        plan = get_plan(plan_id)
+        if plan["status"] != "approved":
+            raise HTTPException(status_code=409, detail="Approve this plan before starting agents.")
+        route = await route_local_model(task_type="agent")
+        run = create_run(plan_id, route["provider"], route["model"])
+        launch_run(run["id"])
+        return run
+    except PlanNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Plan not found.") from exc
+    except (PlanStateConflictError, RunStateConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/plans/{plan_id}/run")
+async def get_plan_run_record(plan_id: str) -> dict:
+    try:
+        get_plan(plan_id)
+        run = get_plan_run(plan_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="This plan has no execution run.")
+        return run
+    except PlanNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Plan not found.") from exc
+
+
+@router.get("/runs/{run_id}")
+async def get_run_record(run_id: str) -> dict:
+    try:
+        return get_run(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Execution run not found.") from exc
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run_record(run_id: str) -> dict:
+    try:
+        updated = cancel_run(run_id)
+        cancel_run_execution(run_id)
+        return updated
+    except RunNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Execution run not found.") from exc
+    except RunStateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
