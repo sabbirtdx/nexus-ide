@@ -168,3 +168,10 @@ A command request is stored as pending and never runs on submission or approval 
 The Terminal UI is available at `/terminal`. Windows and Android/Termux are currently disabled, and the runtime never falls back to unrestricted host execution. CI run #294 installs Bubblewrap and util-linux and performs a real sandbox command: it verifies writes stay inside the selected project, host-only files/home are not visible, and outbound network access is unavailable. Adversarial security review and target-device validation remain required. Memory and process-count cgroup limits are not currently applied.
 
 Latest CI run #294: 110 backend tests passed, including a real Bubblewrap integration test; frontend TypeScript check and production build passed. This proves the Linux CI environment only, not Windows or Android/Termux.
+
+
+## Proposal-linked verification evidence
+
+Terminal command creation accepts an optional `proposal_id`. The proposal must already be applied and belong to the selected project; otherwise the request is rejected. The terminal execution record preserves the proposal link, exact command argv, exit code, bounded output, timestamps, and events. Migration `011_terminal_proposal_evidence.sql` adds this relationship. Applied proposals in the Proposal Review page link to `/terminal?projectId=...&proposalId=...`.
+
+The terminal command still requires separate approval and execution. A successful command is recorded as evidence that the command completed with exit code zero; it is not an automatic correctness certification.
