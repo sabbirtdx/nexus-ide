@@ -17,7 +17,7 @@ def test_valid_plan_returns_dependency_order_and_disables_execution():
     assert plan["execution_started"] is False
     assert all(node["status"] == "planned" and not node["execution_enabled"] for node in plan["nodes"])
 def test_plan_accepts_json_code_fence():
-    plan = validate_plan("\`\`\`json\n" + json.dumps(valid_payload()) + "\n\`\`\`", "Build it.")
+    plan = validate_plan((chr(96) * 3) + "json\n" + json.dumps(valid_payload()) + "\n" + (chr(96) * 3), "Build it.")
     assert len(plan["nodes"]) == 3
 @pytest.mark.parametrize("mutate", [
     lambda p: p["nodes"].append(dict(p["nodes"][0])),
