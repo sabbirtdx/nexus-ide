@@ -125,3 +125,16 @@ Migration `005_orchestrator_plans.sql` creates local plan, node, and event table
 - `POST /api/v1/orchestrator/plans/{plan_id}/cancel` — cancel a plan.
 
 Approval is not execution. Node status remains `planned`, `execution_enabled` remains false, and no agent, filesystem write, or terminal command is started.
+
+
+## Specialist-agent runs
+
+Additional API routes:
+- `POST /api/v1/orchestrator/plans/{plan_id}/execute` — start one run for an approved plan using an installed local model.
+- `GET /api/v1/orchestrator/plans/{plan_id}/run` — read the run for a plan.
+- `GET /api/v1/orchestrator/runs/{run_id}` — read run status, node reports, and events.
+- `POST /api/v1/orchestrator/runs/{run_id}/cancel` — cancel queued/running execution.
+
+Migration `006_orchestrator_runs.sql` stores run and node state. Agents run sequentially in topological order; downstream agents receive bounded dependency reports marked untrusted. Failures block queued nodes. Startup recovery marks interrupted runs failed.
+
+**Agent permission boundary:** current agents only generate text reports using local inference. They do not have filesystem, terminal, browser, network, or tool access. They cannot edit or apply code. One run per plan is supported; retry/resume and parallel scheduling are not implemented.
