@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles } from 'lucide-react'
 import { createOrchestratorPlan, type OrchestratorPlan } from '../../services/orchestrator'
 
@@ -8,7 +8,7 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  async function handlePlan(event: React.FormEvent<HTMLFormElement>) {
+  async function handlePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!prompt.trim() || loading) return
     setLoading(true)
