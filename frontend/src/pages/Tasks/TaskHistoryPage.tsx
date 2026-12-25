@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { Activity, Check, Clock3, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Activity, Check, Clock3, RefreshCw, ShieldCheck, X, Code2 } from 'lucide-react'
 import { approveTask, cancelTask, executeTask, listTasks, TaskRecord, TaskStatus } from '../../services/tasks'
+import { generateProposals } from '../../services/proposals'
 
 const statusLabels: Record<TaskStatus, string> = {
   awaiting_approval: 'Awaiting approval',
@@ -19,6 +20,8 @@ export default function TaskHistoryPage() {
   const [error, setError] = useState('')
   const [actionNotice, setActionNotice] = useState('')
   const location = useLocation()
+  const navigate = useNavigate()
+  const [proposalBusyId, setProposalBusyId] = useState('')
   const notice = (location.state as { notice?: string } | null)?.notice
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -43,6 +46,20 @@ export default function TaskHistoryPage() {
     void refresh(controller.signal)
     return () => controller.abort()
   }, [refresh])
+
+  async function startProposalReview(task: TaskRecord) {
+    setProposalBusyId(task.id)
+    setError('')
+    setActionNotice('')
+    try {
+      await generateProposals(task.id)
+      navigate(`/tasks/${task.id}/proposals`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Code proposal generation failed.')
+    } finally {
+      setProposalBusyId('')
+    }
+  }
 
   async function runAction(taskId: string, action: 'approve' | 'cancel' | 'execute') {
     setBusyId(taskId)
@@ -87,6 +104,7 @@ export default function TaskHistoryPage() {
               {task.status === 'awaiting_approval' && <button onClick={() => void runAction(task.id, 'approve')} disabled={busyId === task.id}><Check size={14} /> Approve</button>}
               {task.status === 'queued' && <button onClick={() => void runAction(task.id, 'execute')} disabled={busyId === task.id}><Activity size={14} /> Run locally</button>}
               {(task.status === 'awaiting_approval' || task.status === 'queued' || task.status === 'running') && <button className="secondary-action" onClick={() => void runAction(task.id, 'cancel')} disabled={busyId === task.id}><X size={14} /> Cancel</button>}
+              {task.status === 'succeeded' && task.project_id && <button onClick={() => void startProposalReview(task)} disabled={proposalBusyId === task.id}><Code2 size={14} /> {proposalBusyId === task.id ? 'Generating…' : 'Review code changes'}</button>}
             </div>
             {(task.result || task.error) && <div className="task-output"><strong>{task.error ? 'Execution error' : 'Result · ' + (task.execution_provider || 'local') + ' / ' + (task.execution_model || 'model')}</strong><p>{task.error || task.result}</p></div>}
           </article>
