@@ -45,3 +45,18 @@ class TaskEventResponse(BaseModel):
 
 class TaskDetailResponse(TaskResponse):
     events: list[TaskEventResponse]
+
+
+
+class CodeProposalResponse(BaseModel):
+    id: str
+    task_id: str
+    project_id: str
+    path: str
+    original_sha256: str | None
+    original_content: str
+    proposed_content: str
+    status: Literal["pending", "approved", "applied", "rejected", "conflict"]
+    applied_sha256: str | None
+    created_at: str
+    updated_at: str
