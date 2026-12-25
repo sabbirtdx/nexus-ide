@@ -82,7 +82,7 @@ Parse goal → inspect allowed project scope → plan → build dependency graph
 Target lifecycle: `draft`, `planned`, `queued`, `running`, `waiting_approval`, `completed`, `failed`, `blocked`, `cancelled`. `not_tested` is an evidence state, never success.
 
 ## L — AI provider catalog
-**Implemented foundation:** Ollama local adapter and OpenAI-compatible local adapter (LM Studio / llama.cpp) with loopback-only endpoint validation, connection status, bounded model discovery, and non-streaming chat inference with request timeouts and input/output bounds. The Models page switches between local providers, displays installed models, and sends direct inference tests. This is not yet a multi-provider hosted catalog or model router.
+**Implemented foundation:** Ollama local adapter and OpenAI-compatible local adapter (LM Studio / llama.cpp) with loopback-only endpoint validation, connection status, bounded model discovery, and non-streaming chat inference with request timeouts and input/output bounds. The Models page switches between local providers, displays installed models, and sends direct inference tests. A unified local provider/model catalog and deterministic local-only model routing API are implemented; routing prefers Ollama by fixed priority unless a provider/model is explicitly requested. It does not yet score task-specific capabilities or connect routing to task execution.
 
 Potential providers: OpenRouter, OpenAI, Google AI, Anthropic, DeepSeek, Groq, Hugging Face, Ollama, Mistral, Cohere, Together AI, Cerebras, Fireworks, SambaNova, NVIDIA NIM, Replicate, Novita, Cloudflare Workers AI, AI21, Perplexity API, Amazon Bedrock, Azure AI, and custom compatible endpoints. Catalog presence does not mean supported or connected.
 
