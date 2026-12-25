@@ -268,10 +268,10 @@ def _write_workspace_file_posix(
         try:
             with os.fdopen(temporary_fd, "wb") as handle:
                 handle.write(content_bytes)
+                if original_mode is not None:
+                    os.fchmod(handle.fileno(), original_mode)
                 handle.flush()
                 os.fsync(handle.fileno())
-            if original_mode is not None:
-                os.chmod(temporary_name, original_mode, dir_fd=parent_fd, follow_symlinks=False)
             # Both names are resolved against the same pinned directory descriptor.
             # Replacing a raced-in symlink replaces the link itself; it never follows it.
             os.replace(
@@ -318,7 +318,7 @@ def write_workspace_text_file(
 
     # POSIX dir_fd operations pin the parent directory and reject symlinks at
     # every traversed component. Windows uses the guarded path-based fallback.
-    supports_dir_fd = os.name == "posix" and os.open in os.supports_dir_fd and os.replace in os.supports_dir_fd
+    supports_dir_fd = os.name == "posix" and os.open in os.supports_dir_fd and os.rename in os.supports_dir_fd
     if supports_dir_fd:
         created, digest = _write_workspace_file_posix(
             root, parts, content_bytes, expected_sha256
