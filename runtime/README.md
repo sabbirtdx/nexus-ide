@@ -106,3 +106,10 @@ pytest
 Tests must be run in the target environment before any build or runtime claim is made.
 
 - Unified local provider/model catalog and deterministic local-only model routing endpoints. Routing does not claim task-specific model capability scoring and never falls back to hosted providers.
+
+
+## Read-only orchestrator planning
+
+The local runtime exposes `POST /api/v1/orchestrator/plan`. Send a JSON body with `prompt` and optional local `provider` (`ollama` or `openai_compatible`) and `model`. The endpoint uses only an installed local model and returns a validated dependency graph with a topological order. Plans are not persisted or executed. Every node is marked planned with execution disabled; no file writes or terminal commands are available through this endpoint.
+
+The planner accepts 1–12 nodes and validates role allowlists, unique IDs, dependency references, and acyclic ordering. Malformed model output is rejected. This is a planning foundation, not a running multi-agent system.
