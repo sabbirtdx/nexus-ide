@@ -15,7 +15,7 @@
 [![Open Source](https://img.shields.io/badge/PHILOSOPHY-OPEN%20SOURCE-06B6D4?style=for-the-badge)](LICENSE)
 [![Local First](https://img.shields.io/badge/APPROACH-LOCAL--FIRST-F97316?style=for-the-badge)](docs/PROJECT-REPORT.md)
 
-[Project Report](docs/PROJECT-REPORT.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
+[Master Plan](MASTER-PLAN.md) · [Project Report](docs/PROJECT-REPORT.md) · [Frontend Starter](frontend/README.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
 
 **Plan → Coordinate → Build → Test → Review → Improve**
 
