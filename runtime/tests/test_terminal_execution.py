@@ -81,7 +81,9 @@ def test_sandbox_command_has_no_network_and_only_writable_project_mount(monkeypa
         if item == "--bind"
     ][0]
     assert "--clearenv" in command
-    assert ["--rlimit", "RLIMIT_CPU", "240", "240"] == command[command.index("--rlimit"):command.index("--rlimit") + 4]
+    assert "--cpu=240:240" in command
+    assert "--fsize=67108864:67108864" in command
+    assert "--nofile=128:128" in command
     assert str(Path.home()) not in command
 
 def test_terminal_capability_reports_sandbox_status(client):
