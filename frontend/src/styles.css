@@ -639,3 +639,6 @@ a { color: inherit; }
 @media (max-width: 650px) {
   .agent-run-heading { align-items: flex-start; flex-direction: column; }
 }
+
+.agent-plan-form select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 11px; }
+.agent-project-note { color: var(--muted); font-size: 9px; }
