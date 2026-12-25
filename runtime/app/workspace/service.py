@@ -1,0 +1,164 @@
+"""Read-only file listing and UTF-8 preview with strict workspace boundaries."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from app.database.connection import get_workspace_root
+from app.projects.service import ProjectNotFoundError, get_project
+
+MAX_DIRECTORY_ENTRIES = 250
+MAX_TEXT_FILE_BYTES = 1_048_576
+IGNORED_NAMES = {
+    ".git",
+    ".ssh",
+    ".aws",
+    ".nexus",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    "dist",
+    "build",
+}
+
+
+class InvalidWorkspacePathError(Exception):
+    """Raised when a requested path escapes or violates workspace policy."""
+
+
+class WorkspaceEntryNotFoundError(Exception):
+    """Raised when a requested file or directory does not exist."""
+
+
+class WorkspaceFileTooLargeError(Exception):
+    """Raised when a file exceeds the safe preview limit."""
+
+
+class UnsupportedTextFileError(Exception):
+    """Raised when a file cannot be decoded as UTF-8 text."""
+
+
+def _project_root(project_id: str) -> Path:
+    project = get_project(project_id)
+    workspace_root = get_workspace_root().expanduser().resolve()
+    project_root = (workspace_root / project["workspace_path"]).resolve(strict=True)
+
+    if project_root == workspace_root or workspace_root not in project_root.parents:
+        raise InvalidWorkspacePathError("Project workspace is outside the configured root.")
+    if not project_root.is_dir():
+        raise WorkspaceEntryNotFoundError("Project workspace directory was not found.")
+    return project_root
+
+
+def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = False) -> Path:
+    normalized = relative_path.replace("\\", "/")
+    if "\x00" in normalized:
+        raise InvalidWorkspacePathError("Null bytes are not allowed in workspace paths.")
+
+    posix_path = PurePosixPath(normalized)
+    windows_path = PureWindowsPath(relative_path)
+    if posix_path.is_absolute() or windows_path.is_absolute() or windows_path.drive:
+        raise InvalidWorkspacePathError("Absolute paths are not allowed.")
+
+    parts = [part for part in posix_path.parts if part not in {"", "."}]
+    if any(part == ".." for part in posix_path.parts):
+        raise InvalidWorkspacePathError("Parent-directory traversal is not allowed.")
+    if not parts:
+        if allow_root:
+            return root
+        raise InvalidWorkspacePathError("A relative file path is required.")
+
+    candidate = root
+    for part in parts:
+        if part in IGNORED_NAMES or part.startswith(".env"):
+            raise InvalidWorkspacePathError("This workspace path is excluded by policy.")
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
+
+    try:
+        resolved = candidate.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry was not found.") from exc
+
+    if root not in resolved.parents:
+        raise InvalidWorkspacePathError("Resolved path is outside the project workspace.")
+    return resolved
+
+
+def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
+    root = _project_root(project_id)
+    directory = _resolve_relative(root, relative_path, allow_root=True)
+    if not directory.is_dir():
+        raise WorkspaceEntryNotFoundError("Requested workspace path is not a directory.")
+
+    entries = []
+    with os.scandir(directory) as iterator:
+        for entry in iterator:
+            if entry.name in IGNORED_NAMES or entry.name.startswith(".env"):
+                continue
+            if entry.is_symlink():
+                continue
+
+            path = Path(entry.path)
+            stat = entry.stat(follow_symlinks=False)
+            if entry.is_dir(follow_symlinks=False):
+                kind = "directory"
+                size_bytes = None
+            elif entry.is_file(follow_symlinks=False):
+                kind = "file"
+                size_bytes = stat.st_size
+            else:
+                continue
+
+            relative_entry = path.relative_to(root).as_posix()
+            entries.append({
+                "name": entry.name,
+                "path": relative_entry,
+                "kind": kind,
+                "size_bytes": size_bytes,
+                "modified_at": __import__("datetime").datetime.fromtimestamp(
+                    stat.st_mtime, __import__("datetime").timezone.utc
+                ).isoformat(),
+            })
+
+    entries.sort(key=lambda item: (item["kind"] != "directory", item["name"].casefold()))
+    truncated = len(entries) > MAX_DIRECTORY_ENTRIES
+    return {
+        "project_id": project_id,
+        "current_path": relative_path.replace("\\", "/").strip("/"),
+        "parent_path": (
+            PurePosixPath(relative_path.replace("\\", "/")).parent.as_posix()
+            if relative_path and PurePosixPath(relative_path.replace("\\", "/")).parent.as_posix() != "."
+            else None
+        ),
+        "entries": entries[:MAX_DIRECTORY_ENTRIES],
+        "truncated": truncated,
+    }
+
+
+def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
+    root = _project_root(project_id)
+    target = _resolve_relative(root, relative_path)
+    if not target.is_file():
+        raise WorkspaceEntryNotFoundError("Requested workspace entry is not a file.")
+
+    size_bytes = target.stat().st_size
+    if size_bytes > MAX_TEXT_FILE_BYTES:
+        raise WorkspaceFileTooLargeError(
+            f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte preview limit."
+        )
+
+    try:
+        content = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
+
+    return {
+        "project_id": project_id,
+        "path": relative_path.replace("\\", "/"),
+        "size_bytes": size_bytes,
+        "content": content,
+        "encoding": "utf-8",
+    }
