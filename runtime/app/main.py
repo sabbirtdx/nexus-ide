@@ -18,12 +18,14 @@ from app.providers.routes import router as providers_router
 from app.providers.compatible_routes import router as compatible_providers_router
 from app.providers.registry_routes import router as registry_router
 from app.tasks.routes import router as tasks_router
+from app.tasks.service import recover_interrupted_tasks
 from app.workspace.routes import router as workspace_router
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database()
+    recover_interrupted_tasks()
     application.state.started_at = time.monotonic()
     yield
 
