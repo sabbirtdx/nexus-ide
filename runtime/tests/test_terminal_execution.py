@@ -178,3 +178,37 @@ def test_real_bubblewrap_command_is_project_scoped_and_network_isolated(client, 
     workspace_file = tmp_path / "workspaces" / project["id"] / "sandbox-output.txt"
     assert workspace_file.read_text(encoding="utf-8") == "sandbox-ok"
     assert host_secret.read_text(encoding="utf-8") == "must-not-be-visible"
+
+
+def test_terminal_verification_link_requires_applied_proposal_in_same_project(client):
+    import uuid
+    from datetime import datetime, timezone
+    from app.database.connection import get_connection
+    from app.tasks.terminal_execution import create_execution, TerminalExecutionStateError
+    project = create_project(client)
+    other_project = create_project(client)
+    task_id = str(uuid.uuid4())
+    proposal_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as connection:
+        connection.execute(
+            """INSERT INTO tasks(id,title,prompt,status,project_id,created_at,updated_at)
+            VALUES (?, 'Verification task', 'Verify a code change', 'succeeded', ?, ?, ?)""",
+            (task_id, project["id"], now, now),
+        )
+        connection.execute(
+            """INSERT INTO code_proposals
+            (id,task_id,run_id,project_id,path,original_sha256,original_content,
+             proposed_content,status,applied_sha256,created_at,updated_at)
+            VALUES (?, ?, NULL, ?, 'main.py', NULL, '', 'print(1)', 'pending', NULL, ?, ?)""",
+            (proposal_id, task_id, project["id"], now, now),
+        )
+    with pytest.raises(TerminalExecutionStateError, match="applied"):
+        create_execution(project["id"], "python --version", proposal_id)
+    with get_connection() as connection:
+        connection.execute("UPDATE code_proposals SET status='applied' WHERE id=?", (proposal_id,))
+    with pytest.raises(TerminalExecutionStateError, match="different project"):
+        create_execution(other_project["id"], "python --version", proposal_id)
+    record = create_execution(project["id"], "python --version", proposal_id)
+    assert record["proposal_id"] == proposal_id
+    assert record["status"] == "pending"
