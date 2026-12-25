@@ -90,7 +90,7 @@ export default function ProjectsPage() {
               <h2>{project.name}</h2>
               <p>{project.description || 'No description added.'}</p>
               <div className="project-card-footer"><span>Created {new Date(project.created_at).toLocaleDateString()}</span><code>{project.id.slice(0, 8)}</code></div>
-            </article>
+            </Link>
           ))}
         </div>
       )}
