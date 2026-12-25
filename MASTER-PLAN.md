@@ -166,7 +166,7 @@ Latest verification: CI run #192 passed backend tests and frontend typecheck/pro
 
 ## Specialist-agent execution milestone
 
-Implemented an approval-gated, sequential local agent runner:
+Implemented an approval-gated, dependency-aware local agent runner:
 - A plan must first be approved; a separate Run agents action starts the run.
 - One local model is selected for the run using the local-only router.
 - Specialist nodes execute in validated topological order. Dependency reports are included as bounded, untrusted reference data for downstream agents.
