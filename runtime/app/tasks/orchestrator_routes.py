@@ -11,12 +11,13 @@ class PlanRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     provider: Literal["ollama", "openai_compatible"] | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
+    project_id: str | None = Field(default=None, min_length=1, max_length=100)
 @router.post("/plan")
 async def create_plan(payload: PlanRequest) -> dict:
     """Generate a validated dependency graph; this endpoint never executes nodes."""
     try:
         plan = await create_local_plan(payload.prompt, preferred_provider=payload.provider,
-                                        model_name=payload.model)
+                                        model_name=payload.model, project_id=payload.project_id)
         return save_plan(plan)
     except PlanValidationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
