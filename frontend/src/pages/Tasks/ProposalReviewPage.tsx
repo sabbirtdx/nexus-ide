@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, Code2, FilePlus2, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { getTask, TaskDetail } from '../../services/tasks'
+import { getAgentRun, getOrchestratorPlan, type AgentRun, type OrchestratorPlan } from '../../services/orchestrator'
 import {
   applyProposal,
   approveProposal,
@@ -9,6 +10,8 @@ import {
   generateProposals,
   listProposals,
   rejectProposal,
+  listRunProposals,
+  generateRunProposals,
 } from '../../services/proposals'
 
 type DiffLine = { kind: 'context' | 'add' | 'remove'; oldLine: number | null; newLine: number | null; value: string }
@@ -55,8 +58,10 @@ const statusLabel: Record<CodeProposal['status'], string> = {
 }
 
 export default function ProposalReviewPage() {
-  const { taskId = '' } = useParams()
+  const { taskId = '', runId = '' } = useParams()
   const [task, setTask] = useState<TaskDetail | null>(null)
+  const [run, setRun] = useState<AgentRun | null>(null)
+  const [plan, setPlan] = useState<OrchestratorPlan | null>(null)
   const [proposals, setProposals] = useState<CodeProposal[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
@@ -65,12 +70,24 @@ export default function ProposalReviewPage() {
   const [notice, setNotice] = useState('')
 
   async function refresh() {
-    if (!taskId) return
+    if (!taskId && !runId) return
     setError('')
     try {
-      const [taskData, proposalData] = await Promise.all([getTask(taskId), listProposals(taskId)])
-      setTask(taskData)
-      setProposals(proposalData)
+      if (taskId) {
+        const [taskData, proposalData] = await Promise.all([getTask(taskId), listProposals(taskId)])
+        setTask(taskData)
+        setRun(null)
+        setPlan(null)
+        setProposals(proposalData)
+      } else {
+        const runData = await getAgentRun(runId)
+        const planData = await getOrchestratorPlan(runData.plan_id)
+        const proposalData = await listRunProposals(runId)
+        setTask(null)
+        setRun(runData)
+        setPlan(planData)
+        setProposals(proposalData)
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not load proposal review.')
     } finally {
@@ -78,14 +95,14 @@ export default function ProposalReviewPage() {
     }
   }
 
-  useEffect(() => { void refresh() }, [taskId])
+  useEffect(() => { void refresh() }, [taskId, runId])
 
   async function generate() {
     setGenerating(true)
     setError('')
     setNotice('')
     try {
-      const created = await generateProposals(taskId)
+      const created = taskId ? await generateProposals(taskId) : await generateRunProposals(runId)
       setProposals(current => [...current, ...created])
       setNotice(`${created.length} proposal file(s) generated. Review each change before approval.`)
     } catch (reason) {
@@ -115,17 +132,17 @@ export default function ProposalReviewPage() {
     }
   }
 
-  const canGenerate = task?.status === 'succeeded' && Boolean(task.project_id)
+  const canGenerate = (task?.status === 'succeeded' && Boolean(task.project_id)) || (run?.status === 'succeeded' && Boolean(plan?.project_id))
   const pendingCount = useMemo(() => proposals.filter(item => item.status === 'pending').length, [proposals])
 
   return (
     <section className="page-shell proposal-page">
       <div className="workspace-heading">
         <div>
-          <Link to="/tasks" className="back-link"><ArrowLeft size={14} /> Task history</Link>
+          <Link to={runId ? "/agents" : "/tasks"} className="back-link"><ArrowLeft size={14} /> {runId ? "AI Agents" : "Task history"}</Link>
           <p className="section-kicker">CODE CHANGE REVIEW</p>
-          <h1>Proposal review</h1>
-          <p>{task?.title ?? 'Review AI-generated changes'} · {proposals.length} file proposal(s)</p>
+          <h1>{runId ? 'Agent code proposals' : 'Proposal review'}</h1>
+          <p>{task?.title ?? plan?.summary ?? 'Review AI-generated changes'} · {proposals.length} file proposal(s)</p>
         </div>
         <div className="proposal-heading-actions">
           <button className="secondary-button" onClick={() => { setLoading(true); void refresh() }} disabled={loading}><RefreshCw size={14} /> Refresh</button>
@@ -134,15 +151,16 @@ export default function ProposalReviewPage() {
       </div>
 
       {task && <div className="proposal-task-prompt"><strong>Original task</strong><p>{task.prompt}</p></div>}
+      {plan && <div className="proposal-task-prompt"><strong>Original agent goal</strong><p>{plan.user_prompt}</p></div>}
       {notice && <p className="inline-notice" role="status">{notice}</p>}
       {error && <p className="inline-notice" role="alert">{error}</p>}
       {loading ? <p className="task-empty">Loading proposals…</p> : proposals.length === 0 ? (
         <div className="implementation-state proposal-empty">
           <FilePlus2 size={22} />
           <h2>No code proposals yet</h2>
-          <p>Generate changes from the completed task. NEXUS will store them as pending proposals without modifying project files.</p>
+          <p>Generate changes from the completed task or successful agent run. NEXUS stores them as pending proposals without modifying project files.</p>
           <button className="primary-button" onClick={() => void generate()} disabled={!canGenerate || generating}>{generating ? 'Generating…' : 'Generate code proposals'}</button>
-          {!canGenerate && <small>Complete a task linked to a project before generating code proposals.</small>}
+          {!canGenerate && <small>Complete a task or successful agent run linked to a project before generating code proposals.</small>}
         </div>
       ) : (
         <>
