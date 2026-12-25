@@ -237,7 +237,7 @@ No integration should advertise an operation that its actual API permissions and
 | Application source code | Not added |
 | Runtime and installer | Not implemented / not verified |
 | Automated tests | Not configured |
-| License | Pending maintainer decision |
+| License | Apache License 2.0 added |
 | Releases | None |
 
 ## ✧ Contribution
@@ -254,7 +254,9 @@ Before submitting a change:
 
 ## License
 
-No license has been selected yet. Until the maintainer adds a license file, do not assume that the repository grants permission to use, modify, or redistribute its contents.
+NEXUS IDE is licensed under the **Apache License 2.0**. See the [`LICENSE`](LICENSE) file for the complete terms.
+
+Copyright © 2026 Sabbir. The license permits use, modification, and redistribution subject to its conditions, including preservation of required notices and the patent-license provisions.
 
 ---
 
