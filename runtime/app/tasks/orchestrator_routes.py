@@ -15,12 +15,12 @@ async def create_plan(payload: PlanRequest) -> dict:
     try:
         return await create_local_plan(payload.prompt, preferred_provider=payload.provider,
                                         model_name=payload.model)
+    except PlanValidationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except PlanValidationError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502,
                             detail="Local planning failed. Check the selected model provider.") from exc
