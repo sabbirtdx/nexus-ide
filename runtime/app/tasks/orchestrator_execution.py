@@ -78,28 +78,88 @@ def build_agent_prompt(plan: dict, node: dict, completed_nodes: list[dict]) -> s
         "TASK DATA (JSON):\\n" + _bounded_payload_json(payload)
     )
 
+MAX_PARALLEL_AGENTS = 2
+
+async def _execute_node(
+    run_id: str,
+    plan: dict,
+    node_id: str,
+    provider: str,
+    model: str,
+) -> None:
+    adapter = _adapter(provider)
+    start_node(run_id, node_id)
+    current = get_run(run_id)
+    if current["status"] != "running":
+        raise asyncio.CancelledError()
+    node = next(item for item in current["nodes"] if item["node_id"] == node_id)
+    prompt = build_agent_prompt(plan, node, current["nodes"])
+    response = await adapter.generate(model, prompt)
+    if get_run(run_id)["status"] != "running":
+        raise asyncio.CancelledError()
+    finish_node(run_id, node_id, response["response"])
+
+
 async def _execute_run(run_id: str) -> None:
+    active: dict[asyncio.Task[None], str] = {}
     try:
         run = get_run(run_id)
         plan = get_plan(run["plan_id"])
-        adapter = _adapter(run["execution_provider"])
         start_run(run_id)
-        for node in run["nodes"]:
+        while True:
             current = get_run(run_id)
-            if current["status"] == "cancelled":
+            if current["status"] != "running":
                 raise asyncio.CancelledError()
-            start_node(run_id, node["node_id"])
-            current = get_run(run_id)
-            active_node = next(item for item in current["nodes"] if item["node_id"] == node["node_id"])
-            prompt = build_agent_prompt(plan, active_node, current["nodes"])
-            response = await adapter.generate(run["execution_model"], prompt)
-            if get_run(run_id)["status"] == "cancelled":
-                raise asyncio.CancelledError()
-            finish_node(run_id, node["node_id"], response["response"])
-        finish_run(run_id)
+            nodes = current["nodes"]
+            if all(node["status"] == "succeeded" for node in nodes):
+                finish_run(run_id)
+                return
+            succeeded = {node["node_id"] for node in nodes if node["status"] == "succeeded"}
+            ready = [
+                node for node in nodes
+                if node["status"] == "queued"
+                and all(dependency in succeeded for dependency in json.loads(node["depends_on"]))
+            ]
+            for node in ready:
+                if len(active) >= MAX_PARALLEL_AGENTS:
+                    break
+                task = asyncio.create_task(_execute_node(
+                    run_id, plan, node["node_id"],
+                    run["execution_provider"], run["execution_model"],
+                ))
+                active[task] = node["node_id"]
+            if not active:
+                raise RuntimeError("The dependency graph cannot make progress; check node dependencies and states.")
+            done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
+            failures: list[tuple[str, BaseException]] = []
+            for task in done:
+                node_id = active.pop(task)
+                try:
+                    task.result()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    failures.append((node_id, exc))
+            if failures:
+                for task in active:
+                    task.cancel()
+                if active:
+                    await asyncio.gather(*active, return_exceptions=True)
+                    active.clear()
+                failed_node, failure = failures[0]
+                fail_run(run_id, failed_node, str(failure)[:1000])
+                return
     except asyncio.CancelledError:
+        for task in active:
+            task.cancel()
+        if active:
+            await asyncio.gather(*active, return_exceptions=True)
         raise
     except Exception as exc:
+        for task in active:
+            task.cancel()
+        if active:
+            await asyncio.gather(*active, return_exceptions=True)
         try:
             current = get_run(run_id)
             running = next((item for item in current["nodes"] if item["status"] == "running"), None)
