@@ -26,6 +26,12 @@ class TaskResponse(BaseModel):
     project_id: str | None
     created_at: str
     updated_at: str
+    result: str | None = None
+    execution_provider: str | None = None
+    execution_model: str | None = None
+    error: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
 
 
 class TaskEventResponse(BaseModel):
