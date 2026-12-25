@@ -60,6 +60,7 @@ async def capabilities() -> dict[str, Any]:
             "project_file_list",
             "project_file_read",
             "workspace_file_write",
+            "workspace_file_write",
         ],
         "not_implemented": [
             "project_update_and_delete",
