@@ -58,12 +58,12 @@ export async function listTasks(signal?: AbortSignal): Promise<TaskRecord[]> {
   return response.json() as Promise<TaskRecord[]>
 }
 
-export async function createTask(title: string, prompt: string): Promise<TaskRecord> {
+export async function createTask(title: string, prompt: string, projectId?: string): Promise<TaskRecord> {
   const response = await fetch(`${API_BASE_URL}/tasks`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'omit',
-    body: JSON.stringify({ title, prompt }),
+    body: JSON.stringify({ title, prompt, project_id: projectId || null }),
   })
   if (!response.ok) throw new Error(await readError(response))
   return response.json() as Promise<TaskRecord>
