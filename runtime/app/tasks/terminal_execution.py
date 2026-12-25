@@ -215,6 +215,7 @@ def _finish(execution_id: str, status: str, *, exit_code: int | None = None, out
     return get_execution(execution_id)
 
 async def _run(execution_id: str) -> None:
+    process = None
     try:
         record = get_execution(execution_id)
         root = _project_root(record["project_id"])
@@ -269,6 +270,15 @@ async def _run(execution_id: str) -> None:
         else:
             _finish(execution_id, "failed", exit_code=process.returncode, output=text_output, error=f"Command exited with status {process.returncode}.")
     except asyncio.CancelledError:
+        if process is not None and process.returncode is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                await process.wait()
+            except Exception:
+                pass
         raise
     except SandboxUnavailableError as exc:
         _finish(execution_id, "blocked", error=str(exc))
