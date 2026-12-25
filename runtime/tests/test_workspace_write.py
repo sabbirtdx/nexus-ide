@@ -111,6 +111,44 @@ def test_create_new_file_in_existing_directory(client: TestClient, tmp_path: Pat
     assert (root / "src" / "new.py").read_text(encoding="utf-8") == "print('new')\n"
 
 
+def test_write_rejects_symlink_target_without_touching_outside_file(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client)
+    root = tmp_path / "workspaces" / project["id"]
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside remains unchanged", encoding="utf-8")
+    try:
+        (root / "linked.txt").symlink_to(outside)
+    except OSError:
+        pytest.skip("Symlinks are not available in this environment.")
+
+    response = client.put(
+        f"/api/v1/projects/{project['id']}/files/content",
+        json={"path": "linked.txt", "content": "must not replace target"},
+    )
+
+    assert response.status_code == 400
+    assert outside.read_text(encoding="utf-8") == "outside remains unchanged"
+
+
+def test_write_rejects_symlink_parent_directory(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client)
+    root = tmp_path / "workspaces" / project["id"]
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (root / "linked-dir").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are not available in this environment.")
+
+    response = client.put(
+        f"/api/v1/projects/{project['id']}/files/content",
+        json={"path": "linked-dir/new.txt", "content": "must not escape"},
+    )
+
+    assert response.status_code == 400
+    assert not (outside / "new.txt").exists()
+
+
 def test_save_endpoint_allows_only_local_frontend_origin(client: TestClient) -> None:
     allowed = client.options(
         "/api/v1/projects/00000000-0000-4000-8000-000000000000/files/content",
