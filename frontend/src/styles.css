@@ -707,3 +707,6 @@ a { color: inherit; }
   .terminal-command-meta { flex-direction: column; }
   .terminal-history { padding: 13px; }
 }
+
+.terminal-linked-proposal { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 9px; line-height: 1.5; margin: 10px 0; }
+.terminal-linked-proposal code { padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; }
