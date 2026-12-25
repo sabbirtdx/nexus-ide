@@ -31,7 +31,7 @@ def sample_plan():
 
 def create_approved_plan(client, monkeypatch):
     from app.tasks import orchestrator_routes
-    async def fake_plan(prompt, preferred_provider=None, model_name=None):
+    async def fake_plan(prompt, preferred_provider=None, model_name=None, project_id=None):
         return sample_plan()
     monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_plan)
     created = client.post("/api/v1/orchestrator/plan", json={"prompt": "Build it."})
@@ -41,7 +41,7 @@ def create_approved_plan(client, monkeypatch):
 
 def test_agents_cannot_execute_before_plan_approval(client, monkeypatch):
     from app.tasks import orchestrator_routes
-    async def fake_plan(prompt, preferred_provider=None, model_name=None):
+    async def fake_plan(prompt, preferred_provider=None, model_name=None, project_id=None):
         return sample_plan()
     monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_plan)
     client.post("/api/v1/orchestrator/plan", json={"prompt": "Build it."})
