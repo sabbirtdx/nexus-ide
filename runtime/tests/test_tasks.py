@@ -223,3 +223,41 @@ def test_approved_task_runs_local_model_and_persists_result(client, monkeypatch)
     assert detail["result"] == "Local execution completed."
     assert detail["execution_provider"] == "ollama"
     assert [event["event_type"] for event in detail["events"]][-1] == "execution_succeeded"
+
+
+def test_running_task_can_be_cancelled_during_local_inference(client, monkeypatch):
+    import threading
+    import time
+    from app.tasks import execution, routes as task_routes
+
+    started_event = threading.Event()
+
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "slow-local"}
+
+    async def slow_generate(model, prompt):
+        started_event.set()
+        import asyncio
+        await asyncio.sleep(30)
+        return {"response": "This should never be saved."}
+
+    monkeypatch.setattr(task_routes, "route_local_model", local_route)
+    monkeypatch.setattr(execution.ollama, "generate", slow_generate)
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Cancel inference", "prompt": "Wait for cancellation."},
+    ).json()
+    client.post(f"/api/v1/tasks/{task['id']}/approve")
+    started = client.post(f"/api/v1/tasks/{task['id']}/execute")
+    assert started.status_code == 202
+    assert started_event.wait(timeout=2)
+
+    cancelled = client.post(f"/api/v1/tasks/{task['id']}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    time.sleep(0.05)
+    detail = client.get(f"/api/v1/tasks/{task['id']}").json()
+    assert detail["status"] == "cancelled"
+    assert detail["result"] is None
