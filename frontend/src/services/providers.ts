@@ -98,3 +98,29 @@ export async function sendCompatiblePrompt(model: string, prompt: string): Promi
   })
   return parseResponse<CompatibleReply>(response)
 }
+
+export type LocalRouteTask = 'chat' | 'coding' | 'reasoning'
+export type LocalModelRoute = {
+  policy: 'local_only'
+  task_type: LocalRouteTask
+  provider: LocalProvider
+  provider_label: string
+  model: string
+  endpoint: string
+  execution_scope: 'local_device'
+  reason: string
+  hosted_fallback: false
+}
+
+export async function recommendLocalModel(
+  taskType: LocalRouteTask,
+  preferredProvider?: LocalProvider,
+): Promise<LocalModelRoute> {
+  const response = await fetch(`${API_BASE_URL}/models/route`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    body: JSON.stringify({ task_type: taskType, preferred_provider: preferredProvider }),
+  })
+  return parseResponse<LocalModelRoute>(response)
+}
