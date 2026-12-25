@@ -10,6 +10,7 @@ export type TerminalEvent = { id: number; event_type: string; message: string; c
 export type TerminalExecution = {
   id: string
   project_id: string
+  proposal_id: string | null
   command_argv: string[]
   display_command: string
   status: TerminalStatus
@@ -47,9 +48,9 @@ export function getTerminalCapability(): Promise<TerminalCapability> {
 export function listTerminalCommands(projectId: string): Promise<TerminalExecution[]> {
   return request<TerminalExecution[]>('/terminal/commands?project_id=' + encodeURIComponent(projectId))
 }
-export function createTerminalCommand(projectId: string, command: string): Promise<TerminalExecution> {
+export function createTerminalCommand(projectId: string, command: string, proposalId?: string): Promise<TerminalExecution> {
   return request<TerminalExecution>('/projects/' + encodeURIComponent(projectId) + '/terminal/commands', {
-    method: 'POST', body: JSON.stringify({ command }),
+    method: 'POST', body: JSON.stringify({ command, proposal_id: proposalId || null }),
   })
 }
 export function getTerminalCommand(id: string): Promise<TerminalExecution> {
