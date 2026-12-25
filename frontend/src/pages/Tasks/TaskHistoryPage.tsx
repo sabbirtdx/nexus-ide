@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { Activity, Check, Clock3, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { approveTask, cancelTask, listTasks, TaskRecord, TaskStatus } from '../../services/tasks'
+
+const statusLabels: Record<TaskStatus, string> = {
+  awaiting_approval: 'Awaiting approval',
+  queued: 'Queued · not running',
+  running: 'Running',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+}
+
+export default function TaskHistoryPage() {
+  const [tasks, setTasks] = useState<TaskRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState('')
+  const [error, setError] = useState('')
+  const location = useLocation()
+  const notice = (location.state as { notice?: string } | null)?.notice
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    setError('')
+    try {
+      setTasks(await listTasks(signal))
+    } catch (reason) {
+      if (!signal?.aborted) setError(reason instanceof Error ? reason.message : 'Could not load tasks.')
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [refresh])
+
+  async function runAction(taskId: string, action: 'approve' | 'cancel') {
+    setBusyId(taskId)
+    setError('')
+    try {
+      const updated = action === 'approve' ? await approveTask(taskId) : await cancelTask(taskId)
+      setTasks(current => current.map(task => task.id === taskId ? updated : task))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Task update failed.')
+      await refresh()
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <section className="page-shell">
+      <div className="page-heading">
+        <span className="page-icon"><Activity size={21} /></span>
+        <div><p className="section-kicker">MANAGEMENT</p><h1>Task History</h1><p>Review saved tasks, approve work, or cancel tasks before execution.</p></div>
+      </div>
+      {notice && <p className="inline-notice" role="status">{notice}</p>}
+      <section className="settings-panel task-history-panel">
+        <div className="settings-heading">
+          <div><h2>Local tasks</h2><p>{tasks.length} task{tasks.length === 1 ? '' : 's'} stored in this runtime.</p></div>
+          <button className="icon-button" onClick={() => { setLoading(true); void refresh() }} aria-label="Refresh tasks" title="Refresh"><RefreshCw size={17} /></button>
+        </div>
+        {error && <p className="inline-notice" role="alert">{error}</p>}
+        {loading ? <p className="task-empty">Loading local tasks…</p> : tasks.length === 0 ? (
+          <p className="task-empty">No tasks yet. Create one from New Chat.</p>
+        ) : tasks.map(task => (
+          <article className="task-row" key={task.id}>
+            <div className="task-row-main">
+              <div className="task-row-title"><strong>{task.title}</strong><span className={`task-status status-${task.status}`}><Clock3 size={12} />{statusLabels[task.status]}</span></div>
+              <p>{task.prompt}</p>
+              <small>Created {new Date(task.created_at).toLocaleString()}</small>
+            </div>
+            <div className="task-row-actions">
+              {task.status === 'awaiting_approval' && <button onClick={() => void runAction(task.id, 'approve')} disabled={busyId === task.id}><Check size={14} /> Approve</button>}
+              {(task.status === 'awaiting_approval' || task.status === 'queued' || task.status === 'running') && <button className="secondary-action" onClick={() => void runAction(task.id, 'cancel')} disabled={busyId === task.id}><X size={14} /> Cancel</button>}
+            </div>
+          </article>
+        ))}
+      </section>
+      <p className="privacy-note"><ShieldCheck size={14} /> Approval only queues a task. The local execution worker is not implemented yet.</p>
+    </section>
+  )
+}
