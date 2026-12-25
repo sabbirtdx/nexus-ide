@@ -108,36 +108,33 @@ Tests must be run in the target environment before any build or runtime claim is
 - Unified local provider/model catalog and deterministic local-only model routing endpoints. Routing does not claim task-specific model capability scoring and never falls back to hosted providers.
 
 
-## Read-only orchestrator planning
+## Orchestrator planning and approval
 
-The local runtime exposes `POST /api/v1/orchestrator/plan`. Send a JSON body with `prompt` and optional local `provider` (`ollama` or `openai_compatible`) and `model`. The endpoint uses only an installed local model and returns a validated dependency graph with a topological order. Plans are not persisted or executed. Every node is marked planned with execution disabled; no file writes or terminal commands are available through this endpoint.
+The local runtime exposes \`POST /api/v1/orchestrator/plan\`. Send a JSON body with \`prompt\` and optional local \`provider\` (\`ollama\` or \`openai_compatible\`), \`model\`, and \`project_id\`. The endpoint uses an installed local model, validates a dependency graph (1–12 nodes, allowlisted roles, unique IDs, valid dependencies, cycle rejection), and persists the plan, nodes, model metadata, project association, topological order, and audit events in SQLite.
 
-The planner accepts 1–12 nodes and validates role allowlists, unique IDs, dependency references, and acyclic ordering. Malformed model output is rejected. This is a planning foundation, not a running multi-agent system.
+API routes:
+- \`POST /api/v1/orchestrator/plan\` — generate and persist a validated local-model plan.
+- \`GET /api/v1/orchestrator/plans?limit=50\` — list recent plans (limit 1–100).
+- \`GET /api/v1/orchestrator/plans/{plan_id}\` — read a plan and its audit events.
+- \`POST /api/v1/orchestrator/plans/{plan_id}/approve\` — explicitly approve a plan; approval alone does not start execution.
+- \`POST /api/v1/orchestrator/plans/{plan_id}/cancel\` — cancel a plan.
+- \`POST /api/v1/orchestrator/plans/{plan_id}/execute\` — start a run for an approved plan using an installed local model.
+- \`GET /api/v1/orchestrator/plans/{plan_id}/run\` — read the run for a plan.
+- \`GET /api/v1/orchestrator/runs/{run_id}\` — read run status, node reports, and events.
+- \`POST /api/v1/orchestrator/runs/{run_id}/cancel\` — cancel queued/running execution.
+- \`POST /api/v1/orchestrator/runs/{run_id}/retry\` — retry unsuccessful nodes from a failed/cancelled run.
 
+Migrations \`005_orchestrator_plans.sql\`, \`006_orchestrator_runs.sql\`, \`007_orchestrator_project_context.sql\`, and \`010_orchestrator_run_retries.sql\` store the plan lifecycle, specialist runs, optional project association, and retry attempt count.
 
-## Orchestrator plan persistence and approval
+## Specialist-agent execution
 
-Migration `005_orchestrator_plans.sql` creates local plan, node, and event tables. API routes:
-- `POST /api/v1/orchestrator/plan` — generate and persist a validated local-model plan.
-- `GET /api/v1/orchestrator/plans?limit=50` — list recent plans (limit 1–100).
-- `GET /api/v1/orchestrator/plans/{plan_id}` — read a plan and its audit events.
-- `POST /api/v1/orchestrator/plans/{plan_id}/approve` — record approval for a future execution stage.
-- `POST /api/v1/orchestrator/plans/{plan_id}/cancel` — cancel a plan.
+The scheduler launches up to two dependency-ready agents concurrently. A node starts only after all declared dependencies succeed. Downstream agents receive bounded dependency reports marked untrusted. If an agent fails, active siblings are cancelled, the failed node is marked failed, and queued dependents are blocked. User cancellation stops active inference. Runtime startup recovery marks interrupted runs failed.
 
-Approval is not execution. Node status remains `planned`, `execution_enabled` remains false, and no agent, filesystem write, or terminal command is started.
+Retry increments the attempt number and requeues only failed, blocked, or cancelled nodes; successful specialist reports are preserved. One run record is stored per plan, with retry attempts recorded on that run.
 
+**Agent permission boundary:** agents only generate text reports using local inference. They do not have filesystem, terminal, browser, network, or tool access. They cannot edit or apply code. Code proposals are a separate review/approval workflow; terminal execution is separately approval-gated.
 
-## Specialist-agent runs
-
-Additional API routes:
-- `POST /api/v1/orchestrator/plans/{plan_id}/execute` — start one run for an approved plan using an installed local model.
-- `GET /api/v1/orchestrator/plans/{plan_id}/run` — read the run for a plan.
-- `GET /api/v1/orchestrator/runs/{run_id}` — read run status, node reports, and events.
-- `POST /api/v1/orchestrator/runs/{run_id}/cancel` — cancel queued/running execution.
-
-Migration `006_orchestrator_runs.sql` stores run and node state. Agents run sequentially in topological order; downstream agents receive bounded dependency reports marked untrusted. Failures block queued nodes. Startup recovery marks interrupted runs failed.
-
-**Agent permission boundary:** current agents only generate text reports using local inference. They do not have filesystem, terminal, browser, network, or tool access. They cannot edit or apply code. One run per plan is supported; retry/resume and parallel scheduling are not implemented.
+Latest CI run #290: 109 backend tests passed; frontend TypeScript check and production build passed. Real local-model concurrency testing and device-specific runtime validation remain outstanding.
 
 
 ## Project-aware plans
