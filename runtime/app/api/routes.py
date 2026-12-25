@@ -69,6 +69,9 @@ async def capabilities() -> dict[str, Any]:
             "ollama_provider_status",
             "ollama_model_discovery",
             "ollama_local_chat",
+            "loopback_openai_compatible_status",
+            "loopback_openai_compatible_model_discovery",
+            "loopback_openai_compatible_chat",
         ],
         "not_implemented": [
             "project_update_and_delete",
