@@ -82,6 +82,8 @@ Parse goal → inspect allowed project scope → plan → build dependency graph
 Target lifecycle: `draft`, `planned`, `queued`, `running`, `waiting_approval`, `completed`, `failed`, `blocked`, `cancelled`. `not_tested` is an evidence state, never success.
 
 ## L — AI provider catalog
+**Implemented foundation:** Ollama local adapter with loopback-only endpoint validation, connection status, installed model discovery (bounded to 200 model entries), and non-streaming chat inference with request timeout and input/output bounds. The Models page displays provider status, models, and a direct local inference test. This is a provider adapter, not yet a multi-provider catalog or model router.
+
 Potential providers: OpenRouter, OpenAI, Google AI, Anthropic, DeepSeek, Groq, Hugging Face, Ollama, Mistral, Cohere, Together AI, Cerebras, Fireworks, SambaNova, NVIDIA NIM, Replicate, Novita, Cloudflare Workers AI, AI21, Perplexity API, Amazon Bedrock, Azure AI, and custom compatible endpoints. Catalog presence does not mean supported or connected.
 
 ## M — Model router
