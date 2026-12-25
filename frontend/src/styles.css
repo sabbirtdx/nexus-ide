@@ -445,3 +445,39 @@ a { color: inherit; }
   .task-row-actions { width: 100%; }
   .task-row-actions button { flex: 1; min-height: 38px; }
 }
+
+
+/* Local Ollama provider workspace */
+.provider-panel { margin-top: 16px; }
+.provider-state { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 9px; white-space: nowrap; }
+.provider-state.is-connected { color: var(--text); border-color: var(--line-strong); }
+.provider-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 18px; }
+.provider-metrics > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+.provider-metrics span, .model-name small { color: var(--muted); font-size: 9px; }
+.provider-metrics strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; }
+.provider-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.provider-actions > span { min-width: 0; overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; }
+.provider-help { margin: 13px 0 0; color: var(--muted); font-size: 10px; line-height: 1.7; }
+.model-list { display: flex; flex-direction: column; }
+.model-row { width: 100%; display: flex; align-items: center; gap: 11px; padding: 12px 4px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.model-row:first-child { border-top: 0; }
+.model-row.selected { background: var(--surface); }
+.model-symbol { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; }
+.model-name { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.model-name strong { overflow-wrap: anywhere; font-size: 10px; }
+.model-choice { color: var(--muted); font-size: 9px; }
+.provider-chat textarea { width: 100%; min-height: 90px; padding: 11px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; outline: none; background: var(--bg); color: var(--text); font: inherit; font-size: 10px; line-height: 1.6; }
+.provider-chat textarea:focus { border-color: var(--line-strong); }
+.provider-chat .field-label { display: block; margin: 12px 0 7px; color: var(--muted); font-size: 9px; font-weight: 650; }
+.provider-reply { margin-top: 14px; padding: 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+.provider-reply > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.provider-reply strong { font-size: 10px; }
+.provider-reply small { color: var(--muted); font-size: 8px; }
+.provider-reply p { margin: 10px 0 0; color: var(--text); font-size: 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .provider-metrics { grid-template-columns: 1fr; }
+  .provider-metrics > div { flex-direction: row; justify-content: space-between; align-items: center; }
+  .provider-actions { align-items: stretch; flex-direction: column; }
+  .provider-actions button { width: 100%; }
+  .provider-state { align-self: flex-start; }
+}
