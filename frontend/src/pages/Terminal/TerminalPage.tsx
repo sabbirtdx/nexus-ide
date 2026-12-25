@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Clock3, Command, LoaderCircle, Play, RefreshCw, ShieldCheck, Square, Terminal as TerminalIcon } from 'lucide-react'
 import { listProjects, type ProjectRecord } from '../../services/projects'
 import {
@@ -13,6 +13,10 @@ function statusLabel(status: TerminalExecution['status']) {
 }
 
 export default function TerminalPage() {
+  const [searchParams] = useSearchParams()
+  const requestedProjectId = searchParams.get('projectId') || ''
+  const requestedProposalId = searchParams.get('proposalId') || ''
+  const [proposalId, setProposalId] = useState(requestedProposalId)
   const [projects, setProjects] = useState<ProjectRecord[]>([])
   const [projectId, setProjectId] = useState('')
   const [capability, setCapability] = useState<TerminalCapability | null>(null)
@@ -31,7 +35,7 @@ export default function TerminalPage() {
         if (!active) return
         setCapability(available)
         setProjects(items)
-        setProjectId(current => current || items[0]?.id || '')
+        setProjectId(current => current || items.find(item => item.id === requestedProjectId)?.id || items[0]?.id || '')
       })
       .catch(reason => {
         if (active) setError(reason instanceof Error ? reason.message : 'Could not connect to the local runtime.')
@@ -79,7 +83,7 @@ export default function TerminalPage() {
     setError('')
     setNotice('')
     try {
-      const created = await createTerminalCommand(projectId, command.trim())
+      const created = await createTerminalCommand(projectId, command.trim(), proposalId || undefined)
       setSelected(created)
       setCommands(current => [created, ...current.filter(item => item.id !== created.id)])
       setNotice('Command saved as pending. It has not run.')
@@ -157,6 +161,7 @@ export default function TerminalPage() {
               <div className="terminal-main-column">
                 <form className="terminal-command-form" onSubmit={submit}>
                   <div className="terminal-form-title"><div><h2>New command request</h2><p>Submission only creates a pending request. Nothing runs automatically.</p></div><span className="terminal-pending-label">APPROVAL REQUIRED</span></div>
+                  {proposalId && <p className="terminal-linked-proposal"><ShieldCheck size={13} /> This command will be recorded as verification evidence for applied proposal <code>{proposalId.slice(0, 8)}</code>.</p>}
                   <label htmlFor="terminal-project">Project workspace</label>
                   <select id="terminal-project" value={projectId} onChange={event => { setProjectId(event.target.value); setSelected(null); setNotice(''); setError('') }}>
                     {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
@@ -172,6 +177,7 @@ export default function TerminalPage() {
                     <div className="terminal-selected-heading"><div><p className="section-kicker">SELECTED REQUEST</p><h2>Command details</h2></div><span className={'terminal-status status-' + selected.status}>{statusLabel(selected.status)}</span></div>
                     <pre className="terminal-command-display"><code>{selected.display_command}</code></pre>
                     <div className="terminal-command-meta"><span>Project: {projects.find(item => item.id === selected.project_id)?.name || selected.project_id.slice(0, 8)}</span><span>Created {new Date(selected.created_at).toLocaleString()}</span></div>
+                    {selected.proposal_id && <p className="terminal-linked-proposal"><ShieldCheck size={13} /> Verification evidence for applied proposal <code>{selected.proposal_id.slice(0, 8)}</code></p>}
                     {selected.status === 'pending' && <p className="terminal-approval-copy"><AlertTriangle size={14} /> Review the exact command above. Approval does not execute it.</p>}
                     <div className="terminal-action-row">
                       {selected.status === 'pending' && <button className="primary-button" onClick={approve} disabled={saving}><CheckCircle2 size={14} /> Approve exact command</button>}
