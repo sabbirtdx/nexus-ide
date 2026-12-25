@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import stat
 import signal
 import sys
 import uuid
@@ -74,6 +75,33 @@ def sandbox_capability() -> dict:
     if missing:
         return {"available": False, "sandbox": "bubblewrap", "reason": "Required read-only system directories are unavailable: " + ", ".join(missing)}
     return {"available": True, "sandbox": "bubblewrap", "reason": None}
+
+def _assert_workspace_has_no_external_hardlinks(project_root: Path) -> None:
+    """Reject hardlinks that could alias host files outside the writable bind mount."""
+    scanned = 0
+
+    def raise_walk_error(error: OSError) -> None:
+        raise SandboxUnavailableError("The project workspace could not be fully inspected for filesystem aliases.") from error
+
+    for directory, child_dirs, filenames in os.walk(project_root, topdown=True, followlinks=False, onerror=raise_walk_error):
+        child_dirs[:] = [
+            name for name in child_dirs
+            if not (Path(directory) / name).is_symlink()
+        ]
+        for filename in filenames:
+            target = Path(directory) / filename
+            try:
+                info = target.lstat()
+            except OSError as exc:
+                raise SandboxUnavailableError("The project workspace changed during its safety scan.") from exc
+            scanned += 1
+            if scanned > 100_000:
+                raise SandboxUnavailableError("The project contains too many files for a bounded sandbox safety scan.")
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                raise SandboxUnavailableError(
+                    "Execution is blocked because the project contains hard-linked files that may alias host files."
+                )
+
 
 def build_sandbox_argv(project_root: Path, argv: list[str]) -> list[str]:
     capability = sandbox_capability()
@@ -225,6 +253,7 @@ async def _run(execution_id: str) -> None:
     try:
         record = get_execution(execution_id)
         root = _project_root(record["project_id"])
+        _assert_workspace_has_no_external_hardlinks(root)
         command = build_sandbox_argv(root, record["command_argv"])
         process = await asyncio.create_subprocess_exec(
             *command,
