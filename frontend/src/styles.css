@@ -554,3 +554,49 @@ a { color: inherit; }
   .proposal-large-diff small { grid-column: 1; }
   .proposal-diff-line { grid-template-columns: 30px 30px 16px minmax(280px, 1fr); }
 }
+
+.agent-plan-form, .agent-plan-result, .agent-planning-note { margin-top: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.agent-plan-form { padding: 16px; display: grid; gap: 10px; }
+.agent-plan-form label { color: var(--text); font-size: 12px; font-weight: 700; }
+.agent-plan-form textarea { width: 100%; min-height: 120px; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 8px; outline: none; background: var(--bg); color: var(--text); font: 12px/1.65 inherit; }
+.agent-plan-form textarea:focus { border-color: var(--line-strong); }
+.agent-plan-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.agent-plan-footer > span { color: var(--muted); font-size: 10px; }
+.agent-plan-footer button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--text); color: var(--bg); font-size: 10px; font-weight: 700; cursor: pointer; }
+.agent-plan-footer button:disabled { opacity: .45; cursor: not-allowed; }
+.agent-error { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--surface); font-size: 11px; }
+.agent-plan-result { overflow: hidden; }
+.agent-plan-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 16px; border-bottom: 1px solid var(--line); }
+.agent-plan-title h2 { margin: 5px 0 0; color: var(--text); font-size: 15px; line-height: 1.5; }
+.agent-plan-title > span, .agent-plan-meta span, .agent-node-state { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; }
+.agent-plan-title > span { flex: 0 0 auto; padding: 5px 8px; border: 1px solid var(--line); border-radius: 99px; }
+.agent-plan-meta { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.agent-plan-nodes { padding: 4px 16px; }
+.agent-plan-node { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.agent-node-index { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.agent-node-index span { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text); font-size: 9px; }
+.agent-node-index i { flex: 1; width: 1px; min-height: 12px; background: var(--line); }
+.agent-node-content { min-width: 0; }
+.agent-node-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.agent-node-heading strong { color: var(--text); font-size: 11px; }
+.agent-node-heading > span { padding: 3px 6px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.agent-node-content p { margin: 6px 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.agent-node-content small { color: var(--subtle); font-size: 9px; }
+.agent-node-state { align-self: start; white-space: nowrap; }
+.agent-plan-safety { display: flex; align-items: flex-start; gap: 9px; padding: 13px 16px; background: var(--bg); color: var(--muted); }
+.agent-plan-safety > svg { flex: 0 0 auto; margin-top: 2px; }
+.agent-plan-safety p { margin: 0; font-size: 10px; line-height: 1.6; }
+.agent-plan-safety strong { color: var(--text); }
+.agent-planning-note { display: flex; align-items: flex-start; gap: 12px; padding: 16px; color: var(--muted); }
+.agent-planning-note > svg { flex: 0 0 auto; }
+.agent-planning-note strong { color: var(--text); font-size: 11px; }
+.agent-planning-note p { margin: 5px 0 0; font-size: 10px; line-height: 1.6; }
+.spin { animation: nexus-spin 1s linear infinite; }
+@keyframes nexus-spin { to { transform: rotate(360deg); } }
+@media (max-width: 650px) {
+  .agent-plan-footer { align-items: stretch; flex-direction: column; }
+  .agent-plan-footer button { width: 100%; }
+  .agent-plan-title { flex-direction: column; }
+  .agent-plan-node { grid-template-columns: 25px minmax(0, 1fr); }
+  .agent-node-state { grid-column: 2; }
+}
