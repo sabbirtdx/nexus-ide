@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useRuntimeHealth } from './hooks/useRuntimeHealth'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
@@ -65,6 +66,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => readPreference('nexus-theme', 'dark', ['light', 'dark', 'system'] as const))
   const location = useLocation()
   const navigate = useNavigate()
+  const runtimeState = useRuntimeHealth()
   const currentTitle = useMemo(() => location.pathname === '/' ? 'New Chat' : pages[location.pathname]?.title ?? (location.pathname === '/settings' ? 'Settings' : 'Workspace'), [location.pathname])
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="runtime-mini"><span className="status-dot" /><span className="runtime-label">Local runtime</span><strong>OFFLINE</strong></div>
+          <div className={"runtime-mini runtime-" + runtimeState}><span className="status-dot" /><span className="runtime-label">Local runtime</span><strong>{runtimeState.toUpperCase()}</strong></div>
           <div className="profile-row"><span className="profile-avatar">S</span><span className="profile-copy"><strong>Founder workspace</strong><small>Local profile</small></span><ChevronDown size={15} /></div>
         </div>
       </aside>
@@ -135,7 +137,7 @@ export default function App() {
             <span className="breadcrumb-root">NEXUS IDE</span><span className="breadcrumb-separator">/</span><span>{currentTitle}</span>
           </div>
           <div className="topbar-actions">
-            <div className="runtime-status"><span className="status-dot" />Local runtime <strong>Not connected</strong></div>
+            <div className={"runtime-status runtime-" + runtimeState} aria-live="polite"><span className="status-dot" />Local runtime <strong>{runtimeState === "connected" ? "Connected" : runtimeState === "checking" ? "Checking…" : "Not connected"}</strong></div>
             <div className="theme-switch" role="group" aria-label="Theme">
               <button className={theme === 'light' ? 'selected' : ''} onClick={() => setTheme('light')} aria-label="Light theme" aria-pressed={theme === 'light'} title="Light"><Sun size={15} /></button>
               <button className={theme === 'dark' ? 'selected' : ''} onClick={() => setTheme('dark')} aria-label="Dark theme" aria-pressed={theme === 'dark'} title="Dark"><Moon size={15} /></button>
@@ -147,7 +149,7 @@ export default function App() {
         <div className="route-content">
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} />} />
+            <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
             {Object.entries(pages).map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
             <Route path="*" element={<PlaceholderPage info={{ title: 'Page not found', description: 'This route is not part of the current workspace.', icon: CircleHelp }} />} />
           </Routes>
@@ -193,7 +195,7 @@ function PlaceholderPage({ info }: { info: PageInfo }) {
   )
 }
 
-function SettingsPage({ theme, setTheme }: { theme: Theme; setTheme: (value: Theme) => void }) {
+function SettingsPage({ theme, setTheme, runtimeState }: { theme: Theme; setTheme: (value: Theme) => void; runtimeState: 'checking' | 'connected' | 'offline' }) {
   return (
     <section className="page-shell">
       <div className="page-heading"><span className="page-icon"><Settings size={21} /></span><div><p className="section-kicker">PREFERENCES</p><h1>Settings</h1><p>Configure the appearance and local behavior of this workspace.</p></div></div>
@@ -206,7 +208,7 @@ function SettingsPage({ theme, setTheme }: { theme: Theme; setTheme: (value: The
       <section className="settings-panel">
         <div className="settings-heading"><div><h2>Privacy & runtime</h2><p>Current frontend foundation status.</p></div><ShieldCheck size={19} /></div>
         <div className="settings-row"><span>Runtime architecture</span><strong>Full Local · Planned</strong></div>
-        <div className="settings-row"><span>Backend connection</span><strong className="secondary-value">Not connected</strong></div>
+        <div className="settings-row"><span>Backend connection</span><strong className="secondary-value">{runtimeState === "connected" ? "Connected" : runtimeState === "checking" ? "Checking…" : "Not connected"}</strong></div>
         <div className="settings-row"><span>Cloud project storage</span><strong>Disabled by default</strong></div>
       </section>
     </section>
