@@ -102,3 +102,21 @@ def test_running_terminal_execution_is_marked_failed_on_restart(client):
     latest = client.get(f"/api/v1/terminal/commands/{record['id']}").json()
     assert latest["status"] == "failed"
     assert "Runtime restarted" in latest["error"]
+
+
+def test_workspace_with_external_hardlink_is_rejected(tmp_path):
+    from app.tasks.terminal_execution import _assert_workspace_has_no_external_hardlinks, SandboxUnavailableError
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("host data", encoding="utf-8")
+    (project / "linked.txt").hardlink_to(outside)
+    with pytest.raises(SandboxUnavailableError, match="hard-linked"):
+        _assert_workspace_has_no_external_hardlinks(project)
+
+def test_workspace_without_hardlinks_passes_safety_scan(tmp_path):
+    from app.tasks.terminal_execution import _assert_workspace_has_no_external_hardlinks
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "source.py").write_text("print('safe')", encoding="utf-8")
+    _assert_workspace_has_no_external_hardlinks(project)
