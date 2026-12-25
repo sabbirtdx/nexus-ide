@@ -12,6 +12,30 @@ export type CreateProjectInput = {
   description: string
 }
 
+export type WorkspaceEntry = {
+  name: string
+  path: string
+  kind: 'directory' | 'file'
+  size_bytes: number | null
+  modified_at: string
+}
+
+export type WorkspaceListing = {
+  project_id: string
+  current_path: string
+  parent_path: string | null
+  entries: WorkspaceEntry[]
+  truncated: boolean
+}
+
+export type WorkspaceFileContent = {
+  project_id: string
+  path: string
+  size_bytes: number
+  content: string
+  encoding: 'utf-8'
+}
+
 const API_BASE_URL = 'http://127.0.0.1:8765/api/v1'
 
 async function readError(response: Response): Promise<string> {
@@ -38,6 +62,18 @@ export async function listProjects(signal?: AbortSignal): Promise<ProjectRecord[
   return response.json() as Promise<ProjectRecord[]>
 }
 
+export async function getProject(projectId: string, signal?: AbortSignal): Promise<ProjectRecord> {
+  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    credentials: 'omit',
+    signal,
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<ProjectRecord>
+}
+
 export async function createProject(input: CreateProjectInput): Promise<ProjectRecord> {
   const response = await fetch(`${API_BASE_URL}/projects`, {
     method: 'POST',
@@ -47,4 +83,30 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectR
   })
   if (!response.ok) throw new Error(await readError(response))
   return response.json() as Promise<ProjectRecord>
+}
+
+export async function listProjectFiles(projectId: string, path = '', signal?: AbortSignal): Promise<WorkspaceListing> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : ''
+  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files${query}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    credentials: 'omit',
+    signal,
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<WorkspaceListing>
+}
+
+export async function readProjectFile(projectId: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileContent> {
+  const query = new URLSearchParams({ path })
+  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/content?${query.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    credentials: 'omit',
+    signal,
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<WorkspaceFileContent>
 }
