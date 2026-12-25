@@ -11,7 +11,8 @@ React + TypeScript + Vite browser workspace.
 - Responsive layouts, keyboard navigation shortcut, and reduced-motion support.
 - Live local runtime health polling.
 - Projects page connected to the local project registry API.
-- Project workspace route with bounded read-only file browsing and UTF-8 code preview.
+- Project workspace route with bounded file browsing, UTF-8 code editing, and explicit save review.
+- Hash-guarded atomic saves that reject stale versions rather than overwriting external changes.
 
 ## Run
 
@@ -50,7 +51,7 @@ The following areas remain planned or in progress and must not be represented as
 - AI provider adapters and model inference
 - Model routing and orchestration
 - Specialist agent execution
-- Writable editor and file operations
+- AI agent file writes, file deletion, and terminal execution
 - Workflow execution
 - MCP tools and external connections
 - Memory, usage accounting, and backup
