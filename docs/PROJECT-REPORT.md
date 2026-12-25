@@ -214,7 +214,7 @@ A completion claim should be supported by appropriate evidence: changed files, c
 
 | Phase | Deliverable | Acceptance evidence |
 |---|---|---|
-| 0 | Product foundation, license, threat model | Maintainer decisions documented |
+| 0 | Product foundation, license, threat model | Apache-2.0 selected; threat model and foundation decisions documented |
 | 1 | CLI and local runtime | Install/start/stop/doctor tests |
 | 2 | Provider adapters and routing | Contract, quota and budget tests |
 | 3 | Orchestrator, task graph and agent lifecycle | Traceable end-to-end task |
@@ -225,7 +225,7 @@ A completion claim should be supported by appropriate evidence: changed files, c
 
 ## 14. Decisions still required
 
-- Final open-source license (for example, MIT or Apache-2.0).
+- Apache License 2.0 selected and added at the repository root (`LICENSE`).
 - Initial supported operating systems and minimum hardware.
 - Initial database and task-queue choices.
 - Initial sandbox/isolation mechanism.
