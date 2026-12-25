@@ -1,7 +1,7 @@
 # NEXUS IDE — A–Z Master Product & Engineering Plan
 
 **Founder:** Sabbir · **Tagline:** One prompt. A whole AI team.  
-**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Blueprint; capabilities are planned until verified.
+**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Incremental implementation; every shipped capability requires verification evidence.
 
 > This is the project's planning source of truth. A planned capability is not shipped functionality until implementation and tests provide evidence.
 
@@ -140,4 +140,4 @@ Code exists; behavior is real; tests are written and run; errors/offline states 
 PC OS minimum versions; desktop packaging; Android runtime feasibility; Python packaging; database migrations; per-OS sandbox; first local model; OS credential vault; backup encryption/retention; secure tunnel policy.
 
 ## Z — Current truth and first milestone
-The repository foundation now includes a React + TypeScript + Vite chat-first shell, separate routes, strict monochrome Light/Dark/System theme, responsive sidebar/drawer, Projects foundation, project file explorer, and explicit hash-guarded save approval. The FastAPI runtime provides loopback-bound health/status, SQLite migrations, project registry, workspace APIs, and a persistent approval-gated task lifecycle with event history. New Chat creates a local task; Task History lists, approves, and cancels tasks. Approval only queues work; no task worker or AI execution is connected. CI run #75 verified 28 backend tests and the frontend production build before the latest frontend task workflow changes; CI run #80 is validating those newest frontend changes. AI inference, terminal execution, provider adapters, model routing, orchestration, and agent execution remain incomplete.
+The repository foundation includes a React + TypeScript + Vite chat-first shell, separate routes, strict monochrome Light/Dark/System theme, responsive sidebar/drawer, Projects workspace, file explorer, and explicit hash-guarded save approval. The FastAPI runtime provides loopback-bound health/status, SQLite migrations, project registry, workspace APIs, and persistent approval-gated tasks. Local Ollama and OpenAI-compatible adapters, model discovery, deterministic local-only routing, and text inference are implemented. Completed project-linked tasks can generate structured local-model code proposals. Proposals are stored as pending, validated for path/type/credential risks, reviewed in a dedicated line-diff page, approved per file, and applied only through a separate user action with SHA-256 conflict checks. CI run #169 verified 60 backend tests and the frontend production build; the latest secret-filter regression test and documentation changes are awaiting the next CI run. Autonomous specialist agents, terminal execution, file deletion, task-graph orchestration, and Android real-device validation remain incomplete.
