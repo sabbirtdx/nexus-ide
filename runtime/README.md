@@ -15,8 +15,9 @@ The runtime is the local application boundary between the browser workspace and 
 - Loopback-only Ollama adapter: connection status, installed model discovery, and non-streaming local chat inference.
 - Loopback-only OpenAI-compatible adapter for LM Studio / llama.cpp servers: model discovery and non-streaming chat completions.
 - Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Approved task execution uses this router for local chat inference; task-type capability scoring is not implemented.
+- AI code proposal workflow: a completed project-linked task can request structured proposals from the same installed local model. Proposals are bounded to 10 text files, path/type/secret-filtered, stored in SQLite as `pending`, and never written during generation. Each file requires a separate explicit approval and a separate Apply action. Apply uses the workspace write service and the original SHA-256 precondition; external file changes transition the proposal to `conflict`. The review UI shows a bounded line-by-line diff.
 
-The runtime can execute explicitly approved prompts through installed local models and persist their text results. It is not yet a full coding agent: it does not edit project files on behalf of a model, execute terminal commands, or coordinate specialist agents.
+The runtime can execute explicitly approved prompts through installed local models and persist their text results. A separate code-proposal workflow can write files only after per-file user approval and a distinct Apply action. It is not yet a full autonomous coding agent: it does not execute terminal commands, delete files, or coordinate specialist agents.
 
 ## Requirements
 
@@ -88,6 +89,11 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `POST /api/v1/tasks/{task_id}/approve` (queues; does not execute)
 - `POST /api/v1/tasks/{task_id}/execute` (starts approved local text inference)
 - `POST /api/v1/tasks/{task_id}/cancel`
+- `GET /api/v1/tasks/{task_id}/proposals`
+- `POST /api/v1/tasks/{task_id}/proposals/generate` (local model only; stores pending proposals)
+- `POST /api/v1/proposals/{proposal_id}/approve` (per-file approval; does not apply)
+- `POST /api/v1/proposals/{proposal_id}/reject`
+- `POST /api/v1/proposals/{proposal_id}/apply` (requires prior approval and original file hash match)
 
 Interactive API documentation is available at `/docs` while the local runtime is running.
 
