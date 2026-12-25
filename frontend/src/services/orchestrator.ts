@@ -29,11 +29,11 @@ async function readError(response: Response): Promise<string> {
   } catch {
     // Use the HTTP status when the response is not JSON.
   }
-  return \`Planning request failed with HTTP \${response.status}\`
+  return 'Planning request failed with HTTP ' + response.status
 }
 
 export async function createOrchestratorPlan(prompt: string): Promise<OrchestratorPlan> {
-  const response = await fetch(\`\${API_BASE_URL}/orchestrator/plan\`, {
+  const response = await fetch(API_BASE_URL + '/orchestrator/plan', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'omit',
