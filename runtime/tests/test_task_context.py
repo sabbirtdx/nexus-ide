@@ -32,6 +32,7 @@ def test_project_context_includes_source_and_excludes_secret_files(client):
     (root / ".env").write_text("API_KEY=do-not-send", encoding="utf-8")
     (root / "service-account.json").write_text('{"private_key":"do-not-send"}', encoding="utf-8")
     (root / "private.pem").write_text("PRIVATE KEY", encoding="utf-8")
+    (root / "settings.yaml").write_text("api_key: do-not-send", encoding="utf-8")
     (root / "image.png").write_bytes(b"not text")
 
     context = collect_project_context(project["id"])
@@ -41,6 +42,7 @@ def test_project_context_includes_source_and_excludes_secret_files(client):
     assert all("env" not in path.casefold() for path in paths)
     assert all("service-account" not in path.casefold() for path in paths)
     assert all(not path.endswith(".pem") for path in paths)
+    assert "settings.yaml" not in paths
     assert all(not path.endswith(".png") for path in paths)
 
 
