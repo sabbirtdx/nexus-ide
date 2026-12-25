@@ -1,12 +1,28 @@
-import { useState, type FormEvent } from 'react'
-import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles } from 'lucide-react'
-import { createOrchestratorPlan, type OrchestratorPlan } from '../../services/orchestrator'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History } from 'lucide-react'
+import {
+  approveOrchestratorPlan, cancelOrchestratorPlan, createOrchestratorPlan,
+  getOrchestratorPlan, listOrchestratorPlans,
+  type OrchestratorPlan, type PlanSummary,
+} from '../../services/orchestrator'
 
 export default function AgentsPage() {
   const [prompt, setPrompt] = useState('')
   const [plan, setPlan] = useState<OrchestratorPlan | null>(null)
+  const [history, setHistory] = useState<PlanSummary[]>([])
   const [loading, setLoading] = useState(false)
+  const [actionLoading, setActionLoading] = useState(false)
   const [error, setError] = useState('')
+
+  async function refreshHistory() {
+    try { setHistory(await listOrchestratorPlans()) } catch { /* The planner remains usable if history is unavailable. */ }
+  }
+
+  useEffect(() => {
+    let active = true
+    listOrchestratorPlans().then(items => { if (active) setHistory(items) }).catch(() => {})
+    return () => { active = false }
+  }, [])
 
   async function handlePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -15,11 +31,36 @@ export default function AgentsPage() {
     setError('')
     setPlan(null)
     try {
-      setPlan(await createOrchestratorPlan(prompt.trim()))
+      const created = await createOrchestratorPlan(prompt.trim())
+      setPlan(created)
+      await refreshHistory()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create a local plan.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function openPlan(id: string) {
+    setError('')
+    try { setPlan(await getOrchestratorPlan(id)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load this plan.') }
+  }
+
+  async function updatePlan(action: 'approve' | 'cancel') {
+    if (!plan || actionLoading) return
+    setActionLoading(true)
+    setError('')
+    try {
+      const updated = action === 'approve'
+        ? await approveOrchestratorPlan(plan.id)
+        : await cancelOrchestratorPlan(plan.id)
+      setPlan(updated)
+      await refreshHistory()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Plan action failed.')
+    } finally {
+      setActionLoading(false)
     }
   }
 
@@ -46,13 +87,13 @@ export default function AgentsPage() {
       {plan && (
         <section className="agent-plan-result" aria-live="polite">
           <div className="agent-plan-title">
-            <div><p className="section-kicker">VALIDATED PLAN</p><h2>{plan.summary}</h2></div>
-            <span><CheckCircle2 size={13} /> Plan ready</span>
+            <div><p className="section-kicker">SAVED PLAN · {plan.status.replace('_', ' ').toUpperCase()}</p><h2>{plan.summary}</h2></div>
+            <span><CheckCircle2 size={13} /> {plan.status === 'awaiting_approval' ? 'Awaiting approval' : plan.status === 'approved' ? 'Approved' : 'Cancelled'}</span>
           </div>
           <div className="agent-plan-meta">
             <span><Bot size={13} /> {plan.model.provider} / {plan.model.name}</span>
             <span><GitBranch size={13} /> {plan.nodes.length} task nodes</span>
-            <span><LockKeyhole size={13} /> Read-only</span>
+            <span><LockKeyhole size={13} /> Read-only plan</span>
           </div>
           <div className="agent-plan-nodes">
             {plan.topological_order.map((id, index) => {
@@ -71,9 +112,26 @@ export default function AgentsPage() {
               )
             })}
           </div>
-          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Execution is disabled.</strong> This is a planning result only. It has not edited files, run commands, or started agents. A future execution stage will require explicit approval.</p></div>
+          <div className="agent-plan-actions">
+            {plan.status === 'awaiting_approval' && <button type="button" onClick={() => updatePlan('approve')} disabled={actionLoading}>Approve for future execution</button>}
+            {plan.status !== 'cancelled' && <button type="button" className="secondary" onClick={() => updatePlan('cancel')} disabled={actionLoading}>Cancel plan</button>}
+          </div>
+          <div className="agent-plan-safety"><LockKeyhole size={15} /><p><strong>Execution is disabled.</strong> Approval records consent only. It has not started agents, edited files, or run commands. A separate execution stage is not implemented.</p></div>
+          <details className="agent-plan-events"><summary>Plan audit history ({plan.events.length})</summary>
+            {plan.events.map(event => <p key={event.id}><strong>{event.event_type}</strong> · {event.message}</p>)}
+          </details>
         </section>
       )}
+
+      <section className="agent-history">
+        <div className="agent-history-heading"><History size={16} /><strong>Recent plans</strong><button type="button" onClick={refreshHistory}>Refresh</button></div>
+        {history.length === 0 ? <p>No saved plans yet.</p> : history.map(item => (
+          <button type="button" className="agent-history-item" key={item.id} onClick={() => openPlan(item.id)}>
+            <span><strong>{item.summary}</strong><small>{item.model_provider} / {item.model_name} · {item.node_count} tasks</small></span>
+            <em>{item.status.replace('_', ' ')}</em>
+          </button>
+        ))}
+      </section>
 
       {!plan && !error && <div className="agent-planning-note"><Sparkles size={19} /><div><strong>Planning foundation</strong><p>Specialist roles and task dependencies are prepared here. Actual agent execution, file writes, and terminal access are not enabled yet.</p></div></div>}
     </section>
