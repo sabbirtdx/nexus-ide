@@ -53,6 +53,8 @@ python -m pip install -e ".[dev]"
 uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
+By default, the SQLite database is stored at `~/.nexus-ide/nexus.sqlite3` and project workspaces are created under `~/.nexus-ide/workspaces`. Override these locations with `NEXUS_DATA_DIR` and `NEXUS_WORKSPACE_ROOT` before starting the runtime.
+
 The API is intentionally bound to loopback. Do not expose it to a LAN or the public internet. Remote access requires a separately designed authenticated gateway and explicit security review.
 
 ## API
@@ -60,6 +62,9 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `GET /api/v1/health`
 - `GET /api/v1/runtime/status`
 - `GET /api/v1/capabilities`
+- `GET /api/v1/projects`
+- `POST /api/v1/projects`
+- `GET /api/v1/projects/{project_id}`
 
 Interactive API documentation is available at `/docs` while the local runtime is running.
 
