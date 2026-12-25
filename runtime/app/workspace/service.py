@@ -76,7 +76,7 @@ def _relative_parts(relative_path: str) -> list[str]:
 
     parts = [part for part in posix_path.parts if part not in {"", "."}]
     for part in parts:
-        if part.casefold() in IGNORED_NAMES or part.casefold().startswith(".env"):
+        if part.casefold() in IGNORED_NAMES or part.casefold().startswith((".env", ".nexus-write-")):
             raise InvalidWorkspacePathError("This workspace path is excluded by policy.")
     return parts
 
@@ -114,7 +114,7 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
     truncated = False
     with os.scandir(directory) as iterator:
         for entry in iterator:
-            if entry.name.casefold() in IGNORED_NAMES or entry.name.casefold().startswith(".env"):
+            if entry.name.casefold() in IGNORED_NAMES or entry.name.casefold().startswith((".env", ".nexus-write-")):
                 continue
             if entry.is_symlink():
                 continue
