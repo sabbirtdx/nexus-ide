@@ -137,3 +137,44 @@ def test_only_one_terminal_command_can_run_per_project(client):
     with pytest.raises(TerminalExecutionStateError, match="already running"):
         _start_execution(second["id"])
     assert recover_interrupted_executions() == 1
+
+
+def test_real_bubblewrap_command_is_project_scoped_and_network_isolated(client, tmp_path):
+    import shlex
+    from app.tasks.terminal_execution import sandbox_capability
+    if not sandbox_capability()["available"]:
+        pytest.skip("Bubblewrap and prlimit are not installed on this test host.")
+    project = create_project(client)
+    host_secret = tmp_path / "host-only-secret.txt"
+    host_secret.write_text("must-not-be-visible", encoding="utf-8")
+    host_home = str(Path.home())
+    code = (
+        "import socket; from pathlib import Path; "
+        f"assert not Path({str(host_secret)!r}).exists(); "
+        f"assert not Path({host_home!r}).exists(); "
+        "sock=socket.socket(); sock.settimeout(0.5); "
+        "assert sock.connect_ex(('1.1.1.1', 53)) != 0; sock.close(); "
+        "Path('sandbox-output.txt').write_text('sandbox-ok', encoding='utf-8'); "
+        "print('sandbox-ok')"
+    )
+    command = shlex.join(["python", "-c", code])
+    created = client.post(
+        f"/api/v1/projects/{project['id']}/terminal/commands",
+        json={"command": command},
+    )
+    assert created.status_code == 201
+    execution_id = created.json()["id"]
+    assert client.post(f"/api/v1/terminal/commands/{execution_id}/approve").status_code == 200
+    started = client.post(f"/api/v1/terminal/commands/{execution_id}/execute")
+    assert started.status_code == 202
+    latest = client.get(f"/api/v1/terminal/commands/{execution_id}").json()
+    for _ in range(240):
+        if latest["status"] not in {"running", "approved"}:
+            break
+        time.sleep(0.025)
+        latest = client.get(f"/api/v1/terminal/commands/{execution_id}").json()
+    assert latest["status"] == "succeeded", latest.get("error") or latest.get("output")
+    assert "sandbox-ok" in (latest["output"] or "")
+    workspace_file = tmp_path / "workspaces" / project["id"] / "sandbox-output.txt"
+    assert workspace_file.read_text(encoding="utf-8") == "sandbox-ok"
+    assert host_secret.read_text(encoding="utf-8") == "must-not-be-visible"
