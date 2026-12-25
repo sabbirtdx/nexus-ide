@@ -1,0 +1,57 @@
+"""FastAPI application entry point for NEXUS IDE."""
+
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.routes import router
+from app.core.config import settings
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    application.state.started_at = time.monotonic()
+    yield
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.version,
+    description=(
+        "Local-first API foundation for NEXUS IDE. "
+        "Only implemented capabilities are exposed as active features."
+    ),
+    docs_url="/docs",
+    redoc_url=None,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=list(settings.allowed_hosts),
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(settings.cors_origins),
+    allow_credentials=False,
+    allow_methods=["GET"],
+    allow_headers=["Accept", "Content-Type"],
+)
+
+app.include_router(router)
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> dict[str, str]:
+    return {
+        "name": "NEXUS IDE Local Runtime",
+        "docs": "/docs",
+        "health": "/api/v1/health",
+    }
