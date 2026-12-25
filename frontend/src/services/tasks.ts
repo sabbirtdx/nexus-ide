@@ -14,6 +14,12 @@ export type TaskRecord = {
   project_id: string | null
   created_at: string
   updated_at: string
+  result?: string | null
+  execution_provider?: string | null
+  execution_model?: string | null
+  error?: string | null
+  started_at?: string | null
+  completed_at?: string | null
 }
 
 export type TaskEvent = {
@@ -92,4 +98,15 @@ export async function getTask(taskId: string, signal?: AbortSignal): Promise<Tas
   })
   if (!response.ok) throw new Error(await readError(response))
   return response.json() as Promise<TaskDetail>
+}
+
+
+export async function executeTask(taskId: string): Promise<TaskRecord> {
+  const response = await fetch(`${API_BASE_URL}/tasks/${encodeURIComponent(taskId)}/execute`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    credentials: 'omit',
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<TaskRecord>
 }
