@@ -14,6 +14,7 @@ from app.api.routes import router
 from app.core.config import settings
 from app.database.connection import initialize_database
 from app.projects.routes import router as projects_router
+from app.workspace.routes import router as workspace_router
 
 
 @asynccontextmanager
@@ -50,6 +51,7 @@ app.add_middleware(
 
 app.include_router(router)
 app.include_router(projects_router)
+app.include_router(workspace_router)
 
 
 @app.get("/", include_in_schema=False)
