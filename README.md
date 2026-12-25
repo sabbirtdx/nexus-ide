@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: project blueprint.** This repository currently contains project documentation and branding assets. The application runtime, CLI, installer, agent orchestration, integrations, and automated tests have not yet been implemented or verified. Planned capabilities below are goals—not shipped features.
+> **Current status: early implementation foundation.** The repository now contains a monochrome React workspace shell, a loopback-only FastAPI runtime foundation, live runtime health checks, and a SQLite-backed local project registry. The complete AI orchestration, model routing, agent execution, terminal, editor operations, integrations, and release packaging are not implemented yet. Every capability must be judged by its current implementation and test evidence.
 
 ## ✦ What is NEXUS IDE?
 
@@ -133,11 +133,23 @@ For the detailed architecture, constraints, user journey, roadmap, and security 
 ```text
 nexus-ide/
 ├── assets/
-│   ├── nexus-mark.svg
-│   └── sabbir-premium-banner.svg
 ├── docs/
-│   └── PROJECT-REPORT.md
+├── frontend/
+│   └── src/
+│       ├── components/
+│       ├── hooks/
+│       ├── pages/
+│       └── services/
+├── runtime/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── core/
+│   │   ├── database/
+│   │   └── projects/
+│   └── tests/
+├── .github/workflows/
 ├── LICENSE
+├── MASTER-PLAN.md
 └── README.md
 ```
 
@@ -149,10 +161,10 @@ nexus-ide/
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Application source code | Not added |
-| CLI, runtime, and installer | Not implemented / not verified |
-| Automated tests | Not configured |
-| Public release | Not available |
+| Monochrome frontend foundation | Implemented in feature branch; build validation pending |
+| FastAPI local runtime + health endpoints | Implemented; runtime tests in CI passed before project-registry expansion |
+| SQLite project registry + isolated workspace creation | Implemented in feature branch; latest CI validation pending |
+| Frontend build / full end-to-end runtime | Not yet verified / incomplete |
 
 ## 🤝 Contributions
 
