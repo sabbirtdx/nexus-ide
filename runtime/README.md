@@ -67,6 +67,7 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `GET /api/v1/projects/{project_id}`
 - `GET /api/v1/projects/{project_id}/files`
 - `GET /api/v1/projects/{project_id}/files/content?path=...`
+- `PUT /api/v1/projects/{project_id}/files/content` (hash-guarded save)
 
 Interactive API documentation is available at `/docs` while the local runtime is running.
 
