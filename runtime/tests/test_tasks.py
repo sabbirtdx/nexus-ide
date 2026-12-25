@@ -90,3 +90,100 @@ def test_task_list_is_bounded_and_newest_first(client: TestClient) -> None:
     assert listed.status_code == 200
     assert len(listed.json()) == 2
     assert listed.json()[0]["title"] == "Third"
+
+
+def test_task_execution_requires_approval_and_uses_local_route(client, monkeypatch):
+    from app.tasks import routes as task_routes
+
+    async def local_route(*, task_type):
+        assert task_type == "chat"
+        return {"provider": "ollama", "model": "qwen-local"}
+
+    scheduled = []
+    monkeypatch.setattr(task_routes, "route_local_model", local_route)
+    monkeypatch.setattr(
+        task_routes,
+        "launch_task",
+        lambda task_id, provider, model: scheduled.append((task_id, provider, model)),
+    )
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Local answer", "prompt": "Explain a local task."},
+    ).json()
+    blocked = client.post(f"/api/v1/tasks/{task['id']}/execute")
+    assert blocked.status_code == 409
+
+    client.post(f"/api/v1/tasks/{task['id']}/approve")
+    started = client.post(f"/api/v1/tasks/{task['id']}/execute")
+    assert started.status_code == 202
+    assert started.json()["status"] == "running"
+    assert started.json()["execution_provider"] == "ollama"
+    assert scheduled == [(task["id"], "ollama", "qwen-local")]
+
+
+def test_task_execution_fails_cleanly_when_no_local_model_exists(client, monkeypatch):
+    from app.tasks import routes as task_routes
+
+    async def no_route(*, task_type):
+        raise LookupError("No local models are available.")
+
+    monkeypatch.setattr(task_routes, "route_local_model", no_route)
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "No model", "prompt": "Run locally."},
+    ).json()
+    client.post(f"/api/v1/tasks/{task['id']}/approve")
+    response = client.post(f"/api/v1/tasks/{task['id']}/execute")
+    assert response.status_code == 409
+    assert client.get(f"/api/v1/tasks/{task['id']}").json()["status"] == "queued"
+
+
+def test_task_result_is_persisted_and_cannot_override_cancelled_state(client):
+    from app.tasks.service import approve_task, cancel_task, finish_task, start_task
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Result test", "prompt": "Return a result."},
+    ).json()
+    approve_task(task["id"])
+    start_task(task["id"], "ollama", "local-test")
+    finished = finish_task(
+        task["id"],
+        "A verified local model response.",
+        provider="ollama",
+        model="local-test",
+    )
+    assert finished["status"] == "succeeded"
+    assert finished["result"] == "A verified local model response."
+
+    second = client.post(
+        "/api/v1/tasks",
+        json={"title": "Cancellation wins", "prompt": "Do not store output."},
+    ).json()
+    approve_task(second["id"])
+    start_task(second["id"], "ollama", "local-test")
+    cancel_task(second["id"])
+    after_cancel = finish_task(
+        second["id"],
+        "This must not overwrite cancellation.",
+        provider="ollama",
+        model="local-test",
+    )
+    assert after_cancel["status"] == "cancelled"
+    assert after_cancel["result"] is None
+
+
+def test_startup_recovery_marks_running_tasks_failed(client):
+    from app.tasks.service import approve_task, recover_interrupted_tasks, start_task
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Interrupted", "prompt": "Simulate a runtime restart."},
+    ).json()
+    approve_task(task["id"])
+    start_task(task["id"], "ollama", "local-test")
+    assert recover_interrupted_tasks() == 1
+    detail = client.get(f"/api/v1/tasks/{task['id']}").json()
+    assert detail["status"] == "failed"
+    assert "restarted" in detail["error"]
