@@ -1,4 +1,4 @@
-"""Read-only project workspace API."""
+"""Project workspace file APIs with hash-guarded saves."""
 
 from __future__ import annotations
 
