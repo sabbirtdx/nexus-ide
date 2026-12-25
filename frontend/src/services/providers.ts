@@ -57,3 +57,44 @@ export async function sendOllamaPrompt(model: string, prompt: string): Promise<O
   })
   return parseResponse<OllamaReply>(response)
 }
+
+export type LocalProvider = 'ollama' | 'openai_compatible'
+export type CompatibleStatus = {
+  provider: 'openai_compatible'
+  status: 'connected' | 'offline'
+  model_count: number
+  endpoint: string
+}
+export type CompatibleReply = {
+  provider: 'openai_compatible'
+  model: string
+  response: string
+  done: boolean
+  total_duration: number | null
+  total_tokens: number | null
+}
+
+export async function getCompatibleStatus(signal?: AbortSignal): Promise<CompatibleStatus> {
+  const response = await fetch(`${API_BASE_URL}/providers/openai-compatible/status`, {
+    headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'omit', signal,
+  })
+  return parseResponse<CompatibleStatus>(response)
+}
+
+export async function getCompatibleModels(signal?: AbortSignal): Promise<{ name: string }[]> {
+  const response = await fetch(`${API_BASE_URL}/providers/openai-compatible/models`, {
+    headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'omit', signal,
+  })
+  const body = await parseResponse<{ provider: string; models: { name: string }[] }>(response)
+  return body.models
+}
+
+export async function sendCompatiblePrompt(model: string, prompt: string): Promise<CompatibleReply> {
+  const response = await fetch(`${API_BASE_URL}/providers/openai-compatible/chat`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    body: JSON.stringify({ model, prompt }),
+  })
+  return parseResponse<CompatibleReply>(response)
+}
