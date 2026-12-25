@@ -44,7 +44,7 @@ def validate_plan(raw: str, user_prompt: str) -> dict:
         dependencies = item.get("depends_on", [])
         if not isinstance(node_id, str) or not _ID.fullmatch(node_id) or node_id in seen:
             raise PlanValidationError("Node IDs must be unique lowercase identifiers.")
-        if role not in ROLES:
+        if not isinstance(role, str) or role not in ROLES:
             raise PlanValidationError(f"Unsupported specialist role for node '{node_id}'.")
         if not isinstance(title, str) or not title.strip() or len(title) > 120:
             raise PlanValidationError(f"Node '{node_id}' has an invalid title.")
