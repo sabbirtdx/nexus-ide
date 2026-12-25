@@ -77,7 +77,7 @@ Create/open/import local projects; validate paths; file tree, editor, terminal, 
 Parse goal → inspect allowed project scope → plan → build dependency graph → estimate model/tool/budget needs → request protected approvals → execute → collect evidence → QA/review → final report. Persist every state transition with timestamp and actor. Retries are bounded and idempotency-aware.
 
 ## K — Task states
-**Implemented foundation:** SQLite-backed task records and event history; bounded task listing; task detail; explicit approval; cancellation. New tasks start in `awaiting_approval`. Approval moves a task to `queued` only. The frontend New Chat and Task History routes use this API. No task worker, model execution, or agent execution is connected yet.
+**Implemented foundation:** SQLite-backed task records and event history; bounded task listing; task detail; explicit approval; cancellation. New tasks start in `awaiting_approval`. Approval moves a task to `queued`; a separate Run locally action starts an in-process worker through the local-only model router. The worker persists text results/errors, supports async cancellation, and startup recovery marks interrupted running tasks failed. The frontend Task History displays results and polls active tasks. Execution does not edit files or run terminal commands. Agent execution and code-writing remain unimplemented.
 
 Target lifecycle: `draft`, `planned`, `queued`, `running`, `waiting_approval`, `completed`, `failed`, `blocked`, `cancelled`. `not_tested` is an evidence state, never success.
 
