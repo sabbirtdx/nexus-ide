@@ -206,9 +206,9 @@ A project-scoped terminal request and review workflow is implemented:
 - Cancellation kills the sandbox process group; interrupted running commands are marked failed on runtime startup.
 - A separate Terminal page displays capability, exact command approval, status, output, and history.
 
-Limitations: Windows and Android/Termux execution are deliberately disabled; no automatic fallback to a host shell exists. The CI suite validates request lifecycle and sandbox command construction, but a real Bubblewrap execution on a supported Linux host and adversarial security review are still required. Memory and process-count cgroup limits are not yet configured.
+Limitations: Windows and Android/Termux execution are deliberately disabled; no automatic fallback to a host shell exists. CI run #294 installed Bubblewrap and util-linux and passed a real isolated command test: the process wrote inside the selected project, could not see a host-only file or host home, and could not reach the network. Adversarial security review and validation on the target user device are still required. Memory and process-count cgroup limits are not yet configured.
 
-Latest CI run #278: backend 106 tests passed; frontend TypeScript check and production build passed. This validates request/state handling and sandbox argument construction only; a real Bubblewrap host execution test is still outstanding.
+Latest CI run #294: backend 110 tests passed, including real Bubblewrap isolation; frontend TypeScript check and production build passed. The CI test is Linux-host evidence, not Windows or Android/Termux validation.
 
 
 ## Parallel specialist scheduling and retry milestone
