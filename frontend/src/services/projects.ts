@@ -33,6 +33,7 @@ export type WorkspaceFileContent = {
   path: string
   size_bytes: number
   content: string
+  sha256: string
   encoding: 'utf-8'
 }
 
@@ -109,4 +110,28 @@ export async function readProjectFile(projectId: string, path: string, signal?: 
   })
   if (!response.ok) throw new Error(await readError(response))
   return response.json() as Promise<WorkspaceFileContent>
+}
+
+export type WorkspaceFileWriteResult = {
+  project_id: string
+  path: string
+  size_bytes: number
+  sha256: string
+  created: boolean
+}
+
+export async function writeProjectFile(
+  projectId: string,
+  path: string,
+  content: string,
+  expectedSha256: string,
+): Promise<WorkspaceFileWriteResult> {
+  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/content`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<WorkspaceFileWriteResult>
 }
