@@ -600,3 +600,24 @@ a { color: inherit; }
   .agent-plan-node { grid-template-columns: 25px minmax(0, 1fr); }
   .agent-node-state { grid-column: 2; }
 }
+
+.agent-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.agent-plan-actions button { min-height: 32px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--text); color: var(--bg); font-size: 9px; font-weight: 700; cursor: pointer; }
+.agent-plan-actions button.secondary { background: var(--surface); color: var(--text); }
+.agent-plan-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.agent-plan-events { padding: 11px 16px; border-top: 1px solid var(--line); color: var(--muted); }
+.agent-plan-events summary { cursor: pointer; font-size: 10px; font-weight: 700; }
+.agent-plan-events p { margin: 8px 0 0; font-size: 9px; line-height: 1.5; }
+.agent-plan-events p strong { color: var(--text); }
+.agent-history { margin-top: 20px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.agent-history-heading { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--text); }
+.agent-history-heading strong { flex: 1; font-size: 11px; }
+.agent-history-heading button { border: 0; background: transparent; color: var(--muted); font-size: 9px; cursor: pointer; }
+.agent-history > p { margin: 0; padding: 14px; color: var(--muted); font-size: 10px; }
+.agent-history-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.agent-history-item:last-child { border-bottom: 0; }
+.agent-history-item:hover { background: var(--bg); }
+.agent-history-item > span { min-width: 0; display: grid; gap: 4px; }
+.agent-history-item strong { overflow: hidden; color: var(--text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.agent-history-item small { color: var(--muted); font-size: 8px; }
+.agent-history-item em { flex: 0 0 auto; padding: 4px 7px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 8px; font-style: normal; text-transform: uppercase; }
