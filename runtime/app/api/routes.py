@@ -1,0 +1,69 @@
+"""Read-only runtime endpoints exposed by the local API."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Request
+
+from app.core.config import settings
+
+router = APIRouter(prefix="/api/v1")
+
+
+@router.get("/health", tags=["system"])
+async def health() -> dict[str, str]:
+    """Return a lightweight liveness response."""
+    return {
+        "status": "ok",
+        "service": "nexus-ide-runtime",
+        "version": settings.version,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get("/runtime/status", tags=["runtime"])
+async def runtime_status(request: Request) -> dict[str, Any]:
+    """Return the runtime process status without exposing local secrets."""
+    started_at = getattr(request.app.state, "started_at", None)
+    uptime_seconds = None
+    if started_at is not None:
+        import time
+
+        uptime_seconds = round(max(0.0, time.monotonic() - started_at), 3)
+
+    return {
+        "status": "running",
+        "mode": "local",
+        "host": settings.host,
+        "port": settings.port,
+        "version": settings.version,
+        "uptime_seconds": uptime_seconds,
+    }
+
+
+@router.get("/capabilities", tags=["system"])
+async def capabilities() -> dict[str, Any]:
+    """List only capabilities implemented by this runtime foundation."""
+    return {
+        "implemented": [
+            "health_check",
+            "runtime_status",
+            "loopback_binding",
+            "host_header_validation",
+            "restricted_cors",
+        ],
+        "not_implemented": [
+            "database_persistence",
+            "project_management",
+            "workspace_file_operations",
+            "terminal_execution",
+            "ai_provider_adapters",
+            "model_routing",
+            "task_orchestration",
+            "agent_execution",
+            "memory",
+            "backup_and_restore",
+        ],
+    }
