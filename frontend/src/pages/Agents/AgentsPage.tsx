@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History, Play, Square } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Bot, CheckCircle2, CircleDot, GitBranch, LockKeyhole, LoaderCircle, Sparkles, History, Play, Square, Code2 } from 'lucide-react'
 import {
   approveOrchestratorPlan, cancelOrchestratorPlan, createOrchestratorPlan,
   getOrchestratorPlan, listOrchestratorPlans, executeOrchestratorPlan,
@@ -184,6 +185,7 @@ export default function AgentsPage() {
               {node.error && <p>{node.error}</p>}
             </article>
           ))}
+          {run.status === 'succeeded' && plan?.project_id && <Link className="agent-proposals-link" to={"/agents/runs/" + run.id + "/proposals"}><Code2 size={13} /> Review code proposals</Link>}
           <details className="agent-plan-events"><summary>Execution events ({run.events.length})</summary>
             {run.events.map(event => <p key={event.id}><strong>{event.event_type}</strong>{event.node_id ? ' · ' + event.node_id : ''} · {event.message}</p>)}
           </details>
