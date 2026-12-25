@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">NEXUS IDE — Sabbir, Founder and Developer</title>
+  <desc id="desc">Animated premium dark banner with glowing NEXUS IDE branding, Sabbir's name, and YouTube channel NUSU AI.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#080b18"/><stop offset=".52" stop-color="#11152b"/><stop offset="1" stop-color="#090d1c"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#42e8ff"><animate attributeName="stop-color" values="#42e8ff;#a78bfa;#ff65c3;#42e8ff" dur="8s" repeatCount="indefinite"/></stop>
+      <stop offset=".52" stop-color="#a78bfa"><animate attributeName="stop-color" values="#a78bfa;#ff65c3;#42e8ff;#a78bfa" dur="8s" repeatCount="indefinite"/></stop>
+      <stop offset="1" stop-color="#ff65c3"><animate attributeName="stop-color" values="#ff65c3;#42e8ff;#a78bfa;#ff65c3" dur="8s" repeatCount="indefinite"/></stop>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#8290c8" stroke-opacity=".09" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
+  <rect width="1200" height="360" rx="28" fill="url(#grid)"/>
+  <rect x="2" y="2" width="1196" height="356" rx="26" fill="none" stroke="url(#neon)" stroke-opacity=".65" stroke-width="2"/>
+  <circle cx="1050" cy="65" r="130" fill="#6d5dfc" opacity=".09"><animate attributeName="r" values="118;145;118" dur="7s" repeatCount="indefinite"/></circle>
+  <circle cx="180" cy="310" r="150" fill="#20d9f5" opacity=".07"><animate attributeName="r" values="140;165;140" dur="9s" repeatCount="indefinite"/></circle>
+  <g fill="none" stroke="url(#neon)" opacity=".6"><path d="M55 75H250" stroke-width="2"><animate attributeName="stroke-dasharray" values="0 220;195 25;0 220" dur="5s" repeatCount="indefinite"/></path><path d="M950 292H1145" stroke-width="2"><animate attributeName="stroke-dasharray" values="0 220;195 25;0 220" dur="6s" repeatCount="indefinite"/></path></g>
+  <g transform="translate(78 104)">
+    <rect width="68" height="68" rx="19" fill="#111a32" stroke="url(#neon)" stroke-width="2" filter="url(#glow)"/>
+    <path d="M19 48V20l30 28V20" fill="none" stroke="url(#neon)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="170" y="133" fill="#f7f8ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="58" font-weight="800" letter-spacing="3">NEXUS <tspan fill="url(#neon)" filter="url(#glow)">IDE</tspan></text>
+  <text x="174" y="169" fill="#aab4d2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" letter-spacing="4">ONE PROMPT. A COLLABORATIVE AI DEVELOPMENT TEAM.</text>
+  <path d="M174 193H1110" stroke="#9ba8d5" stroke-opacity=".18"/>
+  <text x="174" y="251" fill="url(#neon)" filter="url(#glow)" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="54" font-weight="900" letter-spacing="5">SABBIR<tspan fill="#f7f8ff"><animate attributeName="opacity" values="1;.75;1" dur="3s" repeatCount="indefinite"/></tspan></text>
+  <text x="178" y="282" fill="#d7dcf2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" letter-spacing="3">FOUNDER  ·  DEVELOPER</text>
+  <g transform="translate(815 235)">
+    <rect width="295" height="54" rx="15" fill="#171a2d" stroke="#ff4d6d" stroke-opacity=".7"/>
+    <rect x="16" y="14" width="38" height="26" rx="8" fill="#ff334f"/>
+    <path d="M32 20L43 27L32 34Z" fill="#fff"/>
+    <text x="68" y="23" fill="#f5f6ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" font-weight="700">YOUTUBE</text>
+    <text x="68" y="41" fill="#b9c3df" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">@nusuaiofficial</text>
+    <circle cx="276" cy="27" r="4" fill="#ff4d6d"><animate attributeName="opacity" values="1;.2;1" dur="1.6s" repeatCount="indefinite"/></circle>
+  </g>
+  <text x="82" y="328" fill="#697493" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" letter-spacing="2">OPEN SOURCE  /  LOCAL FIRST  /  BUILT WITH VISION</text>
+</svg>
