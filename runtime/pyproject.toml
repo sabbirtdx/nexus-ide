@@ -27,3 +27,6 @@ include = ["app*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+
+[tool.setuptools.package-data]
+"app.database" = ["migrations/*.sql"]
