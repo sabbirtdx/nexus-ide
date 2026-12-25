@@ -87,3 +87,5 @@ pytest
 ```
 
 Tests must be run in the target environment before any build or runtime claim is made.
+
+- Unified local provider/model catalog and deterministic local-only model routing endpoints. Routing does not claim task-specific model capability scoring and never falls back to hosted providers.
