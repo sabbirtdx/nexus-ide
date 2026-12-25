@@ -17,9 +17,9 @@ class PlanValidationError(ValueError):
 
 def _extract_json(raw: str) -> dict:
     text = raw.strip()
-    if text.startswith("\`\`\`"):
-        text = re.sub(r"^\`\`\`(?:json)?\s*", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"\s*\`\`\`$", "", text)
+    if text.startswith(chr(96) * 3):
+        text = re.sub(r"^\x60{3}(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*\x60{3}$", "", text)
     try:
         value = json.loads(text)
     except (json.JSONDecodeError, TypeError) as exc:
