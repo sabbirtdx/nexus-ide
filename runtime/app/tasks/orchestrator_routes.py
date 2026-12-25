@@ -69,7 +69,7 @@ async def cancel_plan_record(plan_id: str) -> dict:
 
 
 from app.providers.registry import route_local_model
-from app.tasks.orchestrator_execution import launch_run, cancel_run_execution
+from app.tasks.orchestrator_execution import launch_run, relaunch_run, cancel_run_execution
 from app.tasks.orchestrator_run_store import (
     RunNotFoundError, RunStateConflictError, cancel_run, create_run,
     get_plan_run, get_run, retry_run,
@@ -130,7 +130,7 @@ async def cancel_run_record(run_id: str) -> dict:
 async def retry_agent_run(run_id: str) -> dict:
     try:
         updated = retry_run(run_id)
-        launch_run(run_id)
+        await relaunch_run(run_id)
         return updated
     except RunNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Execution run not found.") from exc
