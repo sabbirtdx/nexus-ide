@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from app.database.connection import get_connection
 from app.projects.service import ProjectNotFoundError, get_project
+from app.tasks.proposals import ProposalNotFoundError, get_proposal
 from app.workspace.service import _project_root
 
 MAX_COMMAND_CHARS = 4096
@@ -157,16 +158,25 @@ def _record(row) -> dict:
     item["command_argv"] = json.loads(item["command_argv"])
     return item
 
-def create_execution(project_id: str, command: str) -> dict:
+def create_execution(project_id: str, command: str, proposal_id: str | None = None) -> dict:
     get_project(project_id)
+    if proposal_id is not None:
+        try:
+            proposal = get_proposal(proposal_id)
+        except ProposalNotFoundError:
+            raise
+        if proposal["project_id"] != project_id:
+            raise TerminalExecutionStateError("Verification proposal belongs to a different project.")
+        if proposal["status"] != "applied":
+            raise TerminalExecutionStateError("Only an applied code proposal can be linked as verification evidence.")
     argv = parse_command(command)
     execution_id, now = str(uuid.uuid4()), _now()
     with get_connection() as connection:
         connection.execute(
             """INSERT INTO terminal_executions
-            (id, project_id, command_argv, display_command, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'pending', ?, ?)""",
-            (execution_id, project_id, json.dumps(argv), shlex.join(argv), now, now),
+            (id, project_id, proposal_id, command_argv, display_command, status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+            (execution_id, project_id, proposal_id, json.dumps(argv), shlex.join(argv), now, now),
         )
         connection.execute(
             "INSERT INTO terminal_execution_events(execution_id,event_type,message,created_at) VALUES (?,'created','Command submitted for explicit approval.',?)",
