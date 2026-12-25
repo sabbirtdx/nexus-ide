@@ -179,3 +179,10 @@ Implemented an approval-gated, sequential local agent runner:
 **Hard limits:** agents are report-only. They have no filesystem, terminal, browser, network, or tool permissions. They cannot edit files or apply proposals. Execution is sequential, not parallel. A plan supports one run only; retry/resume is not implemented. Project context is not yet attached to plans. This milestone is not full autonomous coding.
 
 Latest CI run #216 passed backend tests and frontend typecheck/production build for the agent-run milestone.
+
+
+## Project-aware agent context milestone
+
+Plans may now be attached to an optional local project. The planner and specialist agents reuse the existing bounded workspace context collector, including text-file allowlists, sensitive-name and credential-marker filtering, file-count/byte limits, and untrusted-reference labelling. Project association is stored with the plan and becomes null if the project is removed. The AI Agents page includes an optional project selector.
+
+Latest CI run #231 passed backend tests and frontend typecheck/production build for project-aware planning and agent context.
