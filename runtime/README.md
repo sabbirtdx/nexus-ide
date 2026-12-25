@@ -12,6 +12,7 @@ The runtime is the local application boundary between the browser workspace and 
 - SQLite migrations and persistent project/task records.
 - Task creation, bounded listing, detail/event history, explicit approval, and cancellation.
 - Task creation starts in `awaiting_approval`; approval only queues work. No task is executed yet.
+- Loopback-only Ollama adapter: connection status, installed model discovery, and non-streaming local chat inference.
 
 The runtime is not a completed AI engine. It does not yet execute prompts, run terminal commands, connect model providers, or create agents.
 
