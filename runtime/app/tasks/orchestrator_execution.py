@@ -178,6 +178,14 @@ def launch_run(run_id: str) -> None:
     job = asyncio.create_task(_execute_run(run_id))
     _ACTIVE_RUNS[run_id] = job
 
+async def relaunch_run(run_id: str) -> None:
+    """Wait for a cancelled/failed in-process worker to exit before retrying."""
+    current = _ACTIVE_RUNS.get(run_id)
+    if current is not None and not current.done():
+        await asyncio.gather(current, return_exceptions=True)
+    launch_run(run_id)
+
+
 def cancel_run_execution(run_id: str) -> bool:
     job = _ACTIVE_RUNS.get(run_id)
     if job is None or job.done():
