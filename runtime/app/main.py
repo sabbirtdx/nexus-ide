@@ -21,6 +21,8 @@ from app.tasks.routes import router as tasks_router
 from app.tasks.proposal_routes import router as proposals_router
 from app.tasks.orchestrator_routes import router as orchestrator_router
 from app.tasks.agent_proposal_routes import router as agent_proposals_router
+from app.tasks.terminal_routes import router as terminal_router
+from app.tasks.terminal_execution import recover_interrupted_executions
 from app.tasks.service import recover_interrupted_tasks
 from app.tasks.orchestrator_run_store import recover_interrupted_runs
 from app.workspace.routes import router as workspace_router
@@ -31,6 +33,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database()
     recover_interrupted_tasks()
     recover_interrupted_runs()
+    recover_interrupted_executions()
     application.state.started_at = time.monotonic()
     yield
 
@@ -67,6 +70,7 @@ app.include_router(tasks_router)
 app.include_router(proposals_router)
 app.include_router(orchestrator_router)
 app.include_router(agent_proposals_router)
+app.include_router(terminal_router)
 app.include_router(providers_router)
 app.include_router(compatible_providers_router)
 app.include_router(registry_router)
