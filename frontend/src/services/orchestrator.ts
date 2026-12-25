@@ -12,10 +12,10 @@ export type PlanNode = {
 export type PlanEvent = { id: number; event_type: string; message: string; created_at: string }
 export type PlanSummary = {
   id: string; summary: string; status: 'awaiting_approval' | 'approved' | 'cancelled'
-  model_provider: string; model_name: string; node_count: number; created_at: string; updated_at: string
+  model_provider: string; model_name: string; project_id: string | null; node_count: number; created_at: string; updated_at: string
 }
 export type OrchestratorPlan = {
-  id: string; summary: string; user_prompt: string; nodes: PlanNode[]
+  id: string; summary: string; user_prompt: string; project_id: string | null; nodes: PlanNode[]
   execution_policy: 'read_only_plan'
   status: 'awaiting_approval' | 'approved' | 'cancelled'
   requires_approval_before_execution: boolean
@@ -41,9 +41,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export function createOrchestratorPlan(prompt: string): Promise<OrchestratorPlan> {
+export function createOrchestratorPlan(prompt: string, projectId?: string): Promise<OrchestratorPlan> {
   return request<OrchestratorPlan>('/orchestrator/plan', {
-    method: 'POST', body: JSON.stringify({ prompt }),
+    method: 'POST', body: JSON.stringify({ prompt, project_id: projectId || null }),
   })
 }
 export function listOrchestratorPlans(): Promise<PlanSummary[]> {
