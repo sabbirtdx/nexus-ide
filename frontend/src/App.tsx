@@ -160,6 +160,7 @@ export default function App() {
             <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
             <Route path="/tasks" element={<TaskHistoryPage />} />
             <Route path="/tasks/:taskId/proposals" element={<ProposalReviewPage />} />
+            <Route path="/agents/runs/:runId/proposals" element={<ProposalReviewPage />} />
             <Route path="/models" element={<ModelsPage />} />
             <Route path="/agents" element={<AgentsPage />} />
             <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
