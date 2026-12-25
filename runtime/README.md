@@ -11,7 +11,7 @@ The runtime is the local application boundary between the browser workspace and 
 - Health and runtime-status endpoints.
 - SQLite migrations and persistent project/task records.
 - Task creation, bounded listing, detail/event history, explicit approval, and cancellation.
-- Task creation starts in `awaiting_approval`; approval only queues work. No task is executed yet.
+- Task creation starts in `awaiting_approval`; approval only queues work. A separate Run locally action starts an in-process task using the local-only model router. Text responses and errors are persisted; cancellation cancels the in-flight async request; running tasks left by a runtime restart are marked failed on startup. Task execution does not write project files or run terminal commands.
 - Loopback-only Ollama adapter: connection status, installed model discovery, and non-streaming local chat inference.
 - Loopback-only OpenAI-compatible adapter for LM Studio / llama.cpp servers: model discovery and non-streaming chat completions.
 - Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Task-type capability scoring and task execution integration are not implemented.
@@ -86,6 +86,7 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `POST /api/v1/tasks` (creates an approval-gated task)
 - `GET /api/v1/tasks/{task_id}` (includes event history)
 - `POST /api/v1/tasks/{task_id}/approve` (queues; does not execute)
+- `POST /api/v1/tasks/{task_id}/execute` (starts approved local text inference)
 - `POST /api/v1/tasks/{task_id}/cancel`
 
 Interactive API documentation is available at `/docs` while the local runtime is running.
