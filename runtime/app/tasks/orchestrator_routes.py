@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from app.tasks.orchestrator import PlanValidationError, create_local_plan
+from app.projects.service import ProjectNotFoundError
 from app.tasks.orchestrator_store import (PlanNotFoundError, PlanStateConflictError, approve_plan, cancel_plan, get_plan, list_plans, save_plan)
 router = APIRouter(prefix="/api/v1/orchestrator", tags=["orchestrator"])
 
@@ -19,6 +20,8 @@ async def create_plan(payload: PlanRequest) -> dict:
         plan = await create_local_plan(payload.prompt, preferred_provider=payload.provider,
                                         model_name=payload.model, project_id=payload.project_id)
         return save_plan(plan)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
     except PlanValidationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
