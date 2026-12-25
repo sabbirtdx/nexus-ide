@@ -14,6 +14,7 @@ The runtime is the local application boundary between the browser workspace and 
 - Task creation starts in `awaiting_approval`; approval only queues work. No task is executed yet.
 - Loopback-only Ollama adapter: connection status, installed model discovery, and non-streaming local chat inference.
 - Loopback-only OpenAI-compatible adapter for LM Studio / llama.cpp servers: model discovery and non-streaming chat completions.
+- Unified local provider/model catalog and deterministic local-only routing. The router prefers Ollama by fixed priority unless a provider/model is explicitly requested. Task-type capability scoring and task execution integration are not implemented.
 
 The runtime is not a completed AI engine. It does not yet execute prompts, run terminal commands, connect model providers, or create agents.
 
@@ -66,6 +67,15 @@ The API is intentionally bound to loopback. Do not expose it to a LAN or the pub
 - `GET /api/v1/health`
 - `GET /api/v1/runtime/status`
 - `GET /api/v1/capabilities`
+- `GET /api/v1/providers` (unified local provider catalog)
+- `GET /api/v1/models` (unified installed local models)
+- `POST /api/v1/models/route` (local-only model recommendation; never uses hosted fallback)
+- `GET /api/v1/providers/ollama/status`
+- `GET /api/v1/providers/ollama/models`
+- `POST /api/v1/providers/ollama/chat`
+- `GET /api/v1/providers/openai-compatible/status`
+- `GET /api/v1/providers/openai-compatible/models`
+- `POST /api/v1/providers/openai-compatible/chat`
 - `GET /api/v1/projects`
 - `POST /api/v1/projects`
 - `GET /api/v1/projects/{project_id}`
