@@ -154,3 +154,18 @@ Successful agent runs linked to a local project can generate proposals:
 - `POST /api/v1/orchestrator/runs/{run_id}/proposals/generate`
 
 Migration `008_agent_run_proposals.sql` allows a proposal to belong to exactly one completed task or successful agent run. Run-backed proposals reuse the existing safe path/type/credential validation, original-file snapshot, pending review, explicit approval, and SHA-256-guarded Apply workflow. They are displayed in the existing Proposal Review page at `/agents/runs/{run_id}/proposals`. No proposal is applied automatically.
+
+
+## Guarded terminal commands
+
+The local runtime exposes a project-scoped command workflow:
+- `GET /api/v1/terminal/capabilities`
+- `GET /api/v1/terminal/commands?project_id={project_id}`
+- `POST /api/v1/projects/{project_id}/terminal/commands` with `{"command":"python -m pytest"}`
+- `POST /api/v1/terminal/commands/{id}/approve`
+- `POST /api/v1/terminal/commands/{id}/execute`
+- `POST /api/v1/terminal/commands/{id}/cancel`
+
+A command request is stored as pending and never runs on submission or approval alone. The executable name must be allowlisted; commands are parsed into argv and launched without a host shell. On Linux, execution requires Bubblewrap and util-linux `prlimit`. The sandbox mounts only the selected project writable, mounts common system paths read-only, creates isolated /tmp, drops capabilities, unshares the network namespace, and receives bounded CPU time, file size, open descriptors, wall time, and captured output. Cancellation kills the process group. Running executions are marked failed after runtime restart.
+
+The Terminal UI is available at `/terminal`. Windows and Android/Termux are currently disabled, and the runtime never falls back to unrestricted host execution. CI tests validate state transitions and sandbox argument construction; actual Bubblewrap execution and adversarial security testing remain required. Memory and process-count cgroup limits are not currently applied.
