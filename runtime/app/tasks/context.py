@@ -90,6 +90,13 @@ def collect_project_context(project_id: str, max_total_bytes: int = MAX_CONTEXT_
                 "-----begin openssh private key-----",
                 "aws_secret_access_key",
                 "private_key",
+                "api_key",
+                "apikey",
+                "client_secret",
+                "access_token",
+                "refresh_token",
+                "password=",
+                "password:",
             )):
                 continue
             content_bytes = document["content"].encode("utf-8")
