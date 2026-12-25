@@ -32,7 +32,7 @@ def sample_plan():
 
 def test_plan_generation_persists_plan_and_nodes(client, monkeypatch):
     from app.tasks import orchestrator_routes
-    async def fake_create(prompt, preferred_provider=None, model_name=None):
+    async def fake_create(prompt, preferred_provider=None, model_name=None, project_id=None):
         assert prompt == "Build a feature."
         return sample_plan()
     monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_create)
@@ -52,7 +52,7 @@ def test_plan_generation_persists_plan_and_nodes(client, monkeypatch):
 
 def test_plan_approval_is_audited_but_does_not_start_execution(client, monkeypatch):
     from app.tasks import orchestrator_routes
-    async def fake_create(prompt, preferred_provider=None, model_name=None):
+    async def fake_create(prompt, preferred_provider=None, model_name=None, project_id=None):
         return sample_plan()
     monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_create)
     created = client.post("/api/v1/orchestrator/plan", json={"prompt": "Build it."})
@@ -67,7 +67,7 @@ def test_plan_approval_is_audited_but_does_not_start_execution(client, monkeypat
 
 def test_plan_cancel_and_invalid_state_transition(client, monkeypatch):
     from app.tasks import orchestrator_routes
-    async def fake_create(prompt, preferred_provider=None, model_name=None):
+    async def fake_create(prompt, preferred_provider=None, model_name=None, project_id=None):
         return sample_plan()
     monkeypatch.setattr(orchestrator_routes, "create_local_plan", fake_create)
     client.post("/api/v1/orchestrator/plan", json={"prompt": "Build it."})
