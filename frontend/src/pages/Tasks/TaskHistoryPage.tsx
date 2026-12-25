@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Activity, Check, Clock3, RefreshCw, ShieldCheck, X } from 'lucide-react'
-import { approveTask, cancelTask, listTasks, TaskRecord, TaskStatus } from '../../services/tasks'
+import { approveTask, cancelTask, executeTask, listTasks, TaskRecord, TaskStatus } from '../../services/tasks'
 
 const statusLabels: Record<TaskStatus, string> = {
   awaiting_approval: 'Awaiting approval',
@@ -17,6 +17,7 @@ export default function TaskHistoryPage() {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const [actionNotice, setActionNotice] = useState('')
   const location = useLocation()
   const notice = (location.state as { notice?: string } | null)?.notice
 
@@ -32,19 +33,27 @@ export default function TaskHistoryPage() {
   }, [])
 
   useEffect(() => {
+    if (!tasks.some(task => task.status === 'running')) return
+    const timer = window.setInterval(() => { void refresh() }, 1500)
+    return () => window.clearInterval(timer)
+  }, [tasks, refresh])
+
+  useEffect(() => {
     const controller = new AbortController()
     void refresh(controller.signal)
     return () => controller.abort()
   }, [refresh])
 
-  async function runAction(taskId: string, action: 'approve' | 'cancel') {
+  async function runAction(taskId: string, action: 'approve' | 'cancel' | 'execute') {
     setBusyId(taskId)
     setError('')
     try {
-      const updated = action === 'approve' ? await approveTask(taskId) : await cancelTask(taskId)
+      const updated = action === 'approve' ? await approveTask(taskId) : action === 'cancel' ? await cancelTask(taskId) : await executeTask(taskId)
       setTasks(current => current.map(task => task.id === taskId ? updated : task))
+      setActionNotice(action === 'approve' ? 'Task approved and queued. Run it locally when ready.' : action === 'execute' ? 'Task execution started on the local model.' : 'Task cancelled.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Task update failed.')
+      setActionNotice('')
       await refresh()
     } finally {
       setBusyId('')
@@ -55,9 +64,10 @@ export default function TaskHistoryPage() {
     <section className="page-shell">
       <div className="page-heading">
         <span className="page-icon"><Activity size={21} /></span>
-        <div><p className="section-kicker">MANAGEMENT</p><h1>Task History</h1><p>Review saved tasks, approve work, or cancel tasks before execution.</p></div>
+        <div><p className="section-kicker">MANAGEMENT</p><h1>Task History</h1><p>Approve a task, then explicitly run it using an installed local model.</p></div>
       </div>
       {notice && <p className="inline-notice" role="status">{notice}</p>}
+      {actionNotice && <p className="inline-notice" role="status">{actionNotice}</p>}
       <section className="settings-panel task-history-panel">
         <div className="settings-heading">
           <div><h2>Local tasks</h2><p>{tasks.length} task{tasks.length === 1 ? '' : 's'} stored in this runtime.</p></div>
@@ -75,12 +85,14 @@ export default function TaskHistoryPage() {
             </div>
             <div className="task-row-actions">
               {task.status === 'awaiting_approval' && <button onClick={() => void runAction(task.id, 'approve')} disabled={busyId === task.id}><Check size={14} /> Approve</button>}
+              {task.status === 'queued' && <button onClick={() => void runAction(task.id, 'execute')} disabled={busyId === task.id}><Activity size={14} /> Run locally</button>}
               {(task.status === 'awaiting_approval' || task.status === 'queued' || task.status === 'running') && <button className="secondary-action" onClick={() => void runAction(task.id, 'cancel')} disabled={busyId === task.id}><X size={14} /> Cancel</button>}
             </div>
+            {(task.result || task.error) && <div className="task-output"><strong>{task.error ? 'Execution error' : 'Result · ' + (task.execution_provider || 'local') + ' / ' + (task.execution_model || 'model')}</strong><p>{task.error || task.result}</p></div>}
           </article>
         ))}
       </section>
-      <p className="privacy-note"><ShieldCheck size={14} /> Approval only queues a task. The local execution worker is not implemented yet.</p>
+      <p className="privacy-note"><ShieldCheck size={14} /> Tasks require explicit approval and a separate Run locally action. Prompts go only to an installed loopback model. This execution milestone returns text results; it does not edit project files or run terminal commands.</p>
     </section>
   )
 }
