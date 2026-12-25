@@ -216,6 +216,7 @@ def _finish(execution_id: str, status: str, *, exit_code: int | None = None, out
 
 async def _run(execution_id: str) -> None:
     process = None
+    reader = None
     try:
         record = get_execution(execution_id)
         root = _project_root(record["project_id"])
@@ -277,6 +278,11 @@ async def _run(execution_id: str) -> None:
                 pass
             try:
                 await process.wait()
+            except Exception:
+                pass
+        if reader is not None and not reader.done():
+            try:
+                await reader
             except Exception:
                 pass
         raise
