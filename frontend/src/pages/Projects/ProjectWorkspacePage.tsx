@@ -97,7 +97,7 @@ export default function ProjectWorkspacePage() {
             })}
           </div>
           {currentPath !== '' && (
-            <button className="parent-folder" onClick={() => { setCurrentPath(listing.parent_path ?? ''); setSelectedFile('') }}><ArrowLeft size={13} /> Parent folder</button>
+            <button className="parent-folder" onClick={() => { setCurrentPath(listing?.parent_path ?? ''); setSelectedFile('') }}><ArrowLeft size={13} /> Parent folder</button>
           )}
           {loading ? <p className="file-tree-message">Loading files…</p> : listing?.entries.length ? (
             <div className="file-list">
