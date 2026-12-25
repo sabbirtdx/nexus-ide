@@ -208,7 +208,7 @@ A project-scoped terminal request and review workflow is implemented:
 
 Limitations: Windows and Android/Termux execution are deliberately disabled; no automatic fallback to a host shell exists. CI run #294 installed Bubblewrap and util-linux and passed a real isolated command test: the process wrote inside the selected project, could not see a host-only file or host home, and could not reach the network. Adversarial security review and validation on the target user device are still required. Memory and process-count cgroup limits are not yet configured.
 
-Latest CI run #294: backend 110 tests passed, including real Bubblewrap isolation; frontend TypeScript check and production build passed. The CI test is Linux-host evidence, not Windows or Android/Termux validation.
+Latest CI run #306: 111 backend tests passed, including real Bubblewrap isolation and proposal-linked verification checks; frontend TypeScript check and production build passed. The CI test is Linux-host evidence, not Windows or Android/Termux validation.
 
 
 ## Parallel specialist scheduling and retry milestone
