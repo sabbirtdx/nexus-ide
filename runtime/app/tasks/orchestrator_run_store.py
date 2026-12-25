@@ -163,3 +163,18 @@ def cancel_run(run_id: str) -> dict:
         connection.execute("INSERT INTO orchestrator_run_events(run_id,event_type,message,created_at) VALUES (?,'cancelled','Agent execution cancelled by user.',?)",
                            (run_id, now))
     return get_run(run_id)
+
+
+def recover_interrupted_runs() -> int:
+    now = _now()
+    message = "Runtime restarted before agent execution finished."
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rows = connection.execute("SELECT id FROM orchestrator_runs WHERE status IN ('queued', 'running')").fetchall()
+        for row in rows:
+            run_id = row["id"]
+            connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND status='running'", (message, now, run_id))
+            connection.execute("UPDATE orchestrator_node_runs SET status='blocked', error='Blocked after runtime restart.', completed_at=? WHERE run_id=? AND status='queued'", (now, run_id))
+            connection.execute("UPDATE orchestrator_runs SET status='failed', error=?, updated_at=?, completed_at=? WHERE id=? AND status IN ('queued', 'running')", (message, now, now, run_id))
+            connection.execute("INSERT INTO orchestrator_run_events(run_id,event_type,message,created_at) VALUES (?,'interrupted',?,?)", (run_id, message, now))
+        return len(rows)
