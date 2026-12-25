@@ -195,7 +195,7 @@ def approve_execution(execution_id: str) -> dict:
     now = _now()
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute("SELECT status FROM terminal_executions WHERE id=?", (execution_id,)).fetchone()
+        row = connection.execute("SELECT status, project_id FROM terminal_executions WHERE id=?", (execution_id,)).fetchone()
         if row is None:
             raise TerminalExecutionNotFoundError(execution_id)
         if row["status"] != "pending":
@@ -216,6 +216,12 @@ def _start_execution(execution_id: str) -> dict:
             raise TerminalExecutionNotFoundError(execution_id)
         if row["status"] != "approved":
             raise TerminalExecutionStateError("Approve this exact command before execution.")
+        active = connection.execute(
+            "SELECT id FROM terminal_executions WHERE project_id=? AND status='running' LIMIT 1",
+            (row["project_id"],),
+        ).fetchone()
+        if active is not None:
+            raise TerminalExecutionStateError("Another terminal command is already running for this project.")
         connection.execute(
             "UPDATE terminal_executions SET status='running',started_at=?,updated_at=? WHERE id=?",
             (now, now, execution_id),
