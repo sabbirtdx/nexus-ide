@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.projects.service import ProjectNotFoundError
+from app.tasks.proposals import ProposalNotFoundError
 from app.tasks.terminal_execution import (
     InvalidTerminalCommandError, SandboxUnavailableError,
     TerminalExecutionNotFoundError, TerminalExecutionStateError,
@@ -15,6 +16,7 @@ router = APIRouter(tags=["terminal"])
 
 class TerminalCommandRequest(BaseModel):
     command: str = Field(min_length=1, max_length=4096)
+    proposal_id: str | None = Field(default=None, min_length=1, max_length=100)
 
 @router.get("/api/v1/terminal/capabilities")
 async def get_terminal_capabilities() -> dict:
@@ -33,9 +35,13 @@ async def get_terminal_commands(
 @router.post("/api/v1/projects/{project_id}/terminal/commands", status_code=201)
 async def submit_terminal_command(project_id: str, payload: TerminalCommandRequest) -> dict:
     try:
-        return create_execution(project_id, payload.command)
+        return create_execution(project_id, payload.command, payload.proposal_id)
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ProposalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Code proposal not found.") from exc
+    except TerminalExecutionStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except InvalidTerminalCommandError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
