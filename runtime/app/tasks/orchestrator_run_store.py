@@ -112,7 +112,7 @@ def finish_node(run_id: str, node_id: str, result: str) -> None:
         connection.execute("INSERT INTO orchestrator_run_events(run_id,node_id,event_type,message,created_at) VALUES (?,?,'agent_succeeded','Specialist agent completed its report.',?)",
                            (run_id, node_id, now))
 
-def fail_run(run_id: str, node_id: str, error: str) -> dict:
+def fail_run(run_id: str, node_id: str | None, error: str) -> dict:
     now, safe_error = _now(), (error or "Local agent failed.")[:1000]
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -121,9 +121,10 @@ def fail_run(run_id: str, node_id: str, error: str) -> dict:
             raise RunNotFoundError(run_id)
         if row["status"] != "running":
             return get_run(run_id)
-        connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND node_id=? AND status='running'",
-                           (safe_error, now, run_id, node_id))
-        connection.execute("UPDATE orchestrator_node_runs SET status='blocked', error='Blocked because a dependency agent failed.', completed_at=? WHERE run_id=? AND status='queued'",
+        if node_id is not None:
+            connection.execute("UPDATE orchestrator_node_runs SET status='failed', error=?, completed_at=? WHERE run_id=? AND node_id=? AND status='running'",
+                               (safe_error, now, run_id, node_id))
+        connection.execute("UPDATE orchestrator_node_runs SET status='blocked', error='Blocked because the agent run failed.', completed_at=? WHERE run_id=? AND status='queued'",
                            (now, run_id))
         connection.execute("UPDATE orchestrator_runs SET status='failed', error=?, updated_at=?, completed_at=? WHERE id=? AND status='running'",
                            (safe_error, now, now, run_id))
