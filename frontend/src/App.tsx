@@ -7,6 +7,7 @@ import TaskHistoryPage from './pages/Tasks/TaskHistoryPage'
 import ProposalReviewPage from './pages/Tasks/ProposalReviewPage'
 import AgentsPage from './pages/Agents/AgentsPage'
 import ModelsPage from './pages/Providers/ModelsPage'
+import TerminalPage from './pages/Terminal/TerminalPage'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
@@ -162,9 +163,10 @@ export default function App() {
             <Route path="/tasks/:taskId/proposals" element={<ProposalReviewPage />} />
             <Route path="/agents/runs/:runId/proposals" element={<ProposalReviewPage />} />
             <Route path="/models" element={<ModelsPage />} />
+            <Route path="/terminal" element={<TerminalPage />} />
             <Route path="/agents" element={<AgentsPage />} />
             <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
-            {Object.entries(pages).filter(([path]) => path !== '/projects' && path !== '/tasks' && path !== '/models' && path !== '/agents').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
+            {Object.entries(pages).filter(([path]) => path !== '/projects' && path !== '/tasks' && path !== '/models' && path !== '/agents' && path !== '/terminal').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
             <Route path="*" element={<PlaceholderPage info={{ title: 'Page not found', description: 'This route is not part of the current workspace.', icon: CircleHelp }} />} />
           </Routes>
         </div>
