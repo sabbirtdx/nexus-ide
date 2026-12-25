@@ -30,10 +30,14 @@ def mock_ollama(monkeypatch: pytest.MonkeyPatch, handler):
             return False
 
         async def get(self, url):
-            return self.handler("GET", url, None)
+            response = self.handler("GET", url, None)
+            response.request = httpx.Request("GET", url)
+            return response
 
         async def post(self, url, json):
-            return self.handler("POST", url, json)
+            response = self.handler("POST", url, json)
+            response.request = httpx.Request("POST", url)
+            return response
 
     monkeypatch.setattr("app.providers.ollama.httpx.AsyncClient", FakeAsyncClient)
 
