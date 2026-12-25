@@ -187,3 +187,39 @@ def test_startup_recovery_marks_running_tasks_failed(client):
     detail = client.get(f"/api/v1/tasks/{task['id']}").json()
     assert detail["status"] == "failed"
     assert "restarted" in detail["error"]
+
+
+def test_approved_task_runs_local_model_and_persists_result(client, monkeypatch):
+    from app.tasks import execution, routes as task_routes
+
+    async def local_route(*, task_type):
+        return {"provider": "ollama", "model": "fake-local"}
+
+    async def fake_generate(model, prompt):
+        assert model == "fake-local"
+        assert prompt == "Answer using local inference."
+        return {"response": "Local execution completed."}
+
+    monkeypatch.setattr(task_routes, "route_local_model", local_route)
+    monkeypatch.setattr(execution.ollama, "generate", fake_generate)
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Run local", "prompt": "Answer using local inference."},
+    ).json()
+    client.post(f"/api/v1/tasks/{task['id']}/approve")
+    started = client.post(f"/api/v1/tasks/{task['id']}/execute")
+    assert started.status_code == 202
+
+    import time
+    detail = client.get(f"/api/v1/tasks/{task['id']}").json()
+    for _ in range(40):
+        if detail["status"] != "running":
+            break
+        time.sleep(0.025)
+        detail = client.get(f"/api/v1/tasks/{task['id']}").json()
+
+    assert detail["status"] == "succeeded"
+    assert detail["result"] == "Local execution completed."
+    assert detail["execution_provider"] == "ollama"
+    assert [event["event_type"] for event in detail["events"]][-1] == "execution_succeeded"
