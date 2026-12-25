@@ -12,10 +12,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.routes import router
 from app.core.config import settings
+from app.database.connection import initialize_database
+from app.projects.routes import router as projects_router
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    initialize_database()
     application.state.started_at = time.monotonic()
     yield
 
@@ -46,6 +49,7 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(projects_router)
 
 
 @app.get("/", include_in_schema=False)
