@@ -34,6 +34,7 @@ def test_runtime_status_is_local_and_does_not_expose_secrets(client: TestClient)
     assert body["mode"] == "local"
     assert body["host"] == "127.0.0.1"
     assert isinstance(body["uptime_seconds"], (int, float))
+    assert body["recovered"] == {"runs": 0, "workflow_runs": 0}
     assert "api_key" not in body
     assert "token" not in body
 
@@ -44,8 +45,68 @@ def test_capabilities_distinguish_implemented_from_missing(client: TestClient) -
     assert response.status_code == 200
     body = response.json()
     assert "health_check" in body["implemented"]
-    assert "project_create" in body["implemented"]
-    assert "agent_execution" in body["not_implemented"]
+    assert "projects" in body["implemented"]
+    assert "agents" in body["implemented"]
+    assert "orchestrator" in body["implemented"]
+    assert "agent_execution" not in body["not_implemented"]
+    assert "terminal" in body["blocked"] or "terminal" in body["implemented"]
+    assert "mcp_http_transport" in body["not_implemented"]
+
+
+def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> None:
+    response = client.get("/api/v1/capabilities")
+    assert response.status_code == 200
+    body = response.json()
+
+    allowed_states = {
+        "IMPLEMENTED AND VERIFIED",
+        "IMPLEMENTED BUT UNVERIFIED",
+        "IMPLEMENTED",
+        "PARTIALLY IMPLEMENTED",
+        "BLOCKED ON THIS HOST",
+        "NOT IMPLEMENTED",
+    }
+    capabilities = body["capabilities"]
+    assert capabilities
+    by_id = {item["id"]: item for item in capabilities}
+    for item in capabilities:
+        assert item["state"] in allowed_states, item
+        assert item["name"]
+        assert item["detail"], item
+        assert item["group"]
+
+    # Unverified integrations must never claim verification.
+    assert by_id["providers"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert by_id["github_read_only"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert by_id["mcp_stdio"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+
+    # Terminal honesty depends on the host sandbox probe.
+    terminal = by_id["terminal"]
+    if terminal["state"] == "BLOCKED ON THIS HOST":
+        detail = terminal["detail"].lower()
+        assert "bubblewrap" in detail or "bwrap" in detail or "sandbox" in detail
+        assert "terminal" in body["blocked"]
+    else:
+        assert terminal["state"] == "IMPLEMENTED AND VERIFIED"
+
+    # Documented non-features must stay listed as not implemented.
+    for missing in (
+        "remote_access_and_tunnels",
+        "multi_user_accounts_and_rbac",
+        "full_disk_encryption",
+        "git_commit_push_or_pr_operations",
+        "auto_commit_or_push",
+        "mcp_http_transport",
+        "browser_preview_sandbox",
+        "desktop_packaging_installer",
+        "computer_use",
+        "plugin_marketplace_or_untrusted_extensions",
+    ):
+        assert missing in body["not_implemented"], missing
+
+    # The implemented list must not claim anything is verified that is missing.
+    assert not (set(body["implemented"]) & set(body["not_implemented"]))
+    assert set(body["implemented"]) | set(body["blocked"]) == set(by_id)
 
 
 def test_unknown_route_returns_404(client: TestClient) -> None:

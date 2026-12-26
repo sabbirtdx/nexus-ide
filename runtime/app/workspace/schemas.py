@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+SHA256_PATTERN = r"^[a-fA-F0-9]{64}$"
+
 
 class WorkspaceEntry(BaseModel):
     name: str
@@ -35,7 +37,7 @@ class WorkspaceFileContent(BaseModel):
 class WorkspaceFileWriteRequest(BaseModel):
     path: str = Field(min_length=1, max_length=500)
     content: str = Field(max_length=1_048_576)
-    expected_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    expected_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
 
 class WorkspaceFileWriteResponse(BaseModel):
@@ -44,3 +46,56 @@ class WorkspaceFileWriteResponse(BaseModel):
     size_bytes: int
     sha256: str
     created: bool
+
+
+class WorkspaceDirectoryCreateRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+
+
+class WorkspaceDirectoryResponse(BaseModel):
+    project_id: str
+    path: str
+    kind: Literal["directory"] = "directory"
+
+
+class WorkspaceFileDeleteRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    expected_sha256: str = Field(pattern=SHA256_PATTERN)
+    approval_id: str = Field(min_length=1, max_length=80)
+
+
+class WorkspaceFileDeleteResponse(BaseModel):
+    project_id: str
+    path: str
+    sha256: str
+    deleted: bool
+
+
+class WorkspaceFileRenameRequest(BaseModel):
+    from_path: str = Field(min_length=1, max_length=500)
+    to_path: str = Field(min_length=1, max_length=500)
+    expected_sha256: str = Field(pattern=SHA256_PATTERN)
+    approval_id: str = Field(min_length=1, max_length=80)
+
+
+class WorkspaceFileRenameResponse(BaseModel):
+    project_id: str
+    from_path: str
+    path: str
+    sha256: str
+    renamed: bool
+
+
+class WorkspaceSearchMatch(BaseModel):
+    path: str
+    line: int
+    kind: Literal["path", "content"]
+    text: str
+
+
+class WorkspaceSearchResponse(BaseModel):
+    project_id: str
+    query: str
+    matches: list[WorkspaceSearchMatch]
+    scanned_files: int
+    truncated: bool

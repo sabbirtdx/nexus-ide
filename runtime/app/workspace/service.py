@@ -185,11 +185,37 @@ def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
     }
 
 
+def _ensure_parent_directory(root: Path, parent_parts: list[str], *, create: bool) -> Path:
+    """Resolve a parent directory, optionally creating missing directories safely."""
+    candidate = root
+    for part in parent_parts:
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
+        if candidate.exists():
+            if not candidate.is_dir():
+                raise WorkspaceEntryNotFoundError("A workspace path component is not a directory.")
+            continue
+        if not create:
+            raise WorkspaceEntryNotFoundError("Parent directory was not found.")
+        try:
+            candidate.mkdir(mode=0o700)
+        except FileExistsError:
+            if candidate.is_symlink() or not candidate.is_dir():
+                raise InvalidWorkspacePathError("Workspace path could not be created safely.") from None
+    resolved = candidate.resolve(strict=True)
+    if resolved != root and root not in resolved.parents:
+        raise InvalidWorkspacePathError("Resolved path is outside the project workspace.")
+    return resolved
+
+
 def write_workspace_text_file(
     project_id: str,
     relative_path: str,
     content: str,
     expected_sha256: str | None,
+    *,
+    create_parents: bool = False,
 ) -> dict:
     root = _project_root(project_id)
     parts = _relative_parts(relative_path)
@@ -197,10 +223,7 @@ def write_workspace_text_file(
         raise InvalidWorkspacePathError("A relative file path is required.")
 
     filename = parts[-1]
-    parent_relative = "/".join(parts[:-1])
-    parent = _resolve_relative(root, parent_relative, allow_root=True)
-    if not parent.is_dir():
-        raise WorkspaceEntryNotFoundError("Parent directory was not found.")
+    parent = _ensure_parent_directory(root, parts[:-1], create=create_parents)
 
     target = parent / filename
     if target.is_symlink():
@@ -269,3 +292,229 @@ def write_workspace_text_file(
         "sha256": hashlib.sha256(content_bytes).hexdigest(),
         "created": not exists,
     }
+
+
+def create_workspace_directory(project_id: str, relative_path: str) -> dict:
+    root = _project_root(project_id)
+    parts = _relative_parts(relative_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative directory path is required.")
+    parent = _ensure_parent_directory(root, parts[:-1], create=True)
+    target = parent / parts[-1]
+    if target.is_symlink():
+        raise InvalidWorkspacePathError("Symbolic links are not allowed in the workspace.")
+    if target.exists():
+        if target.is_dir():
+            raise WorkspaceConflictError("A directory with that name already exists.")
+        raise WorkspaceConflictError("A file with that name already exists.")
+    target.mkdir(mode=0o700)
+    return {
+        "project_id": project_id,
+        "path": "/".join(parts),
+        "kind": "directory",
+    }
+
+
+def delete_workspace_entry(
+    project_id: str,
+    relative_path: str,
+    expected_sha256: str | None,
+) -> dict:
+    root = _project_root(project_id)
+    target = _resolve_relative(root, relative_path)
+    if not target.is_file():
+        raise InvalidWorkspacePathError("Only regular files can be deleted through this endpoint.")
+    content_bytes = target.read_bytes()
+    current_hash = hashlib.sha256(content_bytes).hexdigest()
+    if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
+        raise WorkspaceConflictError(
+            "File changed or was not loaded before deletion. Reload it before deleting."
+        )
+    target.unlink()
+    return {
+        "project_id": project_id,
+        "path": relative_path.replace("\\", "/"),
+        "sha256": current_hash,
+        "deleted": True,
+    }
+
+
+def rename_workspace_entry(
+    project_id: str,
+    from_path: str,
+    to_path: str,
+    expected_sha256: str | None,
+) -> dict:
+    root = _project_root(project_id)
+    source = _resolve_relative(root, from_path)
+    if not source.is_file():
+        raise InvalidWorkspacePathError("Only regular files can be renamed through this endpoint.")
+
+    destination_parts = _relative_parts(to_path)
+    if not destination_parts:
+        raise InvalidWorkspacePathError("A destination path is required.")
+    destination_parent = _ensure_parent_directory(root, destination_parts[:-1], create=False)
+    destination = destination_parent / destination_parts[-1]
+    if destination.is_symlink():
+        raise InvalidWorkspacePathError("Symbolic links are not allowed in the workspace.")
+    if destination.exists():
+        raise WorkspaceConflictError("Destination already exists. Choose another name.")
+    if destination == source:
+        raise WorkspaceConflictError("Source and destination are the same file.")
+
+    content_bytes = source.read_bytes()
+    current_hash = hashlib.sha256(content_bytes).hexdigest()
+    if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
+        raise WorkspaceConflictError(
+            "File changed or was not loaded before renaming. Reload it before renaming."
+        )
+    os.rename(source, destination)
+    return {
+        "project_id": project_id,
+        "from_path": from_path.replace("\\", "/"),
+        "path": destination.relative_to(root).as_posix(),
+        "sha256": current_hash,
+        "renamed": True,
+    }
+
+
+def search_workspace_files(
+    project_id: str,
+    query: str,
+    *,
+    max_matches: int = 80,
+    max_files: int = 2000,
+    max_file_bytes: int = 524_288,
+) -> dict:
+    root = _project_root(project_id)
+    needle = query.strip()
+    if len(needle) < 2:
+        raise ValueError("Search query must be at least 2 characters long.")
+    lowered = needle.casefold()
+    matches: list[dict] = []
+    scanned_files = 0
+    truncated = False
+
+    for current, directory_names, file_names in os.walk(root, followlinks=False):
+        directory_names[:] = sorted(
+            name
+            for name in directory_names
+            if name.casefold() not in IGNORED_NAMES
+            and not name.casefold().startswith((".env", ".nexus-write-"))
+            and not (Path(current) / name).is_symlink()
+        )
+        for name in sorted(file_names):
+            if name.casefold() in IGNORED_NAMES or name.casefold().startswith((".env", ".nexus-write-")):
+                continue
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            if scanned_files >= max_files:
+                truncated = True
+                break
+            scanned_files += 1
+            relative = path.relative_to(root).as_posix()
+            path_hit = lowered in relative.casefold()
+            if path_hit:
+                matches.append({
+                    "path": relative,
+                    "line": 0,
+                    "kind": "path",
+                    "text": relative,
+                })
+                if len(matches) >= max_matches:
+                    truncated = True
+                    break
+            try:
+                if path.stat().st_size > max_file_bytes:
+                    continue
+                content = path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "\x00" in content:
+                continue
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                if lowered in line.casefold():
+                    matches.append({
+                        "path": relative,
+                        "line": line_number,
+                        "kind": "content",
+                        "text": line.strip()[:240],
+                    })
+                    if len(matches) >= max_matches:
+                        truncated = True
+                        break
+            if truncated:
+                break
+        if truncated:
+            break
+
+    return {
+        "project_id": project_id,
+        "query": needle,
+        "matches": matches,
+        "scanned_files": scanned_files,
+        "truncated": truncated,
+    }
+
+
+def normalize_workspace_relative_path(relative_path: str) -> str:
+    """Validate and normalize a project-relative path for proposals and tools."""
+    parts = _relative_parts(relative_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative file path is required.")
+    return "/".join(parts)
+
+
+def inspect_workspace_file(project_id: str, relative_path: str) -> dict:
+    """Inspect a file without following symlinks or leaving the project workspace."""
+    root = _project_root(project_id)
+    parts = _relative_parts(relative_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative file path is required.")
+    candidate = root
+    for part in parts:
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
+        if not candidate.exists():
+            return {
+                "project_id": project_id,
+                "path": "/".join(parts),
+                "exists": False,
+                "is_file": False,
+                "sha256": None,
+                "size_bytes": 0,
+            }
+    if candidate != root and root not in candidate.resolve(strict=True).parents:
+        raise InvalidWorkspacePathError("Resolved path is outside the project workspace.")
+    if not candidate.is_file():
+        return {
+            "project_id": project_id,
+            "path": "/".join(parts),
+            "exists": True,
+            "is_file": False,
+            "sha256": None,
+            "size_bytes": candidate.stat().st_size if candidate.exists() else 0,
+        }
+    content_bytes = candidate.read_bytes()
+    if len(content_bytes) > MAX_TEXT_FILE_BYTES:
+        raise WorkspaceFileTooLargeError("File exceeds the workspace size limit.")
+    return {
+        "project_id": project_id,
+        "path": "/".join(parts),
+        "exists": True,
+        "is_file": True,
+        "sha256": hashlib.sha256(content_bytes).hexdigest(),
+        "size_bytes": len(content_bytes),
+    }
+
+
+def project_workspace_root(project_id: str) -> Path:
+    """Return the validated absolute root directory of a project's workspace."""
+    return _project_root(project_id)
+
+
+def is_ignored_workspace_name(name: str) -> bool:
+    lowered = name.casefold()
+    return lowered in IGNORED_NAMES or lowered.startswith((".env", ".nexus-write-"))

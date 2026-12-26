@@ -1,17 +1,21 @@
 # NEXUS IDE Local Runtime
 
-The runtime is the local application boundary between the browser workspace and future project, provider, orchestration, and agent modules.
+The runtime is the local application boundary between the browser workspace and the project, provider, orchestration, and agent modules.
 
 ## Current implementation
 
-- FastAPI application with versioned API routes.
-- Loopback-only default server binding.
-- Host-header validation.
-- Restricted CORS for the local Vite development origin.
-- Health and runtime-status endpoints.
-- Basic API contract tests.
+- FastAPI application with 20 routers / 117 API routes under `/api/v1`.
+- Loopback-only default server binding (non-loopback hosts are refused by the CLI).
+- Host-header validation and restricted CORS for the local Vite development origin.
+- SQLite persistence with ordered migrations 001–005 and FTS5 project memory.
+- Projects and workspace files: bounded listing, UTF-8 preview, SHA-256 guarded writes, approval-gated delete/rename.
+- AI provider connections (nine specs), deterministic local-first model router, paid opt-in gating, usage accounting and budgets.
+- Persistent SSE chats, ten specialist agent roles, autonomous multi-agent runs with reviewable proposals (nothing is auto-written), single-use payload-bound approvals.
+- Memory and code index, reusable workflows, approval-gated terminal execution, local backups with verification and restore, MCP stdio servers, GitHub read-only connections, Security Center (audit, diagnostics, global emergency stop), tool permission broker.
+- `nexus-runtime` CLI: `init`, `start`, `status`, `stop`, `doctor`, `update`, `uninstall`.
+- Honest capability matrix at `GET /api/v1/capabilities`.
 
-This is an initial runtime foundation, not a completed AI engine. It does not yet execute prompts, access project files, run terminal commands, connect model providers, or create agents.
+**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. Remote access, RBAC, git push/PR operations, cloud deploys, browser preview, and desktop packaging are not implemented.
 
 ## Requirements
 
@@ -53,23 +57,31 @@ python -m pip install -e ".[dev]"
 uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
+Or use the CLI (equivalent lifecycle):
+
+```bash
+nexus-runtime init
+nexus-runtime start
+nexus-runtime status
+nexus-runtime doctor
+nexus-runtime stop
+```
+
 By default, the SQLite database is stored at `~/.nexus-ide/nexus.sqlite3` and project workspaces are created under `~/.nexus-ide/workspaces`. Override these locations with `NEXUS_DATA_DIR` and `NEXUS_WORKSPACE_ROOT` before starting the runtime.
 
 The API is intentionally bound to loopback. Do not expose it to a LAN or the public internet. Remote access requires a separately designed authenticated gateway and explicit security review.
 
 ## API
 
-- `GET /api/v1/health`
-- `GET /api/v1/runtime/status`
-- `GET /api/v1/capabilities`
-- `GET /api/v1/projects`
-- `POST /api/v1/projects`
-- `GET /api/v1/projects/{project_id}`
-- `GET /api/v1/projects/{project_id}/files`
-- `GET /api/v1/projects/{project_id}/files/content?path=...`
-- `PUT /api/v1/projects/{project_id}/files/content` (hash-guarded save)
+Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 
-Interactive API documentation is available at `/docs` while the local runtime is running.
+- `/api/v1/health`, `/api/v1/runtime/status`, `/api/v1/capabilities`
+- `/api/v1/projects`, `/api/v1/projects/{project_id}/files` (workspace files)
+- `/api/v1/providers`, `/api/v1/router`, `/api/v1/usage`, `/api/v1/chats`
+- `/api/v1/agents`, `/api/v1/runs` + tasks, `/api/v1/proposals`, `/api/v1/approvals`
+- `/api/v1/memory`, `/api/v1/workflows` + workflow runs, `/api/v1/terminal`
+- `/api/v1/backups`, `/api/v1/mcp`, `/api/v1/connections`, `/api/v1/tools`
+- `/api/v1/security`
 
 ## Tests
 
@@ -77,4 +89,4 @@ Interactive API documentation is available at `/docs` while the local runtime is
 pytest
 ```
 
-Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 81 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

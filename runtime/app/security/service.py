@@ -1,0 +1,324 @@
+"""Security center: global emergency stop, audit log access, and safe diagnostics."""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+import sqlite3
+import sys
+from typing import Any
+
+from app.backups.service import backup_status
+from app.chats.service import cancel_all_chat_streams
+from app.core.audit import record_audit
+from app.core.config import settings
+from app.core.settings import get_setting, set_setting
+from app.core.utils import redact_text, truncate, utc_now
+from app.core.vault import list_credentials
+from app.database.connection import get_connection, get_data_dir, get_database_path
+from app.orchestrator.service import active_run_ids, cancel_all_runs
+from app.terminal.service import detect_sandbox, terminate_active_terminals
+from app.workflows.service import active_workflow_run_ids, cancel_all_workflow_runs
+
+STOP_KEY = "system.global_stop"
+STOP_META_KEY = "system.global_stop_meta"
+
+
+def is_global_stop() -> bool:
+    return bool(get_setting(STOP_KEY, False))
+
+
+def _counts() -> dict[str, Any]:
+    with get_connection() as connection:
+        pending_approvals = connection.execute("SELECT COUNT(*) AS count FROM approvals WHERE status = 'pending'").fetchone()["count"]
+        pending_proposals = connection.execute("SELECT COUNT(*) AS count FROM proposals WHERE status = 'pending'").fetchone()["count"]
+        audit_entries = connection.execute("SELECT COUNT(*) AS count FROM audit_logs").fetchone()["count"]
+        failed_runs = connection.execute(
+            "SELECT COUNT(*) AS count FROM task_runs WHERE status = 'failed' AND created_at >= datetime('now', '-7 days')"
+        ).fetchone()["count"]
+        failed_workflows = connection.execute(
+            "SELECT COUNT(*) AS count FROM workflow_runs WHERE status = 'failed' AND created_at >= datetime('now', '-7 days')"
+        ).fetchone()["count"]
+        enabled_providers = connection.execute("SELECT COUNT(*) AS count FROM provider_configs WHERE enabled = 1").fetchone()["count"]
+    return {
+        "pending_approvals": pending_approvals,
+        "pending_proposals": pending_proposals,
+        "audit_entries": audit_entries,
+        "failed_runs_last_7d": failed_runs,
+        "failed_workflow_runs_last_7d": failed_workflows,
+        "enabled_providers": enabled_providers,
+    }
+
+
+def _controls() -> list[dict[str, Any]]:
+    sandbox = detect_sandbox()
+    return [
+        {
+            "id": "approvals",
+            "name": "Approval gating",
+            "state": "IMPLEMENTED AND VERIFIED",
+            "detail": "Applying proposals, deleting/renaming files, restoring or deleting backups, running terminal commands, MCP connections/tool calls, and credential deletion all require a single-use approval whose kind, subject, and payload must match exactly.",
+        },
+        {
+            "id": "credential_vault",
+            "name": "Encrypted credential vault",
+            "state": "IMPLEMENTED",
+            "detail": "API keys and tokens are encrypted at rest with AES-256-GCM. The API only ever returns masked hints. The vault key file is stored with owner-only permissions.",
+        },
+        {
+            "id": "secret_redaction",
+            "name": "Secret redaction",
+            "state": "IMPLEMENTED",
+            "detail": "Known secret values and common key/token patterns are redacted from audit details, error messages, and saved agent output.",
+        },
+        {
+            "id": "terminal_sandbox",
+            "name": "Terminal sandbox (bubblewrap)",
+            "state": "AVAILABLE ON THIS HOST" if sandbox["available"] else "BLOCKED ON THIS HOST",
+            "detail": sandbox["available"]
+                and "bubblewrap probe succeeded. Commands are isolated with unshared namespaces, no network, read-only runtime prefixes, and write access limited to the project workspace. Commands still require explicit approval."
+                or sandbox["reason"],
+        },
+        {
+            "id": "network_policy",
+            "name": "Provider network policy",
+            "state": "IMPLEMENTED",
+            "detail": "Custom remote provider endpoints must use HTTPS without embedded credentials; link-local and cloud-metadata addresses are rejected. Local providers may use HTTP only on loopback addresses.",
+        },
+        {
+            "id": "emergency_stop",
+            "name": "Global emergency stop",
+            "state": "IMPLEMENTED",
+            "detail": "Stops active agent runs, workflow runs, chat streams, and sandboxed terminal processes, blocks new execution and model calls, and can be cleared only explicitly.",
+        },
+        {
+            "id": "audit_log",
+            "name": "Local audit log",
+            "state": "IMPLEMENTED",
+            "detail": "Sensitive operations are recorded in a local SQLite audit table with automatic redaction. Export is available from this Center.",
+        },
+        {
+            "id": "backups",
+            "name": "Backup verification and encryption",
+            "state": "IMPLEMENTED",
+            "detail": "Backups support SHA-256 checksum checks, SQLite integrity verification, optional AES-GCM passphrase encryption, retention limits, and approval-gated restore with a pre-restore safety backup.",
+        },
+        {
+            "id": "loopback_binding",
+            "name": "Local-only runtime binding",
+            "state": "IMPLEMENTED",
+            "detail": "The runtime refuses remote host bindings and only listens on loopback. CORS is limited to local dev origins and trusted hosts are enforced.",
+        },
+        {
+            "id": "disk_encryption",
+            "name": "Full data-at-rest encryption",
+            "state": "NOT IMPLEMENTED",
+            "detail": "Only vault credentials are encrypted. The main SQLite database, chat history, memory, and workspace files rely on device storage encryption.",
+        },
+        {
+            "id": "multi_user_rbac",
+            "name": "Multi-user accounts and RBAC",
+            "state": "NOT IMPLEMENTED",
+            "detail": "NEXUS IDE is a single-user local runtime with no login layer; anyone with access to the device can use the local API.",
+        },
+        {
+            "id": "remote_access",
+            "name": "Authenticated remote access / tunnels",
+            "state": "NOT IMPLEMENTED",
+            "detail": "No HTTPS tunnel or remote access server is included. Remote binding is blocked.",
+        },
+    ]
+
+
+def get_security_overview() -> dict[str, Any]:
+    stop_active = is_global_stop()
+    meta = get_setting(STOP_META_KEY, {}) or {}
+    return {
+        "global_stop": {
+            "active": stop_active,
+            "reason": meta.get("reason", "") if stop_active else "",
+            "set_at": meta.get("set_at") if stop_active else None,
+            "cleared_at": meta.get("cleared_at"),
+        },
+        "active": {
+            "agent_runs": active_run_ids(),
+            "workflow_runs": active_workflow_run_ids(),
+        },
+        "counts": _counts(),
+        "controls": _controls(),
+        "notes": [
+            "Only capabilities marked IMPLEMENTED or IMPLEMENTED AND VERIFIED are active.",
+            "Blocked and not-implemented controls are listed so gaps are visible rather than hidden.",
+        ],
+    }
+
+
+def list_audit_logs(
+    *,
+    action: str | None = None,
+    limit: int = 200,
+    before_id: int | None = None,
+) -> list[dict[str, Any]]:
+    limit = max(1, min(limit, 5000))
+    clauses: list[str] = []
+    params: list[Any] = []
+    if action:
+        clauses.append("action LIKE ? ESCAPE '\\'")
+        escaped = action.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        params.append(f"%{escaped}%")
+    if before_id is not None:
+        clauses.append("id < ?")
+        params.append(before_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    with get_connection() as connection:
+        rows = connection.execute(
+            f"SELECT id, actor, action, target, detail, created_at FROM audit_logs {where} ORDER BY id DESC LIMIT ?",
+            params,
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "actor": row["actor"],
+            "action": row["action"],
+            "target": row["target"],
+            "detail": row["detail"],
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
+
+
+def get_diagnostics() -> dict[str, Any]:
+    data_dir = get_data_dir()
+    database_path = get_database_path()
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": ok, "detail": detail})
+
+    writable = False
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        probe = data_dir / f".nexus-write-probe-{os.getpid()}"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        writable = True
+    except OSError as exc:
+        add("data_dir_writable", False, f"Data directory is not writable: {exc}")
+    if writable:
+        add("data_dir_writable", True, "Data directory is writable.")
+
+    sqlite_version = sqlite3.sqlite_version
+    fts5 = False
+    db_integrity = "unknown"
+    try:
+        with get_connection() as connection:
+            row = connection.execute("PRAGMA quick_check").fetchone()
+            db_integrity = str(row[0]) if row else "unknown"
+            try:
+                connection.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.fts_probe USING fts5(x)")
+                fts5 = True
+                connection.execute("DROP TABLE temp.fts_probe")
+            except sqlite3.OperationalError:
+                fts5 = False
+    except sqlite3.Error as exc:
+        db_integrity = f"error: {exc}"
+    add("database_integrity", db_integrity == "ok", f"SQLite {sqlite_version}; quick_check: {truncate(db_integrity, 200)}")
+    add("sqlite_fts5", fts5, "FTS5 full-text indexing is available." if fts5 else "FTS5 is unavailable; memory/code search falls back to LIKE for memory and returns no code hits.")
+
+    vault_key_path = data_dir / "vault.key"
+    vault_exists = vault_key_path.exists()
+    vault_mode_ok = True
+    if vault_exists:
+        try:
+            vault_mode_ok = (vault_key_path.stat().st_mode & 0o077) == 0
+        except OSError:
+            vault_mode_ok = False
+    add("vault_key", vault_exists and vault_mode_ok, "Vault key exists with owner-only permissions." if vault_exists and vault_mode_ok else ("Vault key exists but permissions are broader than 0600." if vault_exists else "Vault key is created on first credential save."))
+
+    sandbox = detect_sandbox()
+    add("terminal_sandbox", bool(sandbox["available"]), sandbox["reason"] if not sandbox["available"] else f"{sandbox['tool']} probe succeeded.")
+
+    disk = shutil.disk_usage(str(data_dir))
+    free_mb = disk.free // (1024 * 1024)
+    add("storage", free_mb >= 50, f"{free_mb} MB free.")
+
+    credentials = list_credentials()
+    with get_connection() as connection:
+        projects = connection.execute("SELECT COUNT(*) AS count FROM projects").fetchone()["count"]
+        provider_enabled = connection.execute("SELECT COUNT(*) AS count FROM provider_configs WHERE enabled = 1").fetchone()["count"]
+        db_size = database_path.stat().st_size if database_path.exists() else 0
+
+    return {
+        "generated_at": utc_now(),
+        "runtime": {
+            "app_version": settings.version,
+            "python": sys.version.split()[0],
+            "platform": sys.platform,
+            "machine": platform.machine(),
+        },
+        "paths": {
+            "data_dir": str(data_dir),
+            "database": str(database_path),
+            "database_bytes": db_size,
+        },
+        "checks": checks,
+        "summary": {
+            "projects": projects,
+            "enabled_providers": provider_enabled,
+            "stored_credentials": len(credentials),
+            "sandbox_available": bool(sandbox["available"]),
+            "global_stop": is_global_stop(),
+        },
+    }
+
+
+async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
+    clean_reason = truncate(" ".join(reason.split()), 300) or "Manual emergency stop from Security Center."
+    set_setting(STOP_KEY, True)
+    set_setting(STOP_META_KEY, {"reason": clean_reason, "set_at": utc_now()})
+    with get_connection() as connection:
+        record_audit(connection, "security.stop_all", "runtime", clean_reason)
+    chat_cancelled = cancel_all_chat_streams()
+    terminal_stopped = terminate_active_terminals()
+    workflow_cancelled = await cancel_all_workflow_runs()
+    run_cancelled = await cancel_all_runs()
+    return {
+        "stopped": {
+            "agent_runs": run_cancelled,
+            "workflow_runs": workflow_cancelled,
+            "chat_streams": chat_cancelled,
+            "terminal_processes": terminal_stopped,
+        },
+        "overview": get_security_overview(),
+    }
+
+
+def clear_global_stop() -> dict[str, Any]:
+    previously_active = is_global_stop()
+    meta = get_setting(STOP_META_KEY, {}) or {}
+    set_setting(STOP_KEY, False)
+    meta["cleared_at"] = utc_now()
+    set_setting(STOP_META_KEY, meta)
+    with get_connection() as connection:
+        record_audit(connection, "security.stop_all.clear", "runtime", f"previously_active={previously_active}")
+    return get_security_overview()
+
+
+async def runtime_capabilities_snapshot() -> dict[str, Any]:
+    sandbox = detect_sandbox()
+    backup = backup_status()
+    with get_connection() as connection:
+        providers_enabled = connection.execute("SELECT COUNT(*) AS count FROM provider_configs WHERE enabled = 1").fetchone()["count"]
+    return {
+        "providers_enabled": providers_enabled,
+        "sandbox_available": bool(sandbox["available"]),
+        "sandbox_reason": sandbox["reason"],
+        "terminal_supported": bool(sandbox["available"]),
+        "backup_auto_enabled": backup["settings"]["auto_enabled"],
+        "global_stop": is_global_stop(),
+        "secret_redaction": True,
+        "backup_free_bytes": backup["disk"]["free_bytes"],
+    }

@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.providers.http import set_transport_override
+
+from .conftest import (
+    configure_mock_provider,
+    create_project,
+    openai_chat_response,
+    openai_models_response,
+)
+
+
+def test_router_defaults_are_local_first_and_policy_driven(client: TestClient) -> None:
+    response = client.get("/api/v1/router/settings")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["local_first"] is True
+    assert body["preferred_providers"] == []
+    assert body["allowed_providers"] is None
+    assert body["blocked_providers"] == []
+    assert body["allowed_models"] is None
+    assert body["blocked_models"] == []
+    assert body["require_tested_providers"] is False
+
+    updated = client.put(
+        "/api/v1/router/settings",
+        json={
+            "local_first": False,
+            "preferred_providers": ["openai_compatible"],
+            "blocked_models": ["gpt-4"],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["local_first"] is False
+    assert updated.json()["preferred_providers"] == ["openai_compatible"]
+    assert updated.json()["blocked_models"] == ["gpt-4"]
+
+    invalid = client.put("/api/v1/router/settings", json={"blocked_providers": "openai"})
+    assert invalid.status_code == 422
+
+    invalid_bool = client.put("/api/v1/router/settings", json={"local_first": "maybe"})
+    assert invalid_bool.status_code == 422
+
+
+def test_router_blocks_models_and_requires_eligible_candidates(
+    client: TestClient,
+) -> None:
+    configure_mock_provider(client)
+    client.put("/api/v1/router/settings", json={"blocked_models": ["mock-model"]})
+
+    selection = client.post("/api/v1/router/select", json={"task_type": "coding"})
+    assert selection.status_code == 200
+    body = selection.json()
+    assert body["selected"] is None
+    assert any(item["reason"] == "Model is blocked." for item in body["rejected"])
+    assert body["error"]
+
+    client.put("/api/v1/router/settings", json={"blocked_models": []})
+    allowed = client.post("/api/v1/router/select", json={"task_type": "coding"})
+    assert allowed.status_code == 200
+    selected = allowed.json()["selected"]
+    assert selected["provider_id"] == "openai_compatible"
+    assert selected["model"] == "mock-model"
+    assert selected["classification"] == "local"
+    assert selected["score"] > 0
+
+    manual = client.post(
+        "/api/v1/router/select",
+        json={"manual_provider": "openai_compatible", "manual_model": "mock-model"},
+    )
+    assert manual.json()["manual"] is True
+    assert manual.json()["selected"]["model"] == "mock-model"
+
+    incomplete_manual = client.post(
+        "/api/v1/router/select", json={"manual_provider": "openai_compatible"}
+    )
+    assert incomplete_manual.json()["selected"] is None
+    assert incomplete_manual.json()["manual"] is True
+
+
+def test_provider_configuration_enforces_key_and_ssrf_rules(
+    client: TestClient,
+) -> None:
+    needs_key = client.put("/api/v1/providers/openai", json={"enabled": True})
+    assert needs_key.status_code == 400
+    assert "api key" in needs_key.json()["detail"].lower()
+
+    metadata = client.put(
+        "/api/v1/providers/openai_compatible",
+        json={"base_url": "http://169.254.169.254/v1"},
+    )
+    assert metadata.status_code == 400
+
+    plain_http = client.put(
+        "/api/v1/providers/openai_compatible",
+        json={"base_url": "http://example.com/v1"},
+    )
+    assert plain_http.status_code == 400
+    assert "https" in plain_http.json()["detail"].lower()
+
+    credentials = client.put(
+        "/api/v1/providers/openai_compatible",
+        json={
+            "enabled": True,
+            "base_url": "https://8.8.8.8/v1",
+            "default_model": "remote-model",
+            "api_key": "sk-remote1234567890abcdef",
+        },
+    )
+    assert credentials.status_code == 200, credentials.text
+    provider = credentials.json()
+    assert provider["requires_paid_opt_in"] is True
+    assert provider["config"]["enabled"] is True
+
+    gated = client.post("/api/v1/router/select", json={"task_type": "general"})
+    assert gated.json()["selected"] is None
+    assert any(
+        "paid usage opt-in" in item["reason"].lower() for item in gated.json()["rejected"]
+    )
+
+    opted_in = client.put(
+        "/api/v1/providers/openai_compatible", json={"paid_opt_in": True}
+    )
+    assert opted_in.status_code == 200
+    allowed = client.post("/api/v1/router/select", json={"task_type": "general"})
+    selected = allowed.json()["selected"]
+    assert selected is not None
+    assert selected["provider_id"] == "openai_compatible"
+    assert selected["model"] == "remote-model"
+    assert selected["classification"] == "unknown"
+
+
+def test_provider_test_and_discovery_use_mocked_transport(client: TestClient) -> None:
+    configure_mock_provider(client)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/models")
+        return httpx.Response(200, json=openai_models_response())
+
+    set_transport_override(httpx.MockTransport(handler))
+
+    tested = client.post("/api/v1/providers/openai_compatible/test")
+    assert tested.status_code == 200, tested.text
+    body = tested.json()
+    assert body["ok"] is True
+    assert body["status"] == "connected"
+    assert body["model_count"] == 1
+    assert body["models"][0]["id"] == "mock-model"
+    assert "tools" in body["models"][0]["capabilities"]
+
+    discovered = client.post("/api/v1/providers/openai_compatible/discover")
+    assert discovered.status_code == 200
+    assert discovered.json()["count"] == 1
+
+    listed = client.get("/api/v1/providers")
+    assert listed.status_code == 200
+    by_id = {item["id"]: item for item in listed.json()}
+    assert by_id["openai_compatible"]["config"]["last_test_status"] == "connected"
+    assert by_id["openai_compatible"]["classification"] == "local"
+    assert by_id["openai_compatible"]["configured"] is True
+
+    unknown = client.get("/api/v1/providers/not-a-provider")
+    assert unknown.status_code == 404
+
+    async def failing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": {"message": "bad key"}})
+
+    set_transport_override(httpx.MockTransport(failing))
+    failed = client.post("/api/v1/providers/openai_compatible/test")
+    assert failed.status_code == 200
+    assert failed.json()["ok"] is False
+    assert failed.json()["status"] == "error"
+
+
+def test_usage_summary_and_budget_gate_model_calls(client: TestClient) -> None:
+    project = create_project(client, "Budget Project")
+    configure_mock_provider(client)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=openai_chat_response("budgeted reply"))
+
+    set_transport_override(httpx.MockTransport(handler))
+
+    chat = client.post("/api/v1/chats", json={"project_id": project["id"]})
+    chat_id = chat.json()["id"]
+    sent = client.post(f"/api/v1/chats/{chat_id}/messages", json={"content": "hello"})
+    assert sent.status_code == 200, sent.text
+
+    usage = client.get("/api/v1/usage", params={"project_id": project["id"]})
+    assert usage.status_code == 200
+    totals = usage.json()["totals"]
+    assert totals["calls"] == 1
+    assert totals["prompt_tokens"] == 10
+    assert totals["completion_tokens"] == 5
+    assert totals["total_tokens"] == 15
+    assert totals["estimated_token_calls"] == 0
+    assert usage.json()["by_provider_model"][0]["provider_id"] == "openai_compatible"
+
+    set_budget = client.put(
+        "/api/v1/usage/budgets",
+        json={"scope": "project", "scope_id": project["id"], "limit_usd": 0.0},
+    )
+    assert set_budget.status_code == 200, set_budget.text
+
+    check = client.get("/api/v1/usage/check", params={"project_id": project["id"]})
+    assert check.status_code == 200
+    check_body = check.json()
+    assert check_body["allowed"] is False
+    assert "exhausted" in check_body["reason"]
+    assert check_body["remaining_usd"] is not None
+
+    blocked_select = client.post(
+        "/api/v1/router/select",
+        json={"task_type": "chat", "project_id": project["id"]},
+    )
+    assert blocked_select.json()["selected"] is None
+
+    blocked_message = client.post(
+        f"/api/v1/chats/{chat_id}/messages", json={"content": "should be blocked"}
+    )
+    assert blocked_message.status_code == 503
+    assert "exhausted" in blocked_message.json()["detail"].lower()
+
+    removed = client.delete(
+        "/api/v1/usage/budgets",
+        params={"scope": "project", "scope_id": project["id"]},
+    )
+    assert removed.status_code == 200
+    assert removed.json()["deleted"] is True
+
+    after = client.get("/api/v1/usage/check", params={"project_id": project["id"]})
+    assert after.json()["allowed"] is True
+
+    invalid_scope = client.put(
+        "/api/v1/usage/budgets", json={"scope": "team", "scope_id": "x"}
+    )
+    assert invalid_scope.status_code == 422
+
+    budgets = client.get("/api/v1/usage/budgets")
+    assert budgets.status_code == 200
+    assert all(item["scope"] != "project" for item in budgets.json()["budgets"])

@@ -10,6 +10,57 @@ from fastapi import APIRouter, Request
 from app.core.config import settings
 
 router = APIRouter(prefix="/api/v1")
+API_VERSION = "2026.12-local"
+
+
+def _capability_matrix() -> list[dict[str, Any]]:
+    from app.terminal.service import detect_sandbox
+
+    sandbox = detect_sandbox()
+    return [
+        {"id": "health_check", "name": "Health check", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "GET /api/v1/health reports liveness and version."},
+        {"id": "runtime_status", "name": "Runtime status", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "Local loopback runtime status with uptime."},
+        {"id": "crash_recovery", "name": "Startup crash recovery", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "Runs and workflow runs left queued/running by a killed process are failed on the next startup with an audit entry and honest runtime-restart error; pending workflow-gate approvals expire; workflow runs paused awaiting approval stay resumable after restart. Covered by tests."},
+        {"id": "loopback_binding", "name": "Loopback-only binding", "state": "IMPLEMENTED", "group": "Security", "detail": "The runtime refuses non-loopback host binding."},
+        {"id": "sqlite_migrations", "name": "SQLite migrations", "state": "IMPLEMENTED", "group": "Runtime", "detail": "Ordered SQL migrations with FTS5 tables, applied exactly once."},
+        {"id": "projects", "name": "Project management", "state": "IMPLEMENTED", "group": "Workspace", "detail": "Create, list, and read local projects with workspace folders."},
+        {"id": "workspace", "name": "Workspace file operations", "state": "IMPLEMENTED", "group": "Workspace", "detail": "List, read, write with SHA-256 preconditions, search, create directories, and approval-gated delete/rename."},
+        {"id": "providers", "name": "AI provider connections", "state": "IMPLEMENTED BUT UNVERIFIED", "group": "AI", "detail": "Nine provider specifications with OpenAI-compatible, Ollama, Anthropic, and Gemini adapters. Automated tests use mocked HTTP transports; live third-party calls require your own keys and have not been exercised by the developer."},
+        {"id": "credential_vault", "name": "Encrypted credential vault", "state": "IMPLEMENTED AND VERIFIED", "group": "Security", "detail": "AES-256-GCM at-rest storage; keys are never returned by the API, only masked hints."},
+        {"id": "model_router", "name": "Model router", "state": "IMPLEMENTED AND VERIFIED", "group": "AI", "detail": "Deterministic scoring by task type, capabilities, allow/deny rules, budgets, paid opt-in, and local/free preference. No hidden LLM routing."},
+        {"id": "usage_budgets", "name": "Usage accounting and budgets", "state": "IMPLEMENTED AND VERIFIED", "group": "AI", "detail": "Token/cost events, estimated-cost flags, and global/project/task budgets that block calls before they exceed limits."},
+        {"id": "chats", "name": "Persistent streaming chats", "state": "IMPLEMENTED AND VERIFIED", "group": "AI", "detail": "Searchable chat history, SSE streaming through the router, stop generation, regeneration, and chat-to-run handoff."},
+        {"id": "agents", "name": "Specialist AI agents", "state": "IMPLEMENTED AND VERIFIED", "group": "AI", "detail": "Ten specialist roles execute via the routed model runtime with strict JSON contracts, persisted runs, and redacted outputs. Mocked in tests only."},
+        {"id": "orchestrator", "name": "Autonomous multi-agent runs", "state": "IMPLEMENTED AND VERIFIED", "group": "AI", "detail": "Deterministic planner waves, dependency-aware sequential execution, persisted task events, cancellation, proposals, run memory, and reports. Mocked in tests only."},
+        {"id": "proposals", "name": "Reviewable change proposals", "state": "IMPLEMENTED AND VERIFIED", "group": "Workspace", "detail": "Agent file changes are stored as proposals with unified diff preview, base-hash conflict detection, and approval-gated apply. Nothing is auto-written."},
+        {"id": "approvals", "name": "Explicit approval system", "state": "IMPLEMENTED AND VERIFIED", "group": "Security", "detail": "Single-use approvals bound to kind, subject, and exact payload for destructive, paid, terminal, MCP, credential, workflow, and restore actions."},
+        {"id": "memory", "name": "Project memory and code index", "state": "IMPLEMENTED AND VERIFIED", "group": "Knowledge", "detail": "FTS5 project memory with notes/reports/decisions, incremental codebase indexing, search, export, and per-project deletion."},
+        {"id": "workflows", "name": "Reusable workflows", "state": "IMPLEMENTED AND VERIFIED", "group": "Automation", "detail": "Agent, condition, approval-gate, and command steps with persisted state, interval schedules, pause/resume on approvals, cancellation, and honest limitation notes."},
+        {"id": "terminal", "name": "Sandboxed terminal", "state": "IMPLEMENTED AND VERIFIED" if sandbox["available"] else "BLOCKED ON THIS HOST", "group": "Automation", "detail": sandbox["available"] and "Bubblewrap isolation with project-only writes, no network, timeouts, output limits, and approval gating." or sandbox["reason"]},
+        {"id": "backups", "name": "Local backups and restore", "state": "IMPLEMENTED AND VERIFIED", "group": "Data", "detail": "Consistent SQLite + workspace archives, optional AES-GCM passphrase encryption, checksum/integrity verification, automatic backups with retention, and approval-gated scoped restore with a pre-restore safety backup."},
+        {"id": "tools", "name": "Tool manifests and permissions", "state": "IMPLEMENTED AND VERIFIED", "group": "Automation", "detail": "Per-role and per-project allow/deny overrides; read-only tools by default; builders may only propose changes."},
+        {"id": "mcp_stdio", "name": "MCP local stdio servers", "state": "IMPLEMENTED BUT UNVERIFIED", "group": "Tools", "detail": "Configure local stdio MCP servers, approve discovery, inspect tools, and approve individual tool calls over newline JSON-RPC. Verified against a mock MCP server in tests; real third-party MCP servers are untested. HTTP transport is not implemented."},
+        {"id": "github_read_only", "name": "GitHub read-only connection", "state": "IMPLEMENTED BUT UNVERIFIED", "group": "Connections", "detail": "Personal access token validation, profile, and repository listing. Mocked in tests; live GitHub calls need network access and a real token."},
+        {"id": "security_center", "name": "Security Center and audit log", "state": "IMPLEMENTED AND VERIFIED", "group": "Security", "detail": "Control inventory, diagnostics, redacted audit log with export, and global emergency stop for agents, workflows, chats, and terminals."},
+        {"id": "cli", "name": "Local CLI", "state": "IMPLEMENTED", "group": "Runtime", "detail": "nexus-runtime start/status/stop/doctor/init/update/uninstall commands; uninstall preserves data unless explicitly purged."},
+    ]
+
+
+NOT_IMPLEMENTED = [
+    "remote_access_and_tunnels",
+    "multi_user_accounts_and_rbac",
+    "full_disk_encryption",
+    "git_commit_push_or_pr_operations",
+    "auto_commit_or_push",
+    "auto_deploy_github_vercel_netlify_cloudflare_supabase_firebase",
+    "mcp_http_transport",
+    "browser_preview_sandbox",
+    "desktop_packaging_installer",
+    "automated_agent_tool_call_loop_beyond_proposals",
+    "terminal_interactive_shell_and_streaming",
+    "computer_use",
+    "plugin_marketplace_or_untrusted_extensions",
+]
 
 
 @router.get("/health", tags=["system"])
@@ -33,6 +84,8 @@ async def runtime_status(request: Request) -> dict[str, Any]:
 
         uptime_seconds = round(max(0.0, time.monotonic() - started_at), 3)
 
+    recovered = getattr(request.app.state, "recovered", None) or {"runs": 0, "workflow_runs": 0}
+
     return {
         "status": "running",
         "mode": "local",
@@ -40,36 +93,22 @@ async def runtime_status(request: Request) -> dict[str, Any]:
         "port": settings.port,
         "version": settings.version,
         "uptime_seconds": uptime_seconds,
+        "recovered": recovered,
     }
 
 
 @router.get("/capabilities", tags=["system"])
 async def capabilities() -> dict[str, Any]:
-    """List only capabilities implemented by this runtime foundation."""
+    """Truthful capability matrix with implemented, unverified, blocked, and missing features."""
+    matrix = _capability_matrix()
+    blocked = [item["id"] for item in matrix if item["state"] == "BLOCKED ON THIS HOST"]
+    implemented = [item["id"] for item in matrix if item["state"] != "BLOCKED ON THIS HOST"]
     return {
-        "implemented": [
-            "health_check",
-            "runtime_status",
-            "loopback_binding",
-            "host_header_validation",
-            "restricted_cors",
-            "sqlite_migrations",
-            "project_create",
-            "project_list",
-            "project_read",
-            "project_file_list",
-            "project_file_read",
-            "workspace_file_write",
-        ],
-        "not_implemented": [
-            "project_update_and_delete",
-            "workspace_file_delete",
-            "terminal_execution",
-            "ai_provider_adapters",
-            "model_routing",
-            "task_orchestration",
-            "agent_execution",
-            "memory",
-            "backup_and_restore",
-        ],
+        "api_version": API_VERSION,
+        "version": settings.version,
+        "implemented": implemented,
+        "blocked": blocked,
+        "not_implemented": NOT_IMPLEMENTED,
+        "capabilities": matrix,
+        "legacy_lists_note": "The `implemented` list names every capability that exists in code; inspect each item's `state` for verification level and `blocked` items for host limitations.",
     }

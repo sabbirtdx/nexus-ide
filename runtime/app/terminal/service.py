@@ -1,0 +1,401 @@
+"""Approval-gated terminal execution inside a bubblewrap sandbox.
+
+The runtime never falls back to a host shell. If bubblewrap or user namespaces are
+unavailable, execution is refused with an explicit capability error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from app.approvals.service import ApprovalError, consume_approval
+from app.core.audit import record_audit
+from app.core.utils import new_id, truncate, utc_now
+from app.database.connection import get_connection
+from app.projects.service import ProjectNotFoundError, get_project
+from app.workspace.service import project_workspace_root
+
+MAX_COMMAND_LENGTH = 4000
+MAX_TIMEOUT_SECONDS = 300
+MAX_OUTPUT_CHARS = 200_000
+APPROVAL_KIND = "terminal_command"
+SANDBOX_TOOL = "bwrap"
+
+_probe_cache: tuple[float, dict[str, Any]] | None = None
+_active_processes: dict[str, asyncio.subprocess.Process] = {}
+
+
+class TerminalError(Exception):
+    """Raised for invalid terminal requests."""
+
+
+class SandboxUnavailableError(TerminalError):
+    """Raised when no safe sandbox is available on this host."""
+
+
+class TerminalApprovalRequiredError(TerminalError):
+    """Raised when execution is attempted without an approval."""
+
+
+@dataclass(slots=True)
+class SandboxInfo:
+    tool: str
+    available: bool
+    reason: str
+    architecture: str
+    probe_command: list[str]
+
+
+def _probe_bubblewrap(bwrap_path: str) -> tuple[bool, str]:
+    true_binary = shutil.which("true")
+    if not true_binary:
+        for candidate in ("/system/bin/true", "/usr/bin/true", "/bin/true"):
+            if os.path.exists(candidate):
+                true_binary = candidate
+                break
+    if not true_binary:
+        return False, "Cannot locate a 'true' binary to probe bubblewrap."
+    probe = [
+        bwrap_path,
+        "--die-with-parent",
+        "--unshare-all",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--",
+        true_binary,
+    ]
+    try:
+        completed = subprocess.run(probe, capture_output=True, text=True, timeout=6)
+    except subprocess.TimeoutExpired:
+        return False, "bubblewrap probe timed out."
+    except OSError as exc:
+        return False, f"bubblewrap probe could not start: {exc}"
+    if completed.returncode == 0:
+        return True, ""
+    detail = (completed.stderr or completed.stdout or "").strip()
+    return False, truncate(detail, 400) or f"bubblewrap probe exited with code {completed.returncode}."
+
+
+def detect_sandbox(*, force: bool = False) -> dict[str, Any]:
+    global _probe_cache
+    now = time.monotonic()
+    if not force and _probe_cache is not None and now - _probe_cache[0] < 30:
+        return dict(_probe_cache[1])
+    bwrap_path = shutil.which(SANDBOX_TOOL)
+    if not bwrap_path:
+        info = {
+            "tool": SANDBOX_TOOL,
+            "available": False,
+            "reason": (
+                "bubblewrap (bwrap) was not found on PATH. NEXUS IDE requires bubblewrap for "
+                "sandboxed terminal commands and will not execute commands directly on the host."
+            ),
+            "architecture": os.uname().machine if hasattr(os, "uname") else "unknown",
+            "network": "denied",
+            "filesystem": "project-scoped when available",
+            "fallback_to_host": False,
+        }
+    else:
+        ok, reason = _probe_bubblewrap(bwrap_path)
+        info = {
+            "tool": SANDBOX_TOOL,
+            "available": ok,
+            "reason": "" if ok else f"bubblewrap is installed but user namespaces are unavailable: {reason}",
+            "architecture": os.uname().machine if hasattr(os, "uname") else "unknown",
+            "network": "denied",
+            "filesystem": "project-scoped when available",
+            "fallback_to_host": False,
+        }
+    _probe_cache = (now, info)
+    return dict(info)
+
+
+def get_terminal_status() -> dict[str, Any]:
+    sandbox = detect_sandbox()
+    return {
+        "supported": sandbox["available"],
+        "status": "available" if sandbox["available"] else "blocked",
+        "approval_required": True,
+        "fallback_to_host": False,
+        "sandbox": sandbox,
+        "capabilities": {
+            "execute": sandbox["available"],
+            "streaming_output": False,
+            "interactive_shell": False,
+            "network_access": False,
+        },
+        "blocked_reason": sandbox["reason"] if not sandbox["available"] else "",
+        "requirements": ["bubblewrap (bwrap) binary", "Linux user namespaces enabled"],
+    }
+
+
+def _validate_command(command: str) -> str:
+    cleaned = command.strip()
+    if not cleaned:
+        raise TerminalError("Command cannot be empty.")
+    if len(cleaned) > MAX_COMMAND_LENGTH:
+        raise TerminalError(f"Command must be {MAX_COMMAND_LENGTH} characters or fewer.")
+    if "\x00" in cleaned:
+        raise TerminalError("Command contains invalid characters.")
+    return cleaned
+
+
+def _validate_timeout(timeout_seconds: Any) -> int:
+    try:
+        value = int(timeout_seconds)
+    except (TypeError, ValueError) as exc:
+        raise TerminalError("timeout_seconds must be an integer.") from exc
+    if value < 1 or value > MAX_TIMEOUT_SECONDS:
+        raise TerminalError(f"timeout_seconds must be between 1 and {MAX_TIMEOUT_SECONDS}.")
+    return value
+
+
+def build_approval_payload(project_id: str, command: str, timeout_seconds: int = 30) -> dict[str, Any]:
+    return {
+        "project_id": project_id,
+        "command": _validate_command(command),
+        "timeout_seconds": _validate_timeout(timeout_seconds),
+    }
+
+
+def build_bwrap_command(
+    project_root: str,
+    command: str,
+    *,
+    bwrap_path: str | None = None,
+) -> list[str]:
+    """Build a bubblewrap invocation granting access only to the project and runtime prefixes."""
+    executable = bwrap_path or shutil.which(SANDBOX_TOOL) or SANDBOX_TOOL
+    prefix = sys.prefix
+    args: list[str] = [
+        executable,
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-all",
+        "--cap-drop",
+        "ALL",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ]
+    for read_only in ("/system", "/apex", "/linkerconfig", "/product", "/odm", prefix):
+        if os.path.exists(read_only):
+            args.extend(["--ro-bind", read_only, read_only])
+    args.extend(["--bind", project_root, project_root, "--chdir", project_root])
+    args.append("--clearenv")
+    args.extend(["--setenv", "HOME", project_root])
+    args.extend(["--setenv", "PATH", f"{prefix}/bin:/system/bin:/usr/bin:/bin"])
+    args.extend(["--setenv", "TERM", "dumb"])
+    args.extend(["--setenv", "LANG", "C.UTF-8"])
+    shell = f"{prefix}/bin/sh" if os.path.exists(f"{prefix}/bin/sh") else (shutil.which("sh") or "/bin/sh")
+    args.extend(["--", shell, "-c", command])
+    return args
+
+
+def _run_from_row(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "project_id": row["project_id"],
+        "command": row["command"],
+        "status": row["status"],
+        "approval_id": row["approval_id"],
+        "sandbox": row["sandbox"],
+        "exit_code": row["exit_code"],
+        "stdout": row["stdout"],
+        "stderr": row["stderr"],
+        "timed_out": bool(row["timed_out"]),
+        "duration_ms": row["duration_ms"],
+        "error": row["error"],
+        "created_at": row["created_at"],
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
+
+
+def list_terminal_runs(project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    limit = max(1, min(limit, 100))
+    with get_connection() as connection:
+        if project_id:
+            rows = connection.execute(
+                "SELECT * FROM terminal_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?",
+                (project_id, limit),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM terminal_runs ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+    return [_run_from_row(row) for row in rows]
+
+
+def get_terminal_run(run_id: str) -> dict[str, Any]:
+    with get_connection() as connection:
+        row = connection.execute("SELECT * FROM terminal_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None:
+        raise TerminalError("Terminal run not found.")
+    return _run_from_row(row)
+
+
+def terminate_active_terminals() -> int:
+    """Force-stop any running sandboxed terminal processes (used by global emergency stop)."""
+    terminated = 0
+    for process in list(_active_processes.values()):
+        if process.returncode is not None:
+            continue
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+            terminated += 1
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                process.kill()
+                terminated += 1
+            except ProcessLookupError:
+                pass
+    return terminated
+
+
+async def _execute_sandboxed(project_root: str, command: str, timeout_seconds: int, run_id: str | None = None) -> dict[str, Any]:
+    argv = build_bwrap_command(project_root, command)
+    started = time.monotonic()
+    process = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=project_root,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    if run_id:
+        _active_processes[run_id] = process
+    timed_out = False
+    try:
+        stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+    except asyncio.TimeoutError:
+        timed_out = True
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        try:
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=5)
+        except asyncio.TimeoutError:
+            stdout_bytes, stderr_bytes = b"", b""
+    if run_id:
+        _active_processes.pop(run_id, None)
+    duration_ms = int((time.monotonic() - started) * 1000)
+    stdout = stdout_bytes.decode("utf-8", errors="replace")[:MAX_OUTPUT_CHARS]
+    stderr = stderr_bytes.decode("utf-8", errors="replace")[:MAX_OUTPUT_CHARS]
+    return {
+        "exit_code": process.returncode,
+        "stdout": stdout,
+        "stderr": stderr,
+        "timed_out": timed_out,
+        "duration_ms": duration_ms,
+    }
+
+
+async def execute_command(
+    project_id: str,
+    command: str,
+    *,
+    timeout_seconds: int = 30,
+    approval_id: str | None = None,
+) -> dict[str, Any]:
+    from app.core.settings import get_setting
+
+    if get_setting("system.global_stop", False):
+        raise TerminalError("Global emergency stop is active. Resume execution in Security Center before running commands.")
+    clean_command = _validate_command(command)
+    clean_timeout = _validate_timeout(timeout_seconds)
+    try:
+        project = get_project(project_id)
+    except ProjectNotFoundError as exc:
+        raise TerminalError(f"Project not found: {project_id}") from exc
+    if not approval_id:
+        raise TerminalApprovalRequiredError(
+            "Terminal commands require explicit approval. Create an approval with kind 'terminal_command' "
+            "and payload {project_id, command, timeout_seconds}, approve it, then execute with approval_id."
+        )
+    payload = build_approval_payload(project_id, clean_command, clean_timeout)
+    sandbox = detect_sandbox()
+    if not sandbox["available"]:
+        raise SandboxUnavailableError(sandbox["reason"])
+    try:
+        consume_approval(approval_id, APPROVAL_KIND, project_id, payload)
+    except ApprovalError as exc:
+        raise TerminalApprovalRequiredError(str(exc)) from exc
+
+    try:
+        project_root = str(project_workspace_root(project["id"]))
+    except Exception as exc:
+        raise TerminalError(f"Project workspace is unavailable: {exc}") from exc
+
+    run_id = new_id()
+    now = utc_now()
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO terminal_runs (id, project_id, command, status, approval_id, sandbox, created_at, started_at)
+            VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
+            """,
+            (run_id, project_id, clean_command, approval_id, SANDBOX_TOOL, now, now),
+        )
+        record_audit(connection, "terminal.execute.start", run_id, f"project={project_id} approval={approval_id} sandbox={SANDBOX_TOOL}")
+
+    try:
+        result = await _execute_sandboxed(project_root, clean_command, clean_timeout, run_id)
+        status = "timeout" if result["timed_out"] else ("completed" if result["exit_code"] == 0 else "failed")
+        error = ""
+        if result["timed_out"]:
+            error = f"Command exceeded the {clean_timeout}s timeout and was terminated."
+        elif result["exit_code"] != 0:
+            error = f"Command exited with code {result['exit_code']}."
+    except OSError as exc:
+        result = {
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": False,
+            "duration_ms": 0,
+        }
+        status = "failed"
+        error = f"Sandbox failed to start: {exc}"
+    finished = utc_now()
+    with get_connection() as connection:
+        connection.execute(
+            """
+            UPDATE terminal_runs SET status = ?, exit_code = ?, stdout = ?, stderr = ?, timed_out = ?,
+                duration_ms = ?, error = ?, finished_at = ? WHERE id = ?
+            """,
+            (
+                status,
+                result["exit_code"],
+                result["stdout"],
+                result["stderr"],
+                1 if result["timed_out"] else 0,
+                result["duration_ms"],
+                error,
+                finished,
+                run_id,
+            ),
+        )
+        record_audit(connection, "terminal.execute.finish", run_id, f"status={status} exit_code={result['exit_code']}")
+    return get_terminal_run(run_id)

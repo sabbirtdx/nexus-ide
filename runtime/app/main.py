@@ -2,18 +2,40 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
-from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.agents.routes import router as agents_router
 from app.api.routes import router
+from app.approvals.routes import router as approvals_router
+from app.backups.routes import router as backups_router
+from app.backups.service import backup_scheduler_loop
+from app.chats.routes import router as chats_router
+from app.chats.service import cancel_all_chat_streams
+from app.connections.routes import router as connections_router
 from app.core.config import settings
 from app.database.connection import initialize_database
+from app.mcp.routes import router as mcp_router
+from app.memory.routes import router as memory_router
+from app.orchestrator.routes import router as orchestrator_router
+from app.orchestrator.service import cancel_all_runs, recover_stale_runs
 from app.projects.routes import router as projects_router
+from app.proposals.routes import router as proposals_router
+from app.providers.routes import router as providers_router
+from app.router.routes import router as router_settings_router
+from app.security.routes import router as security_router
+from app.terminal.routes import router as terminal_router
+from app.terminal.service import terminate_active_terminals
+from app.tools.routes import router as tools_router
+from app.usage.routes import router as usage_router
+from app.workflows.routes import router as workflows_router
+from app.workflows.service import cancel_all_workflow_runs, recover_stale_workflow_runs, workflow_scheduler_loop
 from app.workspace.routes import router as workspace_router
 
 
@@ -21,15 +43,37 @@ from app.workspace.routes import router as workspace_router
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database()
     application.state.started_at = time.monotonic()
-    yield
+    application.state.recovered = {
+        "runs": recover_stale_runs(),
+        "workflow_runs": recover_stale_workflow_runs(),
+    }
+    stop_event = asyncio.Event()
+    application.state.stop_event = stop_event
+    background = [
+        asyncio.create_task(backup_scheduler_loop(stop_event), name="nexus-backup-scheduler"),
+        asyncio.create_task(workflow_scheduler_loop(stop_event), name="nexus-workflow-scheduler"),
+    ]
+    try:
+        yield
+    finally:
+        stop_event.set()
+        for task in background:
+            task.cancel()
+        with suppress(Exception):
+            await asyncio.gather(*background, return_exceptions=True)
+        with suppress(Exception):
+            cancel_all_chat_streams()
+            terminate_active_terminals()
+            await cancel_all_runs()
+            await cancel_all_workflow_runs()
 
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.version,
     description=(
-        "Local-first API foundation for NEXUS IDE. "
-        "Only implemented capabilities are exposed as active features."
+        "Local-first runtime for NEXUS IDE. Capabilities are exposed only when implemented; "
+        "inspect /api/v1/capabilities for verification states and host blockers."
     ),
     docs_url="/docs",
     redoc_url=None,
@@ -45,13 +89,32 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["Accept", "Content-Type"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Content-Type", "Authorization"],
 )
 
-app.include_router(router)
-app.include_router(projects_router)
-app.include_router(workspace_router)
+for _router in (
+    router,
+    projects_router,
+    workspace_router,
+    approvals_router,
+    providers_router,
+    router_settings_router,
+    usage_router,
+    chats_router,
+    proposals_router,
+    tools_router,
+    memory_router,
+    orchestrator_router,
+    agents_router,
+    terminal_router,
+    backups_router,
+    workflows_router,
+    mcp_router,
+    connections_router,
+    security_router,
+):
+    app.include_router(_router)
 
 
 @app.get("/", include_in_schema=False)
@@ -60,4 +123,5 @@ async def root() -> dict[str, str]:
         "name": "NEXUS IDE Local Runtime",
         "docs": "/docs",
         "health": "/api/v1/health",
+        "capabilities": "/api/v1/capabilities",
     }

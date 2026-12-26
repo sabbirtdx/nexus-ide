@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.cli import cmd_doctor, cmd_init, cmd_start, cmd_status
+
+
+def test_tools_overview_lists_implemented_and_missing_tools(client: TestClient) -> None:
+    response = client.get("/api/v1/tools")
+    assert response.status_code == 200
+    body = response.json()
+    by_id = {tool["id"]: tool for tool in body["tools"]}
+    assert by_id["workspace.list"]["implemented"] is True
+    assert by_id["workspace.propose"]["requires_approval"] is True
+    assert by_id["terminal.execute"]["requires_approval"] is True
+    assert by_id["git.write"]["implemented"] is False
+    assert by_id["web.fetch"]["implemented"] is False
+    assert "terminal.execute" in body["approval_gated"]
+    assert "workspace.propose" in body["approval_gated"]
+    assert "agents cannot call them automatically" in body["mcp_note"]
+    assert "workspace.propose" in body["defaults"]["backend"]
+    assert "workspace.propose" not in body["defaults"]["planner"]
+    assert "frontend" in body["default_roles"]["workspace.propose"]
+    assert "backend" in body["default_roles"]["workspace.propose"]
+    assert "planner" not in body["default_roles"]["workspace.propose"]
+
+
+def test_tool_permission_overrides_allow_and_deny(client: TestClient) -> None:
+    granted = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.propose",
+            "permission": "allow",
+        },
+    )
+    assert granted.status_code == 201, granted.text
+    permission_id = granted.json()["id"]
+
+    check = client.post(
+        "/api/v1/tools/check",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.propose",
+            "permission": "allow",
+        },
+    )
+    assert check.status_code == 200
+    assert check.json()["allowed"] is True
+
+    denied = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.propose",
+            "permission": "deny",
+        },
+    )
+    assert denied.status_code == 201
+    assert denied.json()["id"] == permission_id
+
+    check_again = client.post(
+        "/api/v1/tools/check",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.propose",
+            "permission": "allow",
+        },
+    )
+    assert check_again.json()["allowed"] is False
+
+    revoked = client.delete(f"/api/v1/tools/permissions/{permission_id}")
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] is True
+
+    check_default = client.post(
+        "/api/v1/tools/check",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.propose",
+            "permission": "allow",
+        },
+    )
+    assert check_default.json()["allowed"] is False
+
+    missing_permission = client.delete(
+        "/api/v1/tools/permissions/00000000-0000-4000-8000-000000000000"
+    )
+    assert missing_permission.status_code == 200
+    assert missing_permission.json()["revoked"] is False
+
+
+def test_tool_permission_validation_rejects_unimplemented_and_unknown(
+    client: TestClient,
+) -> None:
+    unimplemented = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "git.write",
+            "permission": "allow",
+        },
+    )
+    assert unimplemented.status_code == 400
+    assert "not implemented" in unimplemented.json()["detail"].lower()
+
+    unknown_role = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "wizard",
+            "tool_name": "workspace.list",
+            "permission": "allow",
+        },
+    )
+    assert unknown_role.status_code == 400
+
+    bad_permission = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "agent_role",
+            "subject_id": "planner",
+            "tool_name": "workspace.list",
+            "permission": "maybe",
+        },
+    )
+    assert bad_permission.status_code == 422
+
+    bad_subject = client.post(
+        "/api/v1/tools/permissions",
+        json={
+            "subject_type": "everyone",
+            "subject_id": "planner",
+            "tool_name": "workspace.list",
+            "permission": "allow",
+        },
+    )
+    assert bad_subject.status_code == 422
+
+    permissions = client.get("/api/v1/tools/permissions")
+    assert permissions.status_code == 200
+    assert permissions.json()["permissions"] == []
+
+
+def test_cli_init_status_and_doctor(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+
+    init_code = cmd_init(argparse.Namespace())
+    assert init_code == 0
+    assert (tmp_path / "data" / "nexus.sqlite3").exists()
+    init_out = capsys.readouterr().out
+    assert "Initialized NEXUS IDE data directory" in init_out
+
+    status_code = cmd_status(argparse.Namespace(host="127.0.0.1", port=1))
+    assert status_code == 1
+    status_out = capsys.readouterr().out
+    status_payload = json.loads(status_out)
+    assert status_payload["running"] is False
+    assert status_payload["data_dir"] == str(tmp_path / "data")
+
+    doctor_code = cmd_doctor(argparse.Namespace(json=False))
+    doctor_out = capsys.readouterr().out
+    assert doctor_code == 0
+    assert "NEXUS IDE diagnostics" in doctor_out
+    assert "[PASS] data_dir_writable" in doctor_out
+    assert "[PASS] database_integrity" in doctor_out
+    assert "API keys" in doctor_out
+
+
+def test_cli_start_refuses_non_loopback_binding(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+
+    code = cmd_start(argparse.Namespace(host="0.0.0.0", port=8765, force=False))
+    assert code == 2
+    captured = capsys.readouterr()
+    assert "loopback" in captured.err.lower()
