@@ -257,6 +257,6 @@ This repository is no longer documentation-only. Sections 1–14 describe the in
 
 ### Not implemented (and not claimed)
 
-Remote access/tunnels, multi-user accounts/RBAC, full-disk encryption, automatic (unapproved) commit/push operations, auto-deploy to any cloud provider, browser preview sandbox, desktop packaging/installers, interactive streaming terminal shell, computer use, plugin marketplace.
+Remote access/tunnels, multi-user accounts/RBAC, full-disk encryption, automatic (unapproved) commit/push operations, auto-deploy to any cloud provider, browser preview sandbox, desktop packaging/installers, interactive streaming terminal shell, computer use, plugin marketplace, standalone diff viewer, project import, editor line numbers.
 
 As implementation grows, each status should be updated only with verifiable code, reproducible tests and documented platform evidence.

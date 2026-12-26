@@ -54,5 +54,8 @@ Project directories are created under the runtime's local workspace root.
 - Browser preview sandbox
 - Desktop packaging
 - Plugin marketplace
+- Standalone diff viewer
+- Project import
+- Editor line numbers
 
 UI pages for these areas render honest empty/unsupported states; they must not be represented as working features.
