@@ -86,6 +86,7 @@ async def runtime_status(request: Request) -> dict[str, Any]:
         uptime_seconds = round(max(0.0, time.monotonic() - started_at), 3)
 
     recovered = getattr(request.app.state, "recovered", None) or {"runs": 0, "workflow_runs": 0}
+    integrity = getattr(request.app.state, "integrity", None)
 
     return {
         "status": "running",
@@ -95,6 +96,7 @@ async def runtime_status(request: Request) -> dict[str, Any]:
         "version": settings.version,
         "uptime_seconds": uptime_seconds,
         "recovered": recovered,
+        "integrity": integrity,
     }
 
 

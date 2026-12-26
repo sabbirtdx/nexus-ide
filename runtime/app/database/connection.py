@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 
 def get_data_dir() -> Path:
@@ -40,6 +40,48 @@ def get_connection() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         connection.close()
+
+
+def migration_versions() -> list[int]:
+    migrations_dir = Path(__file__).parent / "migrations"
+    return sorted(int(path.name.split("_", maxsplit=1)[0]) for path in migrations_dir.glob("[0-9][0-9][0-9]_*.sql"))
+
+
+def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
+    """Check SQLite integrity and applied schema version on a read-only connection.
+
+    quick=True runs PRAGMA quick_check (fast, catches most corruption; used at
+    startup); quick=False runs the full PRAGMA integrity_check. Never writes.
+    """
+    database_path = get_database_path()
+    if not database_path.exists():
+        return {"ok": False, "detail": "Database file does not exist.", "schema_version": 0}
+    connection: sqlite3.Connection | None = None
+    try:
+        connection = sqlite3.connect(str(database_path), timeout=10)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only = ON")
+        pragma = "quick_check" if quick else "integrity_check"
+        row = connection.execute(f"PRAGMA {pragma}").fetchone()
+        detail = str(row[0]) if row else "unknown"
+        try:
+            version_row = connection.execute(
+                "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations"
+            ).fetchone()
+            schema_version = int(version_row["version"]) if version_row else 0
+        except sqlite3.Error:
+            schema_version = 0
+    except sqlite3.Error as exc:
+        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}", "schema_version": 0}
+    finally:
+        if connection is not None:
+            connection.close()
+    versions = migration_versions()
+    latest = versions[-1] if versions else 0
+    ok = detail.lower() == "ok" and schema_version == latest
+    if detail.lower() == "ok" and schema_version != latest:
+        detail = f"integrity ok but schema version {schema_version} is behind latest migration {latest}"
+    return {"ok": ok, "detail": detail[:500], "schema_version": schema_version}
 
 
 def initialize_database() -> None:

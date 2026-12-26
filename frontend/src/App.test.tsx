@@ -18,6 +18,7 @@ const OBJECT_ROUTES: Record<string, unknown> = {
     version: '0.1.0',
     uptime_seconds: 1,
     recovered: { runs: 0, workflow_runs: 0 },
+    integrity: { ok: true, detail: 'ok', schema_version: 5 },
   },
   '/api/v1/capabilities': {
     api_version: '2026.12-local',

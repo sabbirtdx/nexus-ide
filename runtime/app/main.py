@@ -22,7 +22,9 @@ from app.chats.routes import router as chats_router
 from app.chats.service import cancel_all_chat_streams
 from app.connections.routes import router as connections_router
 from app.core.config import settings
-from app.database.connection import initialize_database
+from app.database.connection import get_connection, initialize_database, verify_database_integrity
+from app.core.audit import record_audit
+from app.core.utils import truncate
 from app.mcp.routes import router as mcp_router
 from app.memory.routes import router as memory_router
 from app.orchestrator.routes import router as orchestrator_router
@@ -45,6 +47,15 @@ from app.workspace.routes import router as workspace_router
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database()
     application.state.started_at = time.monotonic()
+    application.state.integrity = verify_database_integrity(quick=True)
+    if not application.state.integrity["ok"]:
+        with get_connection() as connection:
+            record_audit(
+                connection,
+                "database.integrity_failed",
+                "database",
+                truncate(str(application.state.integrity["detail"]), 300),
+            )
     application.state.recovered = {
         "runs": recover_stale_runs(),
         "workflow_runs": recover_stale_workflow_runs(),

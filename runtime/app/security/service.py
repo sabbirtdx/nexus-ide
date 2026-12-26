@@ -16,7 +16,7 @@ from app.core.config import settings
 from app.core.settings import get_setting, set_setting
 from app.core.utils import redact_text, truncate, utc_now
 from app.core.vault import list_credentials
-from app.database.connection import get_connection, get_data_dir, get_database_path
+from app.database.connection import get_connection, get_data_dir, get_database_path, migration_versions
 from app.orchestrator.service import active_run_ids, cancel_all_runs
 from app.terminal.service import detect_sandbox, terminate_active_terminals
 from app.workflows.service import active_workflow_run_ids, cancel_all_workflow_runs
@@ -226,6 +226,25 @@ def get_diagnostics() -> dict[str, Any]:
     except sqlite3.Error as exc:
         db_integrity = f"error: {exc}"
     add("database_integrity", db_integrity == "ok", f"SQLite {sqlite_version}; quick_check: {truncate(db_integrity, 200)}")
+
+    try:
+        with get_connection() as connection:
+            applied_row = connection.execute(
+                "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations"
+            ).fetchone()
+            applied_version = int(applied_row["version"]) if applied_row else 0
+    except sqlite3.Error as exc:
+        applied_version = -1
+        add("schema_version", False, f"Could not read schema_migrations: {exc}")
+    else:
+        versions = migration_versions()
+        latest_version = versions[-1] if versions else 0
+        add(
+            "schema_version",
+            applied_version == latest_version,
+            f"Applied schema version {applied_version}; latest migration is {latest_version}.",
+        )
+
     add("sqlite_fts5", fts5, "FTS5 full-text indexing is available." if fts5 else "FTS5 is unavailable; memory/code search falls back to LIKE for memory and returns no code hits.")
 
     vault_key_path = data_dir / "vault.key"
