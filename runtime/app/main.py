@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.middleware import AccessTokenMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
@@ -42,6 +43,7 @@ from app.tools.routes import router as tools_router
 from app.usage.routes import router as usage_router
 from app.workflows.routes import router as workflows_router
 from app.workflows.service import cancel_all_workflow_runs, recover_stale_workflow_runs, workflow_scheduler_loop
+from app.web.static import ROOT_INFO, serve_web_ui
 from app.workspace.routes import router as workspace_router
 
 
@@ -144,11 +146,9 @@ for _router in (
     app.include_router(_router)
 
 
-@app.get("/", include_in_schema=False)
-async def root() -> dict[str, str]:
-    return {
-        "name": "NEXUS IDE Local Runtime",
-        "docs": "/docs",
-        "health": "/api/v1/health",
-        "capabilities": "/api/v1/capabilities",
-    }
+# Catch-all registered last: serves the built frontend bundle (SPA fallback,
+# strict CSP) when frontend/dist exists, otherwise the JSON root pointer. API
+# routes and the generated docs are matched before this handler.
+@app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def web_ui(full_path: str) -> Response:
+    return serve_web_ui(full_path)

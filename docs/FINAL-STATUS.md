@@ -6,7 +6,7 @@ Evidence recorded on the active branch `local-foundation` (2026-12-25–26). Eve
 
 | Suite | Result | Command |
 |---|---|---|
-| Backend pytest | **143 passed / 26 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
+| Backend pytest | **149 passed / 27 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
 | Frontend Vitest | **70 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
 | TypeScript | clean | `cd frontend && node node_modules/typescript/bin/tsc -b` |
 | Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2281 modules) |
@@ -45,7 +45,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 ### 1. Unit suites (already green)
 
 ```bash
-cd runtime && .venv/bin/python -m pytest -q          # 143 passed
+cd runtime && .venv/bin/python -m pytest -q          # 149 passed
 cd frontend && node node_modules/vitest/vitest.mjs run   # 70 passed
 cd frontend && node node_modules/typescript/bin/tsc -b
 cd frontend && node node_modules/vite/bin/vite.js build

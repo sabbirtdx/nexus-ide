@@ -57,6 +57,15 @@ http://127.0.0.1:5173
 - Override the runtime origin if you change ports:
   `VITE_NEXUS_RUNTIME_ORIGIN=http://127.0.0.1:PORT` before starting Vite.
 
+## 3b. Single-port mode (production bundle, no Vite)
+
+After `cd frontend && node node_modules/vite/bin/vite.js build`, the runtime serves the
+built website itself at **http://127.0.0.1:8765** (SPA fallback for deep links/refresh,
+hashed assets cached, strict CSP on the shell, unknown assets return JSON 404). Set
+`NEXUS_FRONTEND_DIST=/path/to/dist` to serve a different bundle. The API stays at
+`/api/v1/...` on the same origin, so the frontend's default runtime origin already
+matches. Use the Vite dev server (section 2/3) when you want HMR.
+
 ## 4. HMR (live reload)
 
 Vite dev server is used (not the production build), so editing any file under
@@ -87,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 143 tests, 26 modules
+# Backend: 149 tests, 26 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 70 tests, 10 files (includes route smoke for every top-level page)

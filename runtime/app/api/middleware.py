@@ -66,6 +66,20 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
+# Non-API GET/HEAD paths may serve the built frontend bundle (static code only,
+# no user data). Top-level browser navigation cannot attach a bearer header, so
+# the SPA shell and its assets stay reachable in remote mode; every /api call
+# still needs a valid token.
+_STATIC_GUARDED_ONLY = frozenset({"/docs", "/openapi.json", "/redoc"})
+
+
+def _is_public_static(request: Request) -> bool:
+    path = request.url.path
+    if request.method not in {"GET", "HEAD"}:
+        return False
+    if path.startswith("/api/") or path in _STATIC_GUARDED_ONLY:
+        return False
+    return True
 
 
 class AccessTokenMiddleware(BaseHTTPMiddleware):
@@ -81,6 +95,8 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next) -> Response:
         if request.method == "OPTIONS" or not token_enforcement_active():
+            return await call_next(request)
+        if _is_public_static(request):
             return await call_next(request)
         peer = request.client.host if request.client else ""
         if peer in LOOPBACK_PEERS:
