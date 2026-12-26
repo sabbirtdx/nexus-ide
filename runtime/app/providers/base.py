@@ -155,12 +155,12 @@ class BaseAdapter:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(min(0.25 * (2**attempt), 2.0))
                     continue
-                raise ProviderError("timeout", f"{self.spec.name} did not respond before the timeout.") from exc
+                raise ProviderError("timeout", f"{self.spec.name} did not respond before the timeout.", retryable=True) from exc
             except httpx.HTTPError as exc:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(min(0.25 * (2**attempt), 2.0))
                     continue
-                raise ProviderError("network", f"Could not reach {self.spec.name} ({type(exc).__name__}).") from exc
+                raise ProviderError("network", f"Could not reach {self.spec.name} ({type(exc).__name__}).", retryable=True) from exc
             if response.status_code in RETRYABLE_STATUS and attempt + 1 < attempts:
                 await asyncio.sleep(self._retry_delay(response, attempt))
                 continue

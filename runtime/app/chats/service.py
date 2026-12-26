@@ -327,6 +327,7 @@ async def send_message(
         "provider_id": result["provider_id"],
         "model": result["model"],
         "usage": result["usage"],
+        "fallback": result.get("fallback", {"used": False, "prior_attempts": []}),
     }
 
 
@@ -382,6 +383,8 @@ async def stream_message(
                 provider_used = str(event.get("provider_id") or "")
                 model_used = str(event.get("model") or "")
                 _update_message(message_id, provider_id=provider_used, model=model_used)
+                yield format_sse(event)
+            elif event_type == "fallback":
                 yield format_sse(event)
             elif event_type == "delta":
                 piece = str(event.get("text") or "")
