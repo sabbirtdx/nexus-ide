@@ -15,7 +15,7 @@ The runtime is the local application boundary between the browser workspace and 
 - `nexus-runtime` CLI: `init`, `start`, `status`, `stop`, `doctor`, `update`, `uninstall`.
 - Honest capability matrix at `GET /api/v1/capabilities`.
 
-**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. Remote access, RBAC, git push/PR operations, cloud deploys, browser preview, and desktop packaging are not implemented.
+**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. Remote access, RBAC, cloud deploys, browser preview, and desktop packaging are not implemented.
 
 ## Requirements
 
@@ -89,4 +89,4 @@ Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 pytest
 ```
 
-The suite currently contains 98 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 104 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

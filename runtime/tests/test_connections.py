@@ -38,13 +38,14 @@ def test_connections_catalog_is_honest_about_missing_integrations(
     assert response.status_code == 200
     body = response.json()
     by_id = {item["id"]: item for item in body["connections"]}
-    assert by_id["github"]["state"] == "IMPLEMENTED READ-ONLY"
+    assert by_id["github"]["state"] == "IMPLEMENTED WITH APPROVAL-GATED WRITES"
     assert by_id["github"]["connected"] is False
     assert by_id["local_workspace"]["state"] == "IMPLEMENTED"
     for missing in ("vercel", "netlify", "docker", "slack"):
         assert by_id[missing]["state"] == "NOT IMPLEMENTED"
     assert body["github"]["connected"] is False
-    assert body["github"]["read_only"] is True
+    assert body["github"]["read_only"] is False
+    assert body["github"]["write_actions"] == ["create_branch", "commit_file", "create_pull_request"]
     assert body["github"]["requirements"]["kind"] == "credential_delete"
     assert "push" in " ".join(body["notes"]).lower()
     text = json.dumps(body)
@@ -126,7 +127,7 @@ def test_github_connect_test_repos_and_disconnect_with_approval(
     assert repos_body["count"] == 1
     assert repos_body["repos"][0]["full_name"] == "octocat/hello-world"
     assert repos_body["read_only"] is True
-    assert "clone, push, or modify" in repos_body["note"]
+    assert "read-only" in repos_body["note"]
 
     audit = client.get("/api/v1/security/audit/export")
     assert audit.status_code == 200

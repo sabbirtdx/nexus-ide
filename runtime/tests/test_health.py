@@ -77,7 +77,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
 
     # Unverified integrations must never claim verification.
     assert by_id["providers"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
-    assert by_id["github_read_only"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert by_id["github_connection"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert by_id["mcp_stdio"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert by_id["mcp_http"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
 
@@ -95,7 +95,6 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
         "remote_access_and_tunnels",
         "multi_user_accounts_and_rbac",
         "full_disk_encryption",
-        "git_commit_push_or_pr_operations",
         "auto_commit_or_push",
         "browser_preview_sandbox",
         "desktop_packaging_installer",

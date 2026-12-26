@@ -1,6 +1,12 @@
-"""External service connections: GitHub (read-only) and an honest catalog of unimplemented integrations."""
+"""External service connections: GitHub reads and approval-gated repository writes, plus an honest catalog of unimplemented integrations."""
 
 from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+from urllib.parse import quote
 
 import httpx
 
@@ -15,6 +21,10 @@ from app.providers.http import build_http_client
 GITHUB_API = "https://api.github.com"
 STATE_KEY = "connections.github"
 DISCONNECT_KIND = "credential_delete"
+WRITE_KIND = "github_write"
+MAX_COMMIT_BYTES = 512_000
+REPO_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+BRANCH_FORBIDDEN = ("..", "~", "^", ":", "?", "*", "[", "\\", "@{", "//")
 
 UNIMPLEMENTED_CONNECTIONS: list[dict[str, str]] = [
     {"id": "gitlab", "name": "GitLab", "category": "Code hosting", "summary": "Repository browsing and merge requests are not implemented."},
@@ -34,6 +44,10 @@ UNIMPLEMENTED_CONNECTIONS: list[dict[str, str]] = [
 
 class ConnectionError_(Exception):
     """Raised for connection configuration or provider failures."""
+
+
+class ConnectionValidationError(ConnectionError_):
+    """Raised for invalid write-operation input before any network call."""
 
 
 class ConnectionApprovalRequiredError(ConnectionError_):
@@ -59,8 +73,11 @@ def connections_overview() -> dict[str, object]:
             "id": "github",
             "name": "GitHub",
             "category": "Code hosting",
-            "state": "IMPLEMENTED READ-ONLY",
-            "summary": "Token validation, account profile, and repository listing. No push, PR, issue, or file writes are implemented.",
+            "state": "IMPLEMENTED WITH APPROVAL-GATED WRITES",
+            "summary": (
+                "Token validation, account profile, repository listing, plus explicit approval-gated writes: "
+                "create branch, commit a file, open a pull request. Nothing runs without a fresh approval."
+            ),
             "requires_key": True,
             "connected": hint is not None,
         },
@@ -83,12 +100,14 @@ def connections_overview() -> dict[str, object]:
             "key_hint": hint or "",
             "last_test": state.get("last_test"),
             "requires_network": True,
-            "read_only": True,
+            "read_only": False,
+            "write_actions": ["create_branch", "commit_file", "create_pull_request"],
             "requirements": github_requirements(),
         },
         "notes": [
-            "Only GitHub is implemented, and only for read-only account and repository listing.",
-            "Remote push, deploy, and release actions are intentionally not implemented.",
+            "GitHub supports read browsing plus approval-gated repository writes (create branch, commit file, open pull request).",
+            "Every write requires a fresh 'github_write' approval bound to the exact action payload; nothing pushes or commits automatically.",
+            "Deploys and releases are intentionally not implemented.",
             "No credentials are ever returned by the API; only a masked key hint is shown.",
         ],
     }
@@ -103,10 +122,23 @@ def _github_headers(token: str) -> dict[str, str]:
     }
 
 
-async def _github_get(token: str, path: str, params: dict[str, object] | None = None) -> tuple[int, object]:
+async def _github_request(
+    token: str,
+    method: str,
+    path: str,
+    *,
+    json_body: dict[str, object] | None = None,
+    params: dict[str, object] | None = None,
+) -> tuple[int, object]:
     try:
-        async with build_http_client(read_seconds=20.0) as client:
-            response = await client.get(f"{GITHUB_API}{path}", headers=_github_headers(token), params=params)
+        async with build_http_client(read_seconds=30.0) as client:
+            response = await client.request(
+                method,
+                f"{GITHUB_API}{path}",
+                headers=_github_headers(token),
+                json=json_body,
+                params=params,
+            )
     except httpx.HTTPError as exc:
         raise ConnectionError_(f"Could not reach GitHub: {redact_text(str(exc))[:200]}") from exc
     if response.status_code == 401:
@@ -117,13 +149,33 @@ async def _github_get(token: str, path: str, params: dict[str, object] | None = 
         raise ConnectionError_(f"GitHub denied the request (403 Forbidden){detail}.")
     if response.status_code == 404:
         raise ConnectionError_("GitHub returned 404 Not Found for this request.")
+    if response.status_code == 422:
+        message = ""
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                message = str(payload.get("message") or "")
+                errors = payload.get("errors")
+                if errors:
+                    message = f"{message} {json.dumps(errors)[:200]}"
+        except ValueError:
+            pass
+        raise ConnectionValidationError(
+            f"GitHub rejected the request (422): {truncate(redact_text(message), 300) or 'validation failed'}"
+        )
     if response.status_code >= 400:
         raise ConnectionError_(f"GitHub request failed with status {response.status_code}.")
+    if response.status_code == 204 or not response.content:
+        return response.status_code, {}
     try:
         payload = response.json()
     except ValueError as exc:
         raise ConnectionError_("GitHub returned a non-JSON response.") from exc
     return response.status_code, payload
+
+
+async def _github_get(token: str, path: str, params: dict[str, object] | None = None) -> tuple[int, object]:
+    return await _github_request(token, "GET", path, params=params)
 
 
 def _profile_from_payload(payload: object) -> dict[str, object]:
@@ -192,7 +244,7 @@ async def list_github_repos(limit: int = 30) -> dict[str, object]:
                 "updated_at": item.get("updated_at", ""),
             }
         )
-    return {"repos": repos, "count": len(repos), "read_only": True, "note": "Repository listing is read-only. NEXUS IDE does not clone, push, or modify GitHub repositories."}
+    return {"repos": repos, "count": len(repos), "read_only": True, "note": "Repository listing is read-only. Writes go through the separate approval-gated branch, commit, and pull-request endpoints."}
 
 
 def disconnect_github(approval_id: str | None) -> dict[str, object]:
@@ -211,3 +263,193 @@ def disconnect_github(approval_id: str | None) -> dict[str, object]:
     with get_connection() as connection:
         record_audit(connection, "connection.github.disconnect", "github", f"credential_removed={removed}")
     return {"disconnected": True, "credential_removed": removed}
+
+
+def _require_github_token() -> str:
+    token = get_credential("github", "integration")
+    if not token:
+        raise ConnectionError_("GitHub is not connected. Add a personal access token first.")
+    return token
+
+
+def _validate_repo(repo: str) -> str:
+    cleaned = repo.strip()
+    if not REPO_PATTERN.match(cleaned):
+        raise ConnectionValidationError("Repository must be in owner/name form, for example octocat/hello-world.")
+    return cleaned
+
+
+def _validate_branch(name: str, *, label: str = "Branch") -> str:
+    cleaned = name.strip()
+    if not cleaned or len(cleaned) > 200:
+        raise ConnectionValidationError(f"{label} must be between 1 and 200 characters.")
+    if any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise ConnectionValidationError(f"{label} must not contain whitespace or control characters.")
+    for token in BRANCH_FORBIDDEN:
+        if token in cleaned:
+            raise ConnectionValidationError(f"{label} must not contain '{token}'.")
+    if cleaned.startswith("/") or cleaned.endswith("/") or cleaned.startswith("-") or cleaned.endswith(".lock"):
+        raise ConnectionValidationError(f"{label} has an invalid format.")
+    return cleaned
+
+
+def _validate_path(path: str) -> str:
+    cleaned = path.strip()
+    if not cleaned or len(cleaned) > 500:
+        raise ConnectionValidationError("File path must be between 1 and 500 characters.")
+    if cleaned.startswith("/") or "\x00" in cleaned:
+        raise ConnectionValidationError("File path must be relative and must not contain NUL bytes.")
+    if ".." in cleaned.split("/"):
+        raise ConnectionValidationError("File path must not contain '..' segments.")
+    return cleaned
+
+
+def _consume_write_approval(action: str, repo: str, fields: dict[str, object], approval_id: str | None) -> dict[str, object]:
+    payload: dict[str, object] = {"action": action, "repo": repo, **fields}
+    if not approval_id:
+        raise ConnectionApprovalRequiredError(
+            "GitHub writes require explicit approval. Create an approval with kind 'github_write', "
+            f"subject_id '{repo}', and payload {json.dumps(payload, sort_keys=True)}."
+        )
+    try:
+        consume_approval(approval_id, WRITE_KIND, repo, payload)
+    except ApprovalError as exc:
+        raise ConnectionApprovalRequiredError(str(exc)) from exc
+    return payload
+
+
+def _audit_write(repo: str, action: str, detail: str) -> None:
+    with get_connection() as connection:
+        record_audit(connection, "connection.github.write", repo, f"action={action} {detail}")
+
+
+async def github_create_branch(repo: str, branch: str, base: str, approval_id: str | None) -> dict[str, object]:
+    token = _require_github_token()
+    clean_repo = _validate_repo(repo)
+    clean_branch = _validate_branch(branch)
+    clean_base = _validate_branch(base, label="Base branch")
+    _consume_write_approval("create_branch", clean_repo, {"branch": clean_branch, "base": clean_base}, approval_id)
+
+    _, ref = await _github_request(token, "GET", f"/repos/{clean_repo}/git/ref/heads/{quote(clean_base, safe='/')}")
+    if not isinstance(ref, dict) or not isinstance(ref.get("object"), dict) or not isinstance(ref["object"].get("sha"), str):
+        raise ConnectionError_("GitHub returned an unexpected base-branch ref payload.")
+    base_sha = ref["object"]["sha"]
+
+    _, created = await _github_request(
+        token,
+        "POST",
+        f"/repos/{clean_repo}/git/refs",
+        json_body={"ref": f"refs/heads/{clean_branch}", "sha": base_sha},
+    )
+    _audit_write(clean_repo, "create_branch", f"branch={clean_branch} base={clean_base}")
+    created_ref = created.get("ref") if isinstance(created, dict) else None
+    return {
+        "action": "create_branch",
+        "repo": clean_repo,
+        "branch": clean_branch,
+        "base": clean_base,
+        "sha": base_sha,
+        "ref": created_ref or f"refs/heads/{clean_branch}",
+    }
+
+
+async def github_commit_file(
+    repo: str,
+    path: str,
+    message: str,
+    content: str,
+    branch: str,
+    *,
+    sha: str | None = None,
+    approval_id: str | None = None,
+) -> dict[str, object]:
+    token = _require_github_token()
+    clean_repo = _validate_repo(repo)
+    clean_path = _validate_path(path)
+    clean_branch = _validate_branch(branch)
+    clean_message = message.strip()
+    if not clean_message or len(clean_message) > 1000:
+        raise ConnectionValidationError("Commit message must be between 1 and 1000 characters.")
+    raw = content.encode("utf-8")
+    if len(raw) > MAX_COMMIT_BYTES:
+        raise ConnectionValidationError(f"File content must be {MAX_COMMIT_BYTES} bytes or fewer.")
+    content_digest = hashlib.sha256(raw).hexdigest()
+    _consume_write_approval(
+        "commit_file",
+        clean_repo,
+        {"path": clean_path, "branch": clean_branch, "message": clean_message, "content_sha256": content_digest},
+        approval_id,
+    )
+
+    body: dict[str, object] = {
+        "message": clean_message,
+        "content": base64.b64encode(raw).decode("ascii"),
+        "branch": clean_branch,
+    }
+    if sha:
+        body["sha"] = sha
+    _, result = await _github_request(
+        token,
+        "PUT",
+        f"/repos/{clean_repo}/contents/{quote(clean_path, safe='/')}",
+        json_body=body,
+    )
+    _audit_write(clean_repo, "commit_file", f"path={clean_path} branch={clean_branch} sha256={content_digest[:16]}")
+    commit = result.get("commit") if isinstance(result, dict) and isinstance(result.get("commit"), dict) else {}
+    file_meta = result.get("content") if isinstance(result, dict) and isinstance(result.get("content"), dict) else {}
+    return {
+        "action": "commit_file",
+        "repo": clean_repo,
+        "path": clean_path,
+        "branch": clean_branch,
+        "message": clean_message,
+        "content_sha256": content_digest,
+        "commit_sha": commit.get("sha"),
+        "file_sha": file_meta.get("sha"),
+        "html_url": commit.get("html_url"),
+    }
+
+
+async def github_create_pull_request(
+    repo: str,
+    title: str,
+    head: str,
+    base: str,
+    body: str = "",
+    approval_id: str | None = None,
+) -> dict[str, object]:
+    token = _require_github_token()
+    clean_repo = _validate_repo(repo)
+    clean_title = title.strip()
+    if not clean_title or len(clean_title) > 200:
+        raise ConnectionValidationError("Pull request title must be between 1 and 200 characters.")
+    clean_head = _validate_branch(head, label="Head branch")
+    clean_base = _validate_branch(base, label="Base branch")
+    clean_body = body.strip()
+    if len(clean_body) > 4000:
+        raise ConnectionValidationError("Pull request body must be 4000 characters or fewer.")
+    _consume_write_approval(
+        "create_pull_request",
+        clean_repo,
+        {"title": clean_title, "head": clean_head, "base": clean_base, "body": clean_body},
+        approval_id,
+    )
+
+    _, created = await _github_request(
+        token,
+        "POST",
+        f"/repos/{clean_repo}/pulls",
+        json_body={"title": clean_title, "head": clean_head, "base": clean_base, "body": clean_body},
+    )
+    _audit_write(clean_repo, "create_pull_request", f"title={truncate(clean_title, 80)} head={clean_head} base={clean_base}")
+    if not isinstance(created, dict):
+        raise ConnectionError_("GitHub returned an unexpected pull request payload.")
+    return {
+        "action": "create_pull_request",
+        "repo": clean_repo,
+        "number": created.get("number"),
+        "html_url": created.get("html_url"),
+        "state": created.get("state"),
+        "head": clean_head,
+        "base": clean_base,
+    }

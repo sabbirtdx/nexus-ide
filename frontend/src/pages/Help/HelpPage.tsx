@@ -114,7 +114,7 @@ const QUICK_START: { icon: typeof FolderKanban; title: string; body: string; to:
 const LIMITATIONS: { title: string; body: string }[] = [
   {
     title: 'Hosted providers, MCP servers, and GitHub are unverified live',
-    body: 'Provider adapters, MCP stdio and MCP HTTP transports, and GitHub read-only calls are implemented and exercised in automated tests with mocked HTTP transports and mock MCP servers. The developer has not exercised live third-party accounts, and live behavior can change with external APIs.',
+    body: 'Provider adapters, MCP stdio and MCP HTTP transports, and GitHub reads plus approval-gated writes are implemented and exercised in automated tests with mocked HTTP transports and mock MCP servers. The developer has not exercised live third-party accounts, and live behavior can change with external APIs.',
   },
   {
     title: 'Terminal execution needs bubblewrap on the host',
@@ -130,7 +130,7 @@ const LIMITATIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Not implemented by design',
-    body: 'No remote access or tunnels, no multi-user accounts/RBAC, no full database/disk encryption, no git commit/push/PR automation, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no browser preview sandbox, no desktop installer, and no plugin marketplace.',
+    body: 'No remote access or tunnels, no multi-user accounts/RBAC, no full database/disk encryption, no automatic (unapproved) git commit/push/PR, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no browser preview sandbox, no desktop installer, and no plugin marketplace.',
   },
   {
     title: 'Costs are estimates and budgets are hard gates',

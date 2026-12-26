@@ -156,10 +156,11 @@ const OBJECT_ROUTES: Record<string, unknown> = {
       key_hint: '',
       last_test: null,
       requires_network: true,
-      read_only: true,
+      read_only: false,
+      write_actions: ['create_branch', 'commit_file', 'create_pull_request'],
       requirements: { kind: 'credential_delete', subject_id: 'github', payload: { integration: 'github' } },
     },
-    notes: ['GitHub access is read-only.'],
+    notes: ['GitHub supports read browsing plus approval-gated repository writes.'],
   },
   '/api/v1/backups': {
     backups: [],
