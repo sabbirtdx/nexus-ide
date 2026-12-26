@@ -1,7 +1,7 @@
 # NEXUS IDE — A–Z Master Product & Engineering Plan
 
 **Founder:** Sabbir · **Tagline:** One prompt. A whole AI team.  
-**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Blueprint; capabilities are planned until verified.
+**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Local-first foundation implemented and tested (81 pytest tests + frontend production build pass); capabilities are still judged per `GET /api/v1/capabilities`.
 
 > This is the project's planning source of truth. A planned capability is not shipped functionality until implementation and tests provide evidence.
 
@@ -43,15 +43,14 @@ Device
 ```
 No mandatory cloud backend, cloud database, or cloud project storage. Hosted AI APIs remain optional; inference requires internet and sends only approved/minimized context.
 
-## E — Technology proposal
-- Frontend: React, TypeScript, Vite, React Router, CSS design tokens, Lucide icons.
-- Runtime proposal: Python + FastAPI.
-- Database: SQLite.
-- Local model adapters: Ollama, llama.cpp server, LM Studio, OpenAI-compatible local endpoints.
-- Tests: Vitest + Testing Library, Playwright, pytest.
-- Desktop packaging: evaluate Tauri after runtime boundaries are stable.
-- Android: browser/Termux compatibility first.
-These are proposed choices, not existing implementations. Validate versions, licenses, and platform compatibility before adoption.
+## E — Technology
+- Frontend: React, TypeScript, Vite, React Router, CSS design tokens, Lucide icons. **Adopted and building.**
+- Runtime: Python + FastAPI. **Adopted.**
+- Database: SQLite (migrations 001–005, FTS5 memory). **Adopted.**
+- Local model adapters: Ollama and OpenAI-compatible local endpoints. **Implemented; live local inference not yet exercised on this host.**
+- Tests: pytest for the runtime (**81 passing**) and Vitest + Testing Library for the frontend (**36 passing**, `npm test`), plus `tsc -b` + `vite build` production build. End-to-end browser tests (Playwright) are not yet added.
+- Desktop packaging: evaluate Tauri after runtime boundaries are stable. **Not implemented.**
+- Android: browser/Termux compatibility first. **Runtime and build verified on Termux; real-device lifecycle testing still pending.**
 
 ## F — Information architecture (each is a separate route)
 **Workspace:** New Chat, Search Chats, Chat History.  
@@ -71,7 +70,7 @@ Modes: Light, Dark, System. The product interface uses a strict monochrome palet
 ## I — Projects and workspace
 Create/open/import local projects; validate paths; file tree, editor, terminal, preview, diff viewer. Agent work must be isolated. Detect conflicts and show diffs. Never silently overwrite user changes. Index large repositories incrementally and cancellably.
 
-**Implemented foundation:** local project create/list/read, per-project UUID workspace directories, bounded directory listing, UTF-8 text preview, and user-approved file saves (1 MiB maximum). The workspace API rejects traversal, skips symlinks, hides `.env*` and selected dependency/cache directories, and uses SHA-256 preconditions plus atomic replacement for saves. File deletion, AI agent writes, and terminal execution remain unimplemented.
+**Implemented foundation:** local project create/list/read, per-project UUID workspace directories, bounded directory listing, UTF-8 text preview, hash-guarded user saves (1 MiB maximum), approval-gated delete/rename, SHA-256 conflict preconditions, and atomic replacement. The workspace API rejects traversal, skips symlinks, hides `.env*` and selected dependency/cache directories. Agent file changes arrive only as reviewable proposals; nothing is written without an approved `proposal_apply` approval.
 
 ## J — Orchestrator
 Parse goal → inspect allowed project scope → plan → build dependency graph → estimate model/tool/budget needs → request protected approvals → execute → collect evidence → QA/review → final report. Persist every state transition with timestamp and actor. Retries are bounded and idempotency-aware.
@@ -136,4 +135,11 @@ Code exists; behavior is real; tests are written and run; errors/offline states 
 PC OS minimum versions; desktop packaging; Android runtime feasibility; Python packaging; database migrations; per-OS sandbox; first local model; OS credential vault; backup encryption/retention; secure tunnel policy.
 
 ## Z — Current truth and first milestone
-The initial repository audit found documentation and branding only. The current foundation includes a React + TypeScript + Vite chat-first shell, separate routes, strict monochrome Light/Dark/System theme, animated collapsible sidebar, mobile drawer, live local runtime health polling, Projects CRUD-read foundation, and a project file explorer with explicit, hash-guarded save approval. The FastAPI runtime exposes health/status/capability endpoints, SQLite migrations, project registry, isolated workspace directories, and bounded read-only file APIs. Frontend production build and the initial 10 backend tests passed in CI before the newest workspace expansion; rerun CI to validate the latest workspace changes. AI inference, terminal execution, provider adapters, model routing, orchestration, and agent execution remain unimplemented until separately built and tested.
+**Verified 2026-12-25–26 on Android/Termux (Python 3.14, Node 24):** the repository contains a complete local-first foundation, not just a blueprint.
+
+- **Runtime:** loopback-only FastAPI app with projects, workspace files (SHA-256 guarded writes, approval-gated delete/rename), nine provider specifications, deterministic model router with paid opt-in and budgets, persistent SSE chats, ten specialist agent roles, autonomous multi-agent runs with proposals (nothing auto-written), single-use payload-bound approvals, FTS5 memory + code index, reusable workflows (agent/condition/gate/command steps), approval-gated terminal execution, local backups with verification and approval-gated restore, MCP stdio servers with per-call approvals, GitHub read-only connections, Security Center (audit, diagnostics, global emergency stop), usage accounting, tool manifests with per-role permission overrides, and a `nexus-runtime` CLI (`init/start/status/stop/doctor/update/uninstall`, refuses non-loopback binding). SQLite migrations 001–005. Startup crash recovery fails runs/workflows left `queued`/`running` by a killed process (with audit entries) while `awaiting_approval` workflow runs remain resumable.
+- **Frontend:** strict monochrome React workspace, Light/Dark/System themes, 19 separate page components on their own routes (chat ×3, projects, code workspace, agents, workflows, terminal, tasks, models, router, connections, tools, usage, memory, security, settings, help), responsive desktop/tablet/mobile navigation.
+- **Evidence:** 81 pytest tests pass (`runtime/.venv/bin/python -m pytest -q`); frontend production build passes (`npm run build`); `GET /api/v1/capabilities` serves honest per-capability states.
+- **Honest limits:** terminal sandbox execution is `BLOCKED ON THIS HOST` (bubblewrap absent; no host fallback by design); live third-party provider, GitHub, and MCP network calls are unverified (tests use mocked transports); remote access/tunnels, multi-user RBAC, full-disk encryption, git commit/push/PR, cloud deploys, browser preview, desktop packaging, computer use, and plugin marketplaces are not implemented and listed as such.
+
+The first milestone (front-end foundation + local runtime + evidence) is met. The next milestone is real-device validation: install bubblewrap to unblock the terminal, connect a real local model (Ollama) end-to-end, and exercise a live GitHub token — each to be recorded as verified only after it actually runs.

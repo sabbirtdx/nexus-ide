@@ -10,7 +10,7 @@
 
 **A free-first · open-source · terminal-first · local-first AI development platform concept**
 
-[![Blueprint](https://img.shields.io/badge/STATUS-BLUEPRINT-8B5CF6?style=for-the-badge)](https://github.com/sabbirtdx/nexus-ide)
+[![Status](https://img.shields.io/badge/STATUS-LOCAL%20FOUNDATION-8B5CF6?style=for-the-badge)](docs/PROJECT-REPORT.md)
 [![License](https://img.shields.io/badge/LICENSE-Apache--2.0-22C55E?style=for-the-badge)](LICENSE)
 [![Open Source](https://img.shields.io/badge/PHILOSOPHY-OPEN%20SOURCE-06B6D4?style=for-the-badge)](LICENSE)
 [![Local First](https://img.shields.io/badge/APPROACH-LOCAL--FIRST-F97316?style=for-the-badge)](docs/PROJECT-REPORT.md)
@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: early implementation foundation.** The repository now contains a monochrome React workspace shell, a loopback-only FastAPI runtime foundation, live runtime health checks, and a SQLite-backed local project registry. The complete AI orchestration, model routing, agent execution, terminal, editor operations, integrations, and release packaging are not implemented yet. Every capability must be judged by its current implementation and test evidence.
+> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (19 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio), GitHub read-only connections, security center, and a local CLI. **81 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **36 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and remote access, RBAC, cloud deploys, git push, browser preview, desktop packaging, and plugin marketplaces are **not implemented**.
 
 ## ✦ What is NEXUS IDE?
 
@@ -60,22 +60,24 @@ flowchart TD
 | 🛡️ **Human-controlled** | Sensitive, destructive, paid, and externally visible actions require policy checks and approval. |
 | 📱 **Responsive** | The planned workspace should adapt to phones, tablets, and desktop screens. |
 
-## 🚀 Planned capability map
+## ✦ Implementation status map
 
-Every item below is part of the product vision. Nothing in this table should be interpreted as implemented functionality.
+Verified on this host by the pytest suite and the frontend build (2026-12-25–26). Runtime states are also served live by `GET /api/v1/capabilities`.
 
-| Area | Planned capabilities |
+| Area | Status |
 |---|---|
-| Terminal runtime | Install, start, stop, restart, status, logs, diagnostics |
-| Browser workspace | Project dashboard, editor, terminal, preview, activity |
-| AI orchestration | Prompt analysis, task graph, model routing, agent coordination |
-| Specialist agents | Architecture, frontend, backend, research, security, QA, DevOps |
-| Model providers | OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Groq, Ollama, compatible APIs |
-| Project memory | Context, decisions, task history, codebase indexing |
-| Execution | Scoped workspaces, command controls, tests, build evidence |
-| Integrations | GitHub, Cloudflare, Firebase, and extensible connectors |
-| Remote access | Optional secure tunnel adapter |
-| Governance | Token usage, budgets, permissions, audit trail, stop control |
+| Terminal runtime | `nexus-runtime init/start/status/stop/doctor/update/uninstall` CLI; loopback-only binding refused otherwise; health/status/capability endpoints |
+| Browser workspace | 19 separate page components: chat (new/search/history), projects, code workspace, agents, workflows, terminal, tasks, models, router, connections, tools, usage, memory, security, settings, help |
+| AI orchestration | Deterministic planner waves, dependency-aware runs, persisted events, cancellation, run memory, honest failure reporting |
+| Model router | Local-first deterministic scoring, allow/deny lists, paid opt-in gating, budgets blocking calls before limits |
+| Specialist agents | Ten roles executed through the router with strict JSON contracts; proposals only — no automatic file writes |
+| Model providers | Nine provider specs (OpenAI-compatible, Ollama, Anthropic, Gemini, …) with test/discover; **live third-party calls unverified** |
+| Project memory | FTS5 memory entries, code index status/search/reindex, export, per-project deletion |
+| Execution | Scoped workspaces, SHA-256 guarded saves, approval-gated delete/rename; sandboxed terminal execution requires bubblewrap — **blocked on this host** |
+| Integrations | GitHub read-only (connect/test/repos/disconnect with approval; **mocked in tests**), MCP stdio servers with per-call approvals; HTTP MCP **not implemented** |
+| Governance | Single-use payload-bound approvals, redacted audit log/export, global emergency stop, usage budgets, encrypted credential vault |
+
+**Not implemented** (listed in `not_implemented`): remote access/tunnels, multi-user RBAC, full-disk encryption, git commit/push/PR operations, auto-deploy to any cloud, browser preview sandbox, desktop packaging, computer use, plugin marketplace, interactive streaming shell.
 
 ## 🧠 Model and agent strategy
 
@@ -134,19 +136,24 @@ For the detailed architecture, constraints, user journey, roadmap, and security 
 nexus-ide/
 ├── assets/
 ├── docs/
+│   └── PROJECT-REPORT.md
 ├── frontend/
 │   └── src/
 │       ├── components/
 │       ├── hooks/
-│       ├── pages/
+│       ├── lib/
+│       ├── pages/            # 19 separate page components (one route each)
 │       └── services/
 ├── runtime/
 │   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── database/
-│   │   └── projects/
-│   └── tests/
+│   │   ├── agents/  approvals/  api/  backups/  chats/  connections/
+│   │   ├── mcp/  memory/  orchestrator/  projects/  proposals/
+│   │   ├── providers/  router/  security/  terminal/  tools/
+│   │   ├── usage/  workflows/  workspace/
+│   │   ├── cli.py  main.py
+│   │   ├── core/            # config, audit, settings, utils
+│   │   └── database/        # SQLite + migrations 001–005
+│   └── tests/               # 15 test modules, 81 tests
 ├── .github/workflows/
 ├── LICENSE
 ├── MASTER-PLAN.md
@@ -155,20 +162,27 @@ nexus-ide/
 
 ## 📌 Current repository status
 
+Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–26.
+
 | Item | Status |
 |---|---|
 | Product vision and README | Documented |
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Monochrome frontend foundation | Implemented in feature branch; build validation pending |
-| FastAPI local runtime + health endpoints | Implemented; runtime tests in CI passed before project-registry expansion |
-| SQLite project registry + isolated workspace creation | Implemented in feature branch; latest CI validation pending |
-| Frontend build / full end-to-end runtime | Not yet verified / incomplete |
+| Monochrome frontend (19 pages, Light/Dark/System) | Implemented; **36 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2277 modules) |
+| FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
+| SQLite migrations 001–005 + FTS5 memory | Implemented; applied exactly once on startup |
+| Startup crash recovery (stale runs/workflows) | Implemented; runs left `queued`/`running` by a killed process are failed on the next startup with an honest `runtime restart` error, pending workflow-gate approvals expire, and `awaiting_approval` workflow runs stay resumable — covered by tests |
+| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **36 passed** (`npm test`) |
+| Backend test suite | **81 passed** (`runtime/.venv/bin/python -m pytest -q`) |
+| Terminal sandbox execution | `BLOCKED ON THIS HOST` — bubblewrap not installed; API refuses host fallback by design |
+| Live third-party provider / GitHub / MCP network calls | Unverified — all covered with mocked transports |
+| Remote access, RBAC, cloud deploys, git push, desktop packaging | Not implemented (listed in `not_implemented`) |
 
 ## 🤝 Contributions
 
-The project is currently at the documentation and blueprint stage. Before implementation begins, substantial proposals should include the problem, intended behavior, security implications, platform constraints, and a way to verify the result.
+The project has a working local-first foundation with passing tests. Substantial proposals should include the problem, intended behavior, security implications, platform constraints, and a way to verify the result. Run `runtime/.venv/bin/python -m pytest -q`, `npm test`, and `npm run build` before proposing a change, and keep capability claims honest in `GET /api/v1/capabilities`.
 
 ## 📜 License
 

@@ -1,7 +1,7 @@
 # NEXUS IDE — Product & Architecture Report
 
-> **Document type:** Product blueprint  
-> **Status:** Proposed design; implementation not yet verified  
+> **Document type:** Product & architecture report  
+> **Status:** Design document with an implemented and tested local-first foundation (see §15)  
 > **Repository:** https://github.com/sabbirtdx/nexus-ide
 
 ## 1. Executive summary
@@ -236,6 +236,27 @@ A completion claim should be supported by appropriate evidence: changed files, c
 
 ## 15. Current maturity statement
 
-This repository is currently a documentation-first project foundation. No installer, runtime, orchestration engine, agent implementation, provider adapter, tunnel, integration, automated test suite or release is claimed by this report.
+This repository is no longer documentation-only. Sections 1–14 describe the intended design; this section records what is actually implemented and verified.
 
-As implementation is added, each status should be updated only with verifiable code, reproducible tests and documented platform evidence.
+### Implemented and verified (2026-12-25–26, Android/Termux, Python 3.14, Node 24)
+
+- **Backend test suite:** 81 pytest tests pass (`runtime/.venv/bin/python -m pytest -q`) covering health/capabilities, projects, workspace files (including hash-guarded writes), providers/router/budgets, chats and SSE streaming, agent runs and proposals with approval-gated apply, approvals lifecycle, memory and code index, workflows (conditions, approval gates, commands, cancellation), terminal approval ordering, backups (create/verify/restore/delete/settings), MCP stdio with a fake local server, GitHub connections via mocked HTTP, security center (audit redaction, diagnostics, global emergency stop), tools and permission overrides, and CLI commands.
+- **Frontend test suite and production build:** 36 Vitest + Testing Library tests pass (`npm test`, covering formatting helpers, API request/error mapping, shared components, and an App-level smoke test that renders all 18 routes plus the 404 page against a mocked API); `npm run build` passes (`tsc -b` + `vite build`, 2277 modules). 19 page components on separate routes with a strict monochrome Light/Dark/System theme.
+- **Runtime:** loopback-only FastAPI service with SQLite migrations 001–005, `nexus-runtime` CLI (`init/start/status/stop/doctor/update/uninstall`), and a live `GET /api/v1/capabilities` matrix using the honest state vocabulary.
+- **Startup crash recovery:** on every startup the runtime fails runs and workflow runs left `queued`/`running` by a hard crash (error: `Interrupted by a runtime restart before ...`), marks their non-final tasks/steps failed or skipped, expires pending workflow-gate approvals, and records `run.recovered`/`workflow.run.recovered` audit entries; workflow runs paused in `awaiting_approval` are deliberately left intact so the approval poller can resume them after a restart (covered by 3 tests).
+- **Frontend↔backend contract audit:** all 82 distinct API calls made by the frontend (paths, methods, and key payload field names for projects, chats, runs, router, providers, terminal, workflows, MCP, connections, tools, usage, backups, and approvals) map to real backend routes and schemas.
+
+### Implemented but unverified
+
+- Live third-party model provider calls, live GitHub API calls, and real third-party MCP servers — tests use `httpx.MockTransport` and a local fake MCP server; no real network calls were made.
+- Local model inference against a running Ollama server.
+
+### Blocked on this host
+
+- Sandboxed terminal execution: bubblewrap (`bwrap`) is not installed on this device, and the runtime refuses to fall back to host execution. The capability matrix reports `BLOCKED ON THIS HOST`.
+
+### Not implemented (and not claimed)
+
+Remote access/tunnels, multi-user accounts/RBAC, full-disk encryption, git commit/push/PR operations, auto-deploy to any cloud provider, browser preview sandbox, desktop packaging/installers, interactive streaming terminal shell, computer use, plugin marketplace.
+
+As implementation grows, each status should be updated only with verifiable code, reproducible tests and documented platform evidence.
