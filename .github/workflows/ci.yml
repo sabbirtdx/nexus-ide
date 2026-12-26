@@ -31,6 +31,8 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Run frontend unit tests
+        run: npm test
       - name: Build frontend
         run: npm run build
 
