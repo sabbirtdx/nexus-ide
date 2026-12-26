@@ -556,6 +556,10 @@ export default function HelpPage() {
             <strong>Esc</strong> closes the mobile navigation drawer and modal dialogs.
           </li>
           <li>
+            <strong>Editor</strong>: in the code editor, Ctrl/⌘ + F opens find, Ctrl/⌘ + H opens find & replace, Ctrl/⌘ + S saves the active file, and
+            Ctrl/⌘ + Z / Ctrl/⌘ + Shift + Z undo and redo.
+          </li>
+          <li>
             <strong>Theme</strong> cycles between Light, Dark, and System in the top bar; the choice is saved in this browser only.
           </li>
           <li>

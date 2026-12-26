@@ -1,7 +1,7 @@
 # NEXUS IDE — A–Z Master Product & Engineering Plan
 
 **Founder:** Sabbir · **Tagline:** One prompt. A whole AI team.  
-**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Local-first foundation implemented and tested (108 pytest tests + frontend production build pass); capabilities are still judged per `GET /api/v1/capabilities`.
+**Platforms:** PC + Android · **Runtime:** Full Local · **Status:** Local-first foundation implemented and tested (113 pytest tests + frontend production build pass); capabilities are still judged per `GET /api/v1/capabilities`.
 
 > This is the project's planning source of truth. A planned capability is not shipped functionality until implementation and tests provide evidence.
 
@@ -48,7 +48,7 @@ No mandatory cloud backend, cloud database, or cloud project storage. Hosted AI 
 - Runtime: Python + FastAPI. **Adopted.**
 - Database: SQLite (migrations 001–005, FTS5 memory). **Adopted.**
 - Local model adapters: Ollama and OpenAI-compatible local endpoints. **Implemented; live local inference not yet exercised on this host.**
-- Tests: pytest for the runtime (**108 passing**) and Vitest + Testing Library for the frontend (**59 passing**, `npm test`), plus `tsc -b` + `vite build` production build. End-to-end browser tests (Playwright) are not yet added.
+- Tests: pytest for the runtime (**113 passing**) and Vitest + Testing Library for the frontend (**59 passing**, `npm test`), plus `tsc -b` + `vite build` production build. End-to-end browser tests (Playwright) are not yet added.
 - Desktop packaging: evaluate Tauri after runtime boundaries are stable. **Not implemented.**
 - Android: browser/Termux compatibility first. **Runtime and build verified on Termux; real-device lifecycle testing still pending.**
 
@@ -139,7 +139,7 @@ PC OS minimum versions; desktop packaging; Android runtime feasibility; Python p
 
 - **Runtime:** loopback-only FastAPI app with projects, workspace files (SHA-256 guarded writes, approval-gated delete/rename), nine provider specifications, deterministic model router with paid opt-in and budgets, persistent SSE chats, ten specialist agent roles, autonomous multi-agent runs with proposals (nothing auto-written), single-use payload-bound approvals, FTS5 memory + code index, reusable workflows (agent/condition/gate/command steps), approval-gated terminal execution, local backups with verification and approval-gated restore, MCP servers (stdio and HTTP transports) with per-call approvals, GitHub connections (reads + approval-gated branch/commit/PR writes), Security Center (audit, diagnostics, global emergency stop), usage accounting, tool manifests with per-role permission overrides, and a `nexus-runtime` CLI (`init/start/status/stop/doctor/update/uninstall`, refuses non-loopback binding). SQLite migrations 001–005. Startup crash recovery fails runs/workflows left `queued`/`running` by a killed process (with audit entries) while `awaiting_approval` workflow runs remain resumable.
 - **Frontend:** strict monochrome React workspace, Light/Dark/System themes, 19 separate page components on their own routes (chat ×3, projects, code workspace, agents, workflows, terminal, tasks, models, router, connections, tools, usage, memory, security, settings, help), responsive desktop/tablet/mobile navigation.
-- **Evidence:** 108 pytest tests pass (`runtime/.venv/bin/python -m pytest -q`); frontend production build passes (`npm run build`); `GET /api/v1/capabilities` serves honest per-capability states.
+- **Evidence:** 113 pytest tests pass (`runtime/.venv/bin/python -m pytest -q`); frontend production build passes (`npm run build`); `GET /api/v1/capabilities` serves honest per-capability states.
 - **Honest limits:** terminal sandbox execution is `BLOCKED ON THIS HOST` (bubblewrap absent; no host fallback by design); live third-party provider, GitHub, and MCP network calls are unverified (tests use mocked transports); remote access/tunnels, multi-user RBAC, full-disk encryption, automatic (unapproved) commit/push, cloud deploys, browser preview, desktop packaging, computer use, and plugin marketplaces are not implemented and listed as such.
 
 The first milestone (front-end foundation + local runtime + evidence) is met. The next milestone is real-device validation: install bubblewrap to unblock the terminal, connect a real local model (Ollama) end-to-end, and exercise a live GitHub token — each to be recorded as verified only after it actually runs.
