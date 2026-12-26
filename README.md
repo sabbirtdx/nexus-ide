@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (20 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **116 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **60 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and remote access, RBAC, cloud deploys, browser preview, desktop packaging, and plugin marketplaces are **not implemented**. Standalone diff viewer, project import, and editor line numbers are implemented.
+> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (20 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **120 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **62 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and remote access, RBAC, cloud deploys, desktop packaging, and plugin marketplaces are **not implemented**. A sandboxed static browser preview (HTML/SVG/CSS/images in a script-free iframe) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented.
 
 ## ✦ What is NEXUS IDE?
 
@@ -78,7 +78,7 @@ Verified on this host by the pytest suite and the frontend build (2026-12-25–2
 | Integrations | GitHub connect/test/repos/disconnect plus approval-gated writes (create branch, commit file, open pull request; **mocked in tests**), MCP servers (stdio and HTTP transports) with per-call approvals; HTTP MCP **mock-verified only, no live server exercised** |
 | Governance | Single-use payload-bound approvals, redacted audit log/export, global emergency stop, usage budgets, encrypted credential vault |
 
-**Not implemented** (listed in `not_implemented`): remote access/tunnels, multi-user RBAC, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, browser preview sandbox, desktop packaging, computer use, plugin marketplace, interactive streaming shell.
+**Not implemented** (listed in `not_implemented`): remote access/tunnels, multi-user RBAC, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox (a static sandboxed preview is implemented as `browser_preview_static`), desktop packaging, computer use, plugin marketplace, interactive streaming shell.
 
 ## 🧠 Model and agent strategy
 
@@ -154,7 +154,7 @@ nexus-ide/
 │   │   ├── cli.py  main.py
 │   │   ├── core/            # config, audit, settings, utils
 │   │   └── database/        # SQLite + migrations 001–005
-│   └── tests/               # 22 test modules, 116 tests
+│   └── tests/               # 23 test modules, 120 tests
 ├── .github/workflows/
 ├── LICENSE
 ├── MASTER-PLAN.md
@@ -171,12 +171,12 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–26
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Monochrome frontend (20 pages, Light/Dark/System) | Implemented; **60 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2280 modules) |
+| Monochrome frontend (20 pages, Light/Dark/System) | Implemented; **62 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2280 modules) |
 | FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
 | SQLite migrations 001–005 + FTS5 memory | Implemented; applied exactly once on startup |
 | Startup crash recovery (stale runs/workflows) | Implemented; runs left `queued`/`running` by a killed process are failed on the next startup with an honest `runtime restart` error, pending workflow-gate approvals expire, and `awaiting_approval` workflow runs stay resumable — covered by tests |
-| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **60 passed** (`npm test`) |
-| Backend test suite | **116 passed** (`runtime/.venv/bin/python -m pytest -q`) |
+| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **62 passed** (`npm test`) |
+| Backend test suite | **120 passed** (`runtime/.venv/bin/python -m pytest -q`) |
 | Terminal sandbox execution | `BLOCKED ON THIS HOST` — bubblewrap not installed; API refuses host fallback by design |
 | Live third-party provider / GitHub / MCP network calls | Unverified — all covered with mocked transports |
 | Remote access, RBAC, cloud deploys, desktop packaging | Not implemented (listed in `not_implemented`) |

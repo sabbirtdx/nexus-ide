@@ -47,13 +47,18 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         headers = response.headers
         headers.setdefault("X-Content-Type-Options", "nosniff")
-        headers.setdefault("X-Frame-Options", "DENY")
         headers.setdefault("Referrer-Policy", "no-referrer")
         headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        if request.url.path.startswith("/api/"):
-            headers.setdefault("Content-Security-Policy", API_CSP)
+        # Workspace preview responses are framed by the frontend origin inside a
+        # sandboxed iframe; they carry their own CSP with frame-ancestors (for
+        # documents) and need no blanket deny/same-origin headers or API CSP.
+        is_preview = "/files/preview/" in request.url.path
+        if not is_preview:
+            headers.setdefault("X-Frame-Options", "DENY")
+            headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+            if request.url.path.startswith("/api/"):
+                headers.setdefault("Content-Security-Policy", API_CSP)
         return response
 
 

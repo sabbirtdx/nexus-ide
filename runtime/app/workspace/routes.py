@@ -5,6 +5,9 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
+
+from app.core.config import settings
 
 from app.approvals.service import ApprovalError, consume_approval
 from app.projects.service import ProjectNotFoundError
@@ -33,6 +36,7 @@ from app.workspace.service import (
     create_workspace_directory,
     delete_workspace_entry,
     diff_workspace_files,
+    preview_workspace_file,
     import_workspace_directory,
     list_workspace_entries,
     read_workspace_text_file,
@@ -42,6 +46,12 @@ from app.workspace.service import (
 )
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}/files", tags=["workspace"])
+
+PREVIEW_CSP = (
+    "sandbox allow-same-origin; default-src 'none'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'; "
+    "frame-ancestors 'self' " + " ".join(settings.cors_origins)
+)
 
 
 def _raise_workspace_http(exc: Exception) -> None:
@@ -180,6 +190,24 @@ async def import_project_files(
     ) as exc:
         _raise_workspace_http(exc)
     raise AssertionError("unreachable")
+
+
+@router.get("/preview/{file_path:path}")
+async def preview_project_file(project_id: UUID, file_path: str) -> Response:
+    try:
+        result = preview_workspace_file(str(project_id), file_path)
+    except (
+        ProjectNotFoundError,
+        WorkspaceEntryNotFoundError,
+        InvalidWorkspacePathError,
+        WorkspaceFileTooLargeError,
+        UnsupportedTextFileError,
+    ) as exc:
+        _raise_workspace_http(exc)
+    headers = {}
+    if result["is_document"]:
+        headers["Content-Security-Policy"] = PREVIEW_CSP
+    return Response(content=result["content"], media_type=result["content_type"], headers=headers)
 
 
 @router.post("/delete", response_model=WorkspaceFileDeleteResponse)

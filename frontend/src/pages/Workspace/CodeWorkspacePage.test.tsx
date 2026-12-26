@@ -15,6 +15,7 @@ const PROJECT = {
 const FILES: Record<string, { content: string; sha256: string }> = {
   'main.py': { content: 'print("hello")\n', sha256: 'sha-main' },
   'notes.md': { content: '# Notes\n', sha256: 'sha-notes' },
+  'index.html': { content: '<!doctype html><title>Demo</title>', sha256: 'sha-html' },
 }
 
 function installFetchMock() {
@@ -35,6 +36,7 @@ function installFetchMock() {
           entries: [
             { name: 'main.py', path: 'main.py', kind: 'file', size_bytes: 14, modified_at: '2026-12-26T00:00:00+00:00' },
             { name: 'notes.md', path: 'notes.md', kind: 'file', size_bytes: 8, modified_at: '2026-12-26T00:00:00+00:00' },
+            { name: 'index.html', path: 'index.html', kind: 'file', size_bytes: 35, modified_at: '2026-12-26T00:00:00+00:00' },
           ],
           truncated: false,
         }
@@ -151,4 +153,34 @@ describe('CodeWorkspacePage multi-tab editor', () => {
 
     confirmSpy.mockRestore()
   }, 30_000)
+})
+
+describe('CodeWorkspacePage sandboxed preview', () => {
+  it('previews an HTML file in a sandboxed iframe with the saved content URL', async () => {
+    installFetchMock()
+    renderPage()
+
+    const htmlEntry = await screen.findByRole('button', { name: /index\.html/ }, { timeout: 15_000 })
+    fireEvent.click(htmlEntry)
+
+    const previewButton = await screen.findByRole('button', { name: /Preview/ })
+    expect((previewButton as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(previewButton)
+
+    const frame = (await screen.findByTitle('File preview')) as HTMLIFrameElement
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin')
+    expect(frame.getAttribute('src')).toContain('/api/v1/projects/p1/files/preview/index.html')
+  })
+
+  it('keeps the preview segment disabled until an HTML or SVG file is open', async () => {
+    installFetchMock()
+    renderPage()
+
+    const mainEntry = await screen.findByRole('button', { name: /main\.py/ }, { timeout: 15_000 })
+    fireEvent.click(mainEntry)
+    await screen.findByText('print("hello")', undefined, { timeout: 15_000 })
+
+    const previewButton = await screen.findByRole('button', { name: /Preview/ })
+    expect((previewButton as HTMLButtonElement).disabled).toBe(true)
+  })
 })

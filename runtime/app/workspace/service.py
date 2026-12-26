@@ -597,3 +597,71 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
         "imported": imported,
         "skipped": skipped,
     }
+
+
+PREVIEW_TEXT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/markdown; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
+}
+PREVIEW_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".bmp": "image/bmp",
+}
+PREVIEW_DOCUMENT_TYPES = {
+    "text/html; charset=utf-8",
+    "image/svg+xml; charset=utf-8",
+    "application/xml; charset=utf-8",
+}
+MAX_PREVIEW_IMAGE_BYTES = 2_097_152
+
+
+def preview_workspace_file(project_id: str, file_path: str) -> dict:
+    """Read a workspace file for browser preview with a strict content type."""
+    root = _project_root(project_id)
+    target = _resolve_relative(root, file_path)
+    if not target.is_file():
+        raise WorkspaceEntryNotFoundError("Requested workspace entry is not a file.")
+
+    suffix = target.suffix.lower()
+    content_type = PREVIEW_TEXT_TYPES.get(suffix) or PREVIEW_IMAGE_TYPES.get(suffix)
+    if content_type is None:
+        raise UnsupportedTextFileError(
+            "Only web text files (HTML, CSS, JS, SVG, JSON, XML, Markdown) and common images can be previewed."
+        )
+
+    limit = MAX_TEXT_FILE_BYTES if suffix in PREVIEW_TEXT_TYPES else MAX_PREVIEW_IMAGE_BYTES
+    size_bytes = target.stat().st_size
+    if size_bytes > limit:
+        raise WorkspaceFileTooLargeError(f"File exceeds the {limit}-byte preview limit.")
+
+    try:
+        data = target.read_bytes()
+    except OSError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry could not be read.") from exc
+
+    if suffix in PREVIEW_TEXT_TYPES:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
+
+    return {
+        "content": data,
+        "content_type": content_type,
+        "is_document": content_type in PREVIEW_DOCUMENT_TYPES,
+        "size_bytes": size_bytes,
+    }

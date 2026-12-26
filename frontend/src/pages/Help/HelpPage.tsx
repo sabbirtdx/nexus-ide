@@ -130,7 +130,7 @@ const LIMITATIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Not implemented by design',
-    body: 'No remote access or tunnels, no multi-user accounts/RBAC, no full database/disk encryption, no automatic (unapproved) git commit/push/PR, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no browser preview sandbox, no desktop installer, and no plugin marketplace.',
+    body: 'No remote access or tunnels, no multi-user accounts/RBAC, no full database/disk encryption, no automatic (unapproved) git commit/push/PR, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no full JavaScript/dev-server browser preview sandbox (a static sandboxed HTML/SVG preview is implemented), no desktop installer, and no plugin marketplace.',
   },
   {
     title: 'Costs are estimates and budgets are hard gates',

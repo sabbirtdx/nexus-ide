@@ -23,7 +23,7 @@ npm run dev
 npm run build
 ```
 
-`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, and the workspace page's tab/draft behavior — 60 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, and the sandboxed HTML preview iframe — 62 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 
@@ -51,7 +51,7 @@ Project directories are created under the runtime's local workspace root.
 - Multi-user accounts and RBAC
 - Git commit, push, and PR operations
 - Cloud deploy integrations
-- Browser preview sandbox
+- Full JavaScript/dev-server browser preview sandbox (a static, script-free HTML/SVG preview iframe is implemented)
 - Desktop packaging
 - Plugin marketplace
 

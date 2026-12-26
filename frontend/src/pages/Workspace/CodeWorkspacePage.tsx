@@ -8,6 +8,7 @@ import {
   File,
   FileCode2,
   FileDiff,
+  Eye,
   FilePlus2,
   Folder,
   FolderPlus,
@@ -19,7 +20,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { api, ApiError, createApproval, decideApproval, errorText, withQuery } from '../../services/api'
+import { api, ApiError, createApproval, decideApproval, errorText, RUNTIME_ORIGIN, withQuery } from '../../services/api'
 import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { EmptyState, ErrorNotice, JsonView, LoadingBlock, Modal, PageHeader, ProjectSelect, Section, StatusBadge } from '../../components/ui'
@@ -171,11 +172,12 @@ export default function CodeWorkspacePage() {
   const { projects } = useProjects()
   const [params, setParams] = useSearchParams()
   const queryProject = params.get('project') ?? ''
-  const queryTab = params.get('tab') === 'proposals' ? 'proposals' : 'files'
+  const rawTab = params.get('tab')
+  const queryTab = rawTab === 'proposals' || rawTab === 'preview' ? rawTab : 'files'
   const queryProposal = params.get('proposal') ?? ''
 
   const [projectId, setProjectId] = useState(queryProject)
-  const [tab, setTab] = useState<'files' | 'proposals'>(queryTab)
+  const [tab, setTab] = useState<'files' | 'proposals' | 'preview'>(queryTab)
 
   const [listing, setListing] = useState<Listing | null>(null)
   const [currentPath, setCurrentPath] = useState('')
@@ -233,6 +235,12 @@ export default function CodeWorkspacePage() {
   const [rejectBusy, setRejectBusy] = useState(false)
 
   const activeTab = openTabs.find(item => item.path === activePath) ?? null
+  const canPreview = /\.(html?|svg)$/i.test(activePath)
+  const previewUrl = useMemo(() => {
+    if (!projectId || !activePath) return ''
+    const encodedPath = activePath.split('/').map(encodeURIComponent).join('/')
+    return `${RUNTIME_ORIGIN}/api/v1/projects/${projectId}/files/preview/${encodedPath}`
+  }, [projectId, activePath])
   const selectedFile = activePath
   const draft = activeTab?.draft ?? ''
   const fileContent = activeTab?.content ?? ''
@@ -245,13 +253,14 @@ export default function CodeWorkspacePage() {
   const projectName = projects.find(project => project.id === projectId)?.name
 
   const setQuery = useCallback(
-    (next: { project?: string; tab?: 'files' | 'proposals'; proposal?: string }) => {
+    (next: { project?: string; tab?: 'files' | 'proposals' | 'preview'; proposal?: string }) => {
       const values: Record<string, string> = {}
       const projectValue = next.project !== undefined ? next.project : projectId
       const tabValue = next.tab !== undefined ? next.tab : tab
       const proposalValue = next.proposal !== undefined ? next.proposal : queryProposal
       if (projectValue) values.project = projectValue
       if (tabValue === 'proposals') values.tab = 'proposals'
+      if (tabValue === 'preview') values.tab = 'preview'
       if (proposalValue && tabValue === 'proposals') values.proposal = proposalValue
       setParams(values, { replace: true })
     },
@@ -420,7 +429,7 @@ export default function CodeWorkspacePage() {
     setParams(values, { replace: true })
   }
 
-  function changeTab(nextTab: 'files' | 'proposals') {
+  function changeTab(nextTab: 'files' | 'proposals' | 'preview') {
     setTab(nextTab)
     setQuery({ tab: nextTab, proposal: '' })
     setDetail(null)
@@ -856,6 +865,15 @@ export default function CodeWorkspacePage() {
               <button type="button" className={tab === 'proposals' ? 'chosen' : ''} onClick={() => changeTab('proposals')} disabled={!projectId}>
                 <GitCompareArrows size={13} /> Proposals
               </button>
+              <button
+                type="button"
+                className={tab === 'preview' ? 'chosen' : ''}
+                onClick={() => changeTab('preview')}
+                disabled={!projectId || !canPreview}
+                title={canPreview ? 'Sandboxed preview of the saved file' : 'Open an HTML or SVG file to enable preview'}
+              >
+                <Eye size={13} /> Preview
+              </button>
             </div>
           </div>
           {projectName && <span className="field-hint toolbar-note">Workspace: {projectName}</span>}
@@ -1051,6 +1069,20 @@ export default function CodeWorkspacePage() {
             Rename and delete require an approval whose payload includes the current file hash. Every AI-generated change is stored as a proposal first.
           </p>
         </>
+      ) : tab === 'preview' ? (
+        canPreview && previewUrl ? (
+          <div className="workspace-preview">
+            <iframe className="preview-frame" title="File preview" sandbox="allow-same-origin" src={previewUrl} />
+            <p className="field-hint">
+              Sandboxed static preview of the last saved version of <code>{activePath}</code>. Scripts, forms, and top navigation are blocked by the
+              runtime's Content-Security-Policy — this is not a full browser runtime.
+            </p>
+          </div>
+        ) : (
+          <EmptyState icon={<Eye size={20} />} title="Nothing to preview">
+            Open an HTML or SVG file in the Files view to preview it here in a script-free sandbox.
+          </EmptyState>
+        )
       ) : (
         <>
           {error && <ErrorNotice message={error} />}
