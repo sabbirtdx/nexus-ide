@@ -96,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 155 tests, 28 modules
+# Backend: 160 tests, 29 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 72 tests, 10 files (includes route smoke for every top-level page)
@@ -142,6 +142,8 @@ No public URL is created or assumed by these instructions.
   namespaces on this Android kernel; `bubblewrap` cannot run). The page works,
   but real sandboxed commands need a supported Linux host.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
-  route/page coverage is done by Vitest + jsdom smoke tests and live API checks.
+  specs + config are committed (`frontend/e2e`, 4 tests) and wired into the
+  GitHub Actions `e2e` job on `ubuntu-latest`, but were not executed on this host.
+  Local route/page coverage is done by Vitest + jsdom smoke tests and live API checks.
 - Live third-party integrations (hosted model providers, GitHub, remote MCP
   servers) are configured in the UI but were only verified with mocked tests.

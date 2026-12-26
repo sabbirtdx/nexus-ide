@@ -24,7 +24,19 @@ npm run dev
 npm run build
 ```
 
-`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the sandboxed HTML preview iframe, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke) — 72 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the sandboxed HTML preview iframe, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke), and the Settings accounts/roles section — 72 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+
+Playwright browser E2E specs live in `e2e/` (`shell.spec.ts`, `accounts.spec.ts` — 4 tests) with `playwright.config.ts`, which starts the real runtime on `127.0.0.1:8799` against a fresh temporary data/workspace dir and serves the built `dist/` over the runtime's single-port hosting. Run them on a supported Linux desktop/CI runner (not Termux/Android, where Playwright aborts with `Unsupported platform: android`):
+
+```bash
+cd ../runtime && python3 -m pip install -e ".[dev]" && cd ../frontend
+npm install
+npx playwright install chromium
+npm run build
+npm run test:e2e
+```
+
+`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest`.
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 

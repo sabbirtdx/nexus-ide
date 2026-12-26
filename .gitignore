@@ -1,3 +1,7 @@
 
 # Local dev server logs (scripts/start-local.sh)
 .nexus-dev-logs/
+
+# Playwright artifacts
+frontend/test-results/
+frontend/playwright-report/
