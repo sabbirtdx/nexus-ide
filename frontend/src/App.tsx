@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-d
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
   Database, FolderKanban, History, Menu, MessageSquare, Moon,
-  PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck,
+  FileDiff, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck,
   SlidersHorizontal, Star, Sun, Terminal, Workflow, X, Zap,
 } from 'lucide-react'
 import { useRuntimeHealth } from './hooks/useRuntimeHealth'
@@ -40,7 +40,7 @@ const groups = [
   ]},
   { label: 'Development', items: [
     ['/projects', 'Projects', FolderKanban], ['/agents', 'AI Agents', Bot], ['/workflows', 'Workflows', Workflow],
-    ['/workspace', 'Code Workspace', Code2], ['/terminal', 'Terminal', Terminal],
+    ['/workspace', 'Code Workspace', Code2], ['/diff', 'Diff Files', FileDiff], ['/terminal', 'Terminal', Terminal],
   ]},
   { label: 'AI Ecosystem', items: [
     ['/models', 'AI APIs & Models', Zap], ['/connections', 'Connections', Cable],
@@ -62,6 +62,7 @@ const pages: Record<string, PageInfo> = {
   '/agents': { title: 'AI Agents', description: 'Configure specialist roles, permissions, and agent activity.', icon: Bot },
   '/workflows': { title: 'Workflows', description: 'Design repeatable development workflows with approval gates.', icon: Workflow },
   '/workspace': { title: 'Code Workspace', description: 'Browse project files, inspect changes, and edit code.', icon: Code2 },
+  '/diff': { title: 'Diff Files', description: 'Compare two versions of a file or path.', icon: FileDiff },
   '/terminal': { title: 'Terminal', description: 'Run approved commands inside a scoped local workspace.', icon: Terminal },
   '/models': { title: 'AI APIs & Models', description: 'Configure local models and optional hosted providers.', icon: Zap },
   '/connections': { title: 'Connections', description: 'Manage developer integrations and their permissions.', icon: Cable },
