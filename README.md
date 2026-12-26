@@ -171,12 +171,12 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–26
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Monochrome frontend (19 pages, Light/Dark/System) | Implemented; **36 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2277 modules) |
+| Monochrome frontend (19 pages, Light/Dark/System) | Implemented; **59 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2279 modules) |
 | FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
 | SQLite migrations 001–005 + FTS5 memory | Implemented; applied exactly once on startup |
 | Startup crash recovery (stale runs/workflows) | Implemented; runs left `queued`/`running` by a killed process are failed on the next startup with an honest `runtime restart` error, pending workflow-gate approvals expire, and `awaiting_approval` workflow runs stay resumable — covered by tests |
-| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **36 passed** (`npm test`) |
-| Backend test suite | **81 passed** (`runtime/.venv/bin/python -m pytest -q`) |
+| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **59 passed** (`npm test`) |
+| Backend test suite | **113 passed** (`runtime/.venv/bin/python -m pytest -q`) |
 | Terminal sandbox execution | `BLOCKED ON THIS HOST` — bubblewrap not installed; API refuses host fallback by design |
 | Live third-party provider / GitHub / MCP network calls | Unverified — all covered with mocked transports |
 | Remote access, RBAC, cloud deploys, desktop packaging | Not implemented (listed in `not_implemented`) |

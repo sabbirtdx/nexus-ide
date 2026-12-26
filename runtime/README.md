@@ -15,7 +15,7 @@ The runtime is the local application boundary between the browser workspace and 
 - `nexus-runtime` CLI: `init`, `start`, `status`, `stop`, `doctor`, `update`, `uninstall`.
 - Honest capability matrix at `GET /api/v1/capabilities`.
 
-**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. Remote access, RBAC, cloud deploys, browser preview, and desktop packaging are not implemented.
+**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). On a supported Linux host, install the sandbox with the system package manager (Debian/Ubuntu: `sudo apt install bubblewrap`; Fedora: `sudo dnf install bubblewrap`); the kernel/user-namespace support it needs is a host requirement. Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. Remote access, RBAC, cloud deploys, browser preview, and desktop packaging are not implemented. Browser end-to-end tests (Playwright) require a browser binary and are not run on this host.
 
 ## Requirements
 
