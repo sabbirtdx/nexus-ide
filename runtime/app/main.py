@@ -17,6 +17,7 @@ from app.api.middleware import AccessTokenMiddleware, RateLimitMiddleware, Secur
 from app.agents.routes import router as agents_router
 from app.api.routes import router
 from app.approvals.routes import router as approvals_router
+from app.auth.routes import router as auth_router
 from app.backups.routes import router as backups_router
 from app.backups.service import backup_scheduler_loop
 from app.chats.routes import router as chats_router
@@ -142,6 +143,7 @@ for _router in (
     marketplace_router,
     connections_router,
     security_router,
+    auth_router,
 ):
     app.include_router(_router)
 

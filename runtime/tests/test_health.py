@@ -102,10 +102,14 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     assert marketplace_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert "plugin_marketplace" not in body["not_implemented"]
 
+    accounts_cap = by_id["multi_user_accounts"]
+    assert accounts_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert "multi_user_accounts" not in body["not_implemented"]
+    assert "multi_user_accounts_and_rbac" not in body["not_implemented"]
+
     # Documented non-features must stay listed as not implemented.
     for missing in (
         "tls_tunnels_and_relay",
-        "multi_user_accounts_and_rbac",
         "full_disk_encryption",
         "auto_commit_or_push",
         "browser_preview_sandbox",

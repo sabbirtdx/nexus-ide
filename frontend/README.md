@@ -4,6 +4,7 @@ React + TypeScript + Vite browser workspace.
 
 ## Implemented
 
+- Settings → Accounts & roles: sign in with a local account (role editor/viewer/admin), sign out, and (as admin) create, re-role, disable, or delete users.
 - Chat-first workspace: new chat with SSE streaming through the model router, chat search, and chat history (21 page components on separate routes).
 - Animated, collapsible desktop sidebar and responsive mobile drawer.
 - Strict monochrome Light / Dark / System theme.
@@ -23,7 +24,7 @@ npm run dev
 npm run build
 ```
 
-`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the sandboxed HTML preview iframe, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke) — 70 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the sandboxed HTML preview iframe, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke) — 72 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 
@@ -48,7 +49,6 @@ Project directories are created under the runtime's local workspace root.
 ## Not implemented (in the product, listed honestly at `/api/v1/capabilities`)
 
 - TLS tunnels / relays (bearer-token remote access is implemented: the runtime attaches the stored token to every request, and Settings → Remote access manages it)
-- Multi-user accounts and RBAC
 - Git commit, push, and PR operations
 - Cloud deploy integrations
 - Full JavaScript/dev-server browser preview sandbox (a static, script-free HTML/SVG preview iframe is implemented)

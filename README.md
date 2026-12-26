@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (21 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), a local plugin marketplace, GitHub connections (reads + approval-gated writes), security center, and a local CLI. **149 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **70 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and multi-user RBAC, cloud deploys, desktop packaging, and an untrusted plugin/extension runtime are **not implemented** (a local plugin marketplace is implemented: catalog manifests only, approval-gated install, MCP registrations kept disabled, per-subject permission grants). Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested but unverified across two real devices; no TLS tunnel is included. A sandboxed static browser preview (HTML/SVG/CSS/images in a script-free iframe) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented. When a built frontend bundle exists (`frontend/dist`), the runtime also hosts the whole website on a single port (`http://127.0.0.1:8765`) with SPA fallback and a strict CSP, so no Vite dev server is needed for production-style use.
+> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (21 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), a local plugin marketplace, local user accounts with role-based access and project ownership isolation, GitHub connections (reads + approval-gated writes), security center, and a local CLI. **155 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **70 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and multi-user RBAC, cloud deploys, desktop packaging, and an untrusted plugin/extension runtime are **not implemented** (a local plugin marketplace is implemented: catalog manifests only, approval-gated install, MCP registrations kept disabled, per-subject permission grants). Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested but unverified across two real devices; no TLS tunnel is included. A sandboxed static browser preview (HTML/SVG/CSS/images in a script-free iframe) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented. When a built frontend bundle exists (`frontend/dist`), the runtime also hosts the whole website on a single port (`http://127.0.0.1:8765`) with SPA fallback and a strict CSP, so no Vite dev server is needed for production-style use.
 
 ## ✦ What is NEXUS IDE?
 
@@ -79,7 +79,7 @@ Verified on this host by the pytest suite and the frontend build (2026-12-25–2
 | Marketplace | Local plugin catalog (`plugins/` manifests), approval-gated install (`plugin_install`), enable/disable/uninstall, disabled MCP server registration, scoped tool-permission grants — no remote registry, no plugin code execution |
 | Governance | Single-use payload-bound approvals, redacted audit log/export, global emergency stop, usage budgets, encrypted credential vault |
 
-**Not implemented** (listed in `not_implemented`): TLS tunnels/relays, multi-user RBAC, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox (a static sandboxed preview is implemented as `browser_preview_static`), desktop packaging, computer use, untrusted extension runtime (a local plugin marketplace is implemented). **Implemented but unverified:** remote access with bearer-token roles (see `runtime/README.md`).
+**Not implemented** (listed in `not_implemented`): TLS tunnels/relays, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox (a static sandboxed preview is implemented as `browser_preview_static`), desktop packaging, computer use, untrusted extension runtime (a local plugin marketplace is implemented). **Implemented but unverified:** remote access with bearer-token roles (see `runtime/README.md`).
 
 ## 🧠 Model and agent strategy
 
@@ -156,7 +156,7 @@ nexus-ide/
 │   │   ├── cli.py  main.py
 │   │   ├── core/            # config, audit, settings, utils
 │   │   └── database/        # SQLite + migrations 001–006
-│   └── tests/               # 27 test modules, 149 tests
+│   └── tests/               # 28 test modules, 155 tests
 ├── .github/workflows/
 ├── LICENSE
 ├── MASTER-PLAN.md
@@ -173,16 +173,17 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–26
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Monochrome frontend (21 pages, Light/Dark/System) | Implemented; **70 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2281 modules) |
+| Monochrome frontend (21 pages, Light/Dark/System) | Implemented; **72 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2282 modules) |
 | FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, marketplace, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
 | SQLite migrations 001–006 + FTS5 memory | Implemented; applied exactly once on startup |
 | Startup crash recovery (stale runs/workflows) | Implemented; runs left `queued`/`running` by a killed process are failed on the next startup with an honest `runtime restart` error, pending workflow-gate approvals expire, and `awaiting_approval` workflow runs stay resumable — covered by tests |
-| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **70 passed** (`npm test`) |
-| Backend test suite | **149 passed** (`runtime/.venv/bin/python -m pytest -q`) |
+| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **72 passed** (`npm test`) |
+| Backend test suite | **155 passed** (`runtime/.venv/bin/python -m pytest -q`) |
 | Terminal sandbox execution (one-shot + interactive sessions) | `BLOCKED ON THIS HOST` — bubblewrap not installed; API refuses host fallback by design |
 | Plugin marketplace (local catalog) | Implemented and tested against temporary catalogs; no remote registry, no third-party plugins installed from real sources |
 | Live third-party provider / GitHub / MCP network calls | Unverified — all covered with mocked transports |
-| Remote access, RBAC, cloud deploys, desktop packaging | Not implemented (listed in `not_implemented`) |
+| Remote access tokens + local user accounts (admin/editor/viewer, sessions, project ownership) | Implemented; remote/LAN enforcement tested with mocked peers, unverified across two real devices |
+| TLS tunnels, cloud deploys, desktop packaging | Not implemented (listed in `not_implemented`) |
 
 ## 🤝 Contributions
 

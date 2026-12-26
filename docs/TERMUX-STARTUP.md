@@ -96,10 +96,10 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 149 tests, 26 modules
+# Backend: 155 tests, 28 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
-# Frontend: 70 tests, 10 files (includes route smoke for every top-level page)
+# Frontend: 72 tests, 10 files (includes route smoke for every top-level page)
 cd /data/data/com.termux/files/home/nexus-ide/frontend
 node node_modules/typescript/bin/tsc -b
 node node_modules/vitest/vitest.mjs run

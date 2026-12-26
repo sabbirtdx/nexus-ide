@@ -6,10 +6,10 @@ Evidence recorded on the active branch `local-foundation` (2026-12-25–26). Eve
 
 | Suite | Result | Command |
 |---|---|---|
-| Backend pytest | **149 passed / 27 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
-| Frontend Vitest | **70 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
+| Backend pytest | **155 passed / 28 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
+| Frontend Vitest | **72 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
 | TypeScript | clean | `cd frontend && node node_modules/typescript/bin/tsc -b` |
-| Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2281 modules) |
+| Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2282 modules) |
 
 Route smoke tests render the top-level routes against a mocked API (jsdom); they are unit-level, not real-browser tests.
 
@@ -27,7 +27,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 - **Playwright browser tests are not runnable here.** The host is Termux/Android; even installing the Playwright CLI fails (`Unsupported platform: android`). No browser binary exists. jsdom route smoke tests remain.
 - **Live third-party calls are unverified.** Provider adapters (Ollama, OpenAI-compatible, Anthropic, Gemini), GitHub API, and real MCP servers are covered with mocked transports only.
 - **Remote access is opt-in and token-guarded; unverified across two real devices.**
-- **Not implemented (also listed in `GET /api/v1/capabilities` → `not_implemented`):** TLS tunnels/relays, multi-user accounts/RBAC, full-disk encryption, automatic (unapproved) commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox, desktop packaging/installers, untrusted extension runtime, computer use.
+- **Not implemented (also listed in `GET /api/v1/capabilities` → `not_implemented`):** TLS tunnels/relays, full-disk encryption, automatic (unapproved) commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox, desktop packaging/installers, untrusted extension runtime, computer use.
 
 ## Desktop packaging — evaluation
 
@@ -45,8 +45,8 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 ### 1. Unit suites (already green)
 
 ```bash
-cd runtime && .venv/bin/python -m pytest -q          # 149 passed
-cd frontend && node node_modules/vitest/vitest.mjs run   # 70 passed
+cd runtime && .venv/bin/python -m pytest -q          # 155 passed
+cd frontend && node node_modules/vitest/vitest.mjs run   # 72 passed
 cd frontend && node node_modules/typescript/bin/tsc -b
 cd frontend && node node_modules/vite/bin/vite.js build
 ```

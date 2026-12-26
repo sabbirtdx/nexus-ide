@@ -5,9 +5,12 @@ from __future__ import annotations
 import hmac
 import math
 import os
+import re
 import time
 from collections import deque
 
+from app.auth.principal import LOCAL_ADMIN, SERVICE_ADMIN, SERVICE_READ, Principal
+from app.auth.service import resolve_session
 from app.core.config import access_token, read_token, token_enforcement_active
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -82,24 +85,90 @@ def _is_public_static(request: Request) -> bool:
     return True
 
 
-class AccessTokenMiddleware(BaseHTTPMiddleware):
-    """Require bearer tokens from non-loopback peers when remote access is enabled.
+# Public account endpoints reachable by remote browsers before authentication.
+_PUBLIC_AUTH_ROUTES = frozenset({("POST", "/api/v1/auth/login"), ("GET", "/api/v1/auth/status")})
+_PROJECT_PATH_RE = re.compile(
+    r"^/api/v1/projects/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/|$)"
+)
+# User-management endpoints are admin-only.
+_ADMIN_ONLY_PREFIXES = ("/api/v1/auth/users",)
+# (path prefix, mutating methods) allowed only for the admin role.
+_ADMIN_ONLY_MUTATIONS = (
+    ("/api/v1/providers", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
+    ("/api/v1/backups", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
+    ("/api/v1/connections/github/connect", frozenset({"POST"})),
+    ("/api/v1/connections/github", frozenset({"DELETE"})),
+    ("/api/v1/security/stop-all", frozenset({"POST"})),
+    ("/api/v1/security/resume-all", frozenset({"POST"})),
+)
 
-    Loopback peers stay trusted so the local frontend keeps working without a
-    token. Remote peers must present NEXUS_ACCESS_TOKEN (full access) or
-    NEXUS_READ_TOKEN (read-only: GET/HEAD/OPTIONS only). CORS preflights
-    (OPTIONS) are not authenticated; they carry no state. Enforcement reads the
-    environment per request so operators and tests can configure it without a
-    restart, and tokens are compared in constant time.
+
+def _is_public_auth(method: str, path: str) -> bool:
+    return (method, path) in _PUBLIC_AUTH_ROUTES
+
+
+def _matches_prefix(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def authorize_request(principal: Principal, method: str, path: str) -> tuple[int, str] | None:
+    """Role-based method/path gate for authenticated session and token principals."""
+    if any(_matches_prefix(path, prefix) for prefix in _ADMIN_ONLY_PREFIXES) and principal.role != "admin":
+        return (403, "Admin role required for user management.")
+    if method in {"GET", "HEAD", "OPTIONS"}:
+        return None
+    if principal.role == "viewer":
+        return (403, "Read-only access: this role cannot modify state.")
+    if principal.role == "admin":
+        return None
+    for prefix, methods in _ADMIN_ONLY_MUTATIONS:
+        if method in methods and _matches_prefix(path, prefix):
+            return (403, "Admin role required for this operation.")
+    return None
+
+
+def _project_access_denied(principal: Principal, path: str) -> bool:
+    """Non-admin account sessions may only touch projects they own."""
+    if principal.kind != "user" or principal.role == "admin" or principal.user_id is None:
+        return False
+    match = _PROJECT_PATH_RE.match(path)
+    if not match:
+        return False
+    from app.projects.service import ProjectNotFoundError, project_owner_id
+
+    try:
+        owner = project_owner_id(match.group(1))
+    except ProjectNotFoundError:
+        return False  # let the route return its own 404
+    return owner != principal.user_id
+
+
+class AccessTokenMiddleware(BaseHTTPMiddleware):
+    """Authenticate remote peers and enforce role/project access rules.
+
+    Loopback peers stay trusted as the local operator (role admin) so the local
+    UI keeps working without a token. Remote peers must present NEXUS_ACCESS_TOKEN
+    (service admin), NEXUS_READ_TOKEN (service read-only: GET/HEAD only), or a
+    user session token from POST /api/v1/auth/login. Session roles are enforced
+    by role/path rules (viewer read-only; editor blocked from user, provider,
+    backup, GitHub-credential, and emergency-stop mutations; admin everything),
+    and non-admin sessions can only reach projects they own. Enforcement reads
+    the environment per request so operators and tests can configure it without
+    a restart, and secrets are compared in constant time.
     """
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        if request.method == "OPTIONS" or not token_enforcement_active():
+        if request.method == "OPTIONS":
             return await call_next(request)
-        if _is_public_static(request):
+        path = request.url.path
+        if _is_public_static(request) or _is_public_auth(request.method, path):
+            return await call_next(request)
+        if not token_enforcement_active():
+            request.state.principal = LOCAL_ADMIN
             return await call_next(request)
         peer = request.client.host if request.client else ""
         if peer in LOOPBACK_PEERS:
+            request.state.principal = LOCAL_ADMIN
             return await call_next(request)
 
         admin = access_token()
@@ -113,24 +182,39 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
             )
 
         auth_header = request.headers.get("authorization", "")
-        presented = auth_header[7:] if auth_header.lower().startswith("bearer ") else ""
+        presented = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
         if not presented:
-            presented = request.headers.get("x-nexus-token", "")
+            presented = request.headers.get("x-nexus-token", "").strip()
 
+        principal: Principal | None = None
         if presented and hmac.compare_digest(presented, admin):
-            return await call_next(request)
-        if read_only and presented and hmac.compare_digest(presented, read_only):
-            if request.method in {"GET", "HEAD"}:
-                return await call_next(request)
+            principal = SERVICE_ADMIN
+        elif read_only and presented and hmac.compare_digest(presented, read_only):
+            principal = SERVICE_READ
+        elif presented:
+            user = resolve_session(presented)
+            if user is not None:
+                principal = Principal(
+                    kind="user",
+                    role=user["role"],
+                    user_id=user["id"],
+                    username=user["username"],
+                )
+        if principal is None:
             return JSONResponse(
-                {"detail": "Read-only access tokens cannot modify state."},
-                status_code=403,
+                {"detail": "A valid NEXUS_ACCESS_TOKEN bearer token or user session is required for remote access."},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
             )
-        return JSONResponse(
-            {"detail": "A valid NEXUS_ACCESS_TOKEN bearer token is required for remote access."},
-            status_code=401,
-            headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
-        )
+
+        denied = authorize_request(principal, request.method, path)
+        if denied is not None:
+            return JSONResponse({"detail": denied[1]}, status_code=denied[0])
+        if _project_access_denied(principal, path):
+            # 404 (not 403) so other users' project ids are not confirmed.
+            return JSONResponse({"detail": "Project not found."}, status_code=404)
+        request.state.principal = principal
+        return await call_next(request)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

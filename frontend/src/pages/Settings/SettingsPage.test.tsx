@@ -34,6 +34,19 @@ const OBJECTS: Record<string, unknown> = {
     capabilities: [],
     legacy_lists_note: '',
   },
+  '/api/v1/auth/status': {
+    accounts_enabled: false,
+    user_count: 0,
+    roles: ['admin', 'editor', 'viewer'],
+    session_ttl_hours: 12,
+  },
+  '/api/v1/auth/me': {
+    kind: 'local',
+    role: 'admin',
+    user_id: null,
+    username: 'local-user',
+    can_write: true,
+  },
   '/api/v1/backups': {
     backups: [],
     settings: { auto_enabled: false, interval_hours: 24, retention_count: 7 },
@@ -111,4 +124,128 @@ describe('Settings remote access token', () => {
     fireEvent.change(input, { target: { value: 'a-strong-token-value' } })
     expect(save.disabled).toBe(false)
   }, 20_000)
+})
+
+describe('Settings accounts and roles', () => {
+  function jsonResponse(body: unknown, status = 200) {
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+  }
+
+  function installAccountsFetchMock() {
+    let signedIn = false
+    const users: Array<Record<string, unknown>> = [
+      {
+        id: 'u1',
+        username: 'editor1',
+        display_name: 'Editor One',
+        role: 'editor',
+        disabled: false,
+        created_at: '2026-12-26T00:00:00+00:00',
+        updated_at: '2026-12-26T00:00:00+00:00',
+      },
+    ]
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const path = raw.replace(/^https?:\/\/[^/]+/, '').split('?')[0]
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (path === '/api/v1/auth/login' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { username: string; password: string }
+        if (body.username === 'editor1' && body.password === 'secret-pass-123') {
+          signedIn = true
+          return jsonResponse({
+            token: 'session-token-value-1234567890',
+            token_type: 'bearer',
+            expires_at: '2026-12-27T00:00:00+00:00',
+            user: users[0],
+          })
+        }
+        return jsonResponse({ detail: 'Invalid username or password.' }, 401)
+      }
+      if (path === '/api/v1/auth/logout') {
+        signedIn = false
+        return jsonResponse({ revoked: true })
+      }
+      if (path === '/api/v1/auth/status') {
+        return jsonResponse({ accounts_enabled: true, user_count: users.length, roles: ['admin', 'editor', 'viewer'], session_ttl_hours: 12 })
+      }
+      if (path === '/api/v1/auth/me') {
+        return jsonResponse(
+          signedIn
+            ? { kind: 'user', role: 'editor', user_id: 'u1', username: 'editor1', can_write: true }
+            : { kind: 'local', role: 'admin', user_id: null, username: 'local-user', can_write: true },
+        )
+      }
+      if (path === '/api/v1/auth/users' && method === 'GET') return jsonResponse(users)
+      if (path === '/api/v1/auth/users' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>
+        const created = {
+          id: 'u2',
+          username: body.username,
+          display_name: body.display_name ?? '',
+          role: body.role,
+          disabled: false,
+          created_at: '2026-12-26T00:00:00+00:00',
+          updated_at: '2026-12-26T00:00:00+00:00',
+        }
+        users.push(created)
+        return jsonResponse(created, 201)
+      }
+      if (path.startsWith('/api/v1/auth/users/') && method === 'DELETE') {
+        const id = path.split('/').pop() ?? ''
+        const index = users.findIndex(user => user.id === id)
+        if (index >= 0) users.splice(index, 1)
+        return jsonResponse({ deleted: true, id })
+      }
+      if (path in OBJECTS) return jsonResponse(OBJECTS[path])
+      return jsonResponse([])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('signs in with an account, stores the session token, and signs out', async () => {
+    const fetchMock = installAccountsFetchMock()
+    renderSettings()
+
+    const username = (await screen.findByLabelText('Account username', undefined, { timeout: 15_000 })) as HTMLInputElement
+    const password = screen.getByLabelText('Account password') as HTMLInputElement
+    fireEvent.change(username, { target: { value: 'editor1' } })
+    fireEvent.change(password, { target: { value: 'secret-pass-123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await vi.waitFor(() => expect(window.localStorage.getItem('nexus_access_token')).toBe('session-token-value-1234567890'), { timeout: 10_000 })
+    expect((await screen.findAllByText(/Signed in as editor1/)).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    // A signed-in editor does not get the admin user-management table.
+    expect(screen.queryByRole('button', { name: 'Delete editor1' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await vi.waitFor(() => expect(window.localStorage.getItem('nexus_access_token')).toBeNull(), { timeout: 10_000 })
+    expect((await screen.findByText(/Signed out/)).textContent).toContain('Signed out')
+    expect(fetchMock).toHaveBeenCalled()
+  }, 30_000)
+
+  it('lets an admin create and delete accounts from Settings', async () => {
+    installAccountsFetchMock()
+    renderSettings()
+
+    const newUsername = (await screen.findByLabelText('New username', undefined, { timeout: 15_000 })) as HTMLInputElement
+    expect(await screen.findByText('editor1')).toBeTruthy()
+    fireEvent.change(newUsername, { target: { value: 'bob' } })
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Bob Builder' } })
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'long-enough-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
+
+    expect((await screen.findByText(/Created bob/)).textContent).toContain('Created bob')
+    expect(await screen.findByText('bob')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete editor1' }))
+    expect((await screen.findByText(/Deleted editor1/)).textContent).toContain('Deleted editor1')
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Delete editor1' })).toBeNull(), { timeout: 10_000 })
+  }, 30_000)
 })

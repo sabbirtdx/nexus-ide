@@ -4,7 +4,7 @@ The runtime is the local application boundary between the browser workspace and 
 
 ## Current implementation
 
-- FastAPI application with 21 routers / 108 API paths under `/api/v1`.
+- FastAPI application with 22 routers / 115 API paths under `/api/v1` (including `/api/v1/auth/*` accounts, sessions, and user management).
 - Loopback-only default server binding (non-loopback hosts are refused by the CLI).
 - Host-header validation and restricted CORS for the local Vite development origin.
 - SQLite persistence with ordered migrations 001–006 and FTS5 project memory.
@@ -89,7 +89,7 @@ nexus-runtime start
 - Non-loopback peers get `401` unless they present `Authorization: Bearer <NEXUS_ACCESS_TOKEN>` (or `X-Nexus-Token`). `NEXUS_READ_TOKEN` is accepted for `GET`/`HEAD` only; mutations return `403`. Loopback peers stay token-free so the local UI keeps working, and CORS preflights are exempt. Tokens are compared in constant time and never logged or returned by the API.
 - The frontend stores the token in browser localStorage (Settings → Remote access) and attaches it to every request; point the frontend at a remote runtime with `VITE_NEXUS_RUNTIME_ORIGIN`.
 - **No TLS is terminated by the runtime.** Put it behind a firewall, VPN, or HTTPS reverse proxy. A live two-device LAN test has not been performed — the enforcement logic is covered by simulated-peer tests only.
-- Multi-user accounts are **not** part of this feature: anyone holding the admin token has full control of the runtime and its data.
+- Local user accounts (admin / editor / viewer) can be layered on top: sign in with `POST /api/v1/auth/login` to get a session token, then send it as a bearer token. Sessions are opaque, stored hashed, expire after `NEXUS_SESSION_TTL_HOURS` (default 12), and map to role rules; non-admin sessions only see projects they own. Anyone holding the admin token still has full control of the runtime and its data.
 
 ## Hosting the built frontend (single-port mode)
 
@@ -120,4 +120,4 @@ Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 pytest
 ```
 
-The suite currently contains 149 tests covering health/capabilities, workspace (hash-guarded writes, content and path search, directory creation, approval-gated delete/rename, sandboxed static preview with traversal/extension guards), remote access (startup token validation, simulated remote-peer 401/403 enforcement, loopback exemption, CLI host gating), providers/router/budgets, chats, runs and proposals, autonomous orchestration (dependency-aware parallel waves, bounded retries of transient provider failures, non-retryable fast-fail), approvals, memory, workflows, terminal (approval ordering and interactive session lifecycle: sandbox/approval gates, blocked-host refusal, PTY input/close, SSE output streaming, session limits, global stop), marketplace (catalog scanning, invalid manifest reporting, approval-gated install with payload-bound plugin_install approval, enable/disable/uninstall, scoped per-subject tool permission grants, disabled MCP registration), backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 155 tests covering health/capabilities, workspace (hash-guarded writes, content and path search, directory creation, approval-gated delete/rename, sandboxed static preview with traversal/extension guards), remote access (startup token validation, simulated remote-peer 401/403 enforcement, loopback exemption, CLI host gating), providers/router/budgets, chats, runs and proposals, autonomous orchestration (dependency-aware parallel waves, bounded retries of transient provider failures, non-retryable fast-fail), approvals, memory, workflows, terminal (approval ordering and interactive session lifecycle: sandbox/approval gates, blocked-host refusal, PTY input/close, SSE output streaming, session limits, global stop), marketplace (catalog scanning, invalid manifest reporting, approval-gated install with payload-bound plugin_install approval, enable/disable/uninstall, scoped per-subject tool permission grants, disabled MCP registration), backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

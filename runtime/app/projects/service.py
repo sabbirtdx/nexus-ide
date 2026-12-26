@@ -24,12 +24,13 @@ def _project_from_row(row: sqlite3.Row) -> dict[str, str]:
         "name": row["name"],
         "description": row["description"],
         "workspace_path": row["workspace_relpath"],
+        "owner_id": row["owner_id"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
 
 
-def create_project(name: str, description: str) -> dict[str, str]:
+def create_project(name: str, description: str, owner_id: str | None = None) -> dict[str, object]:
     project_id = str(uuid.uuid4())
     workspace_root = get_workspace_root().expanduser().resolve()
     workspace_root.mkdir(parents=True, exist_ok=True)
@@ -46,10 +47,10 @@ def create_project(name: str, description: str) -> dict[str, str]:
             connection.execute(
                 """
                 INSERT INTO projects (
-                    id, name, description, workspace_relpath, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    id, name, description, workspace_relpath, owner_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (project_id, name, description, project_id, now, now),
+                (project_id, name, description, project_id, owner_id, now, now),
             )
             row = connection.execute(
                 "SELECT * FROM projects WHERE id = ?", (project_id,)
@@ -66,12 +67,27 @@ def create_project(name: str, description: str) -> dict[str, str]:
         raise
 
 
-def list_projects() -> list[dict[str, str]]:
+def list_projects(owner_id: str | None = None) -> list[dict[str, object]]:
     with get_connection() as connection:
-        rows = connection.execute(
-            "SELECT * FROM projects ORDER BY updated_at DESC, name COLLATE NOCASE"
-        ).fetchall()
+        if owner_id is None:
+            rows = connection.execute(
+                "SELECT * FROM projects ORDER BY updated_at DESC, name COLLATE NOCASE"
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM projects WHERE owner_id = ? ORDER BY updated_at DESC, name COLLATE NOCASE",
+                (owner_id,),
+            ).fetchall()
         return [_project_from_row(row) for row in rows]
+
+
+def project_owner_id(project_id: str) -> str | None:
+    """Return the owning user id of a project, or None for unowned projects."""
+    with get_connection() as connection:
+        row = connection.execute("SELECT owner_id FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if row is None:
+            raise ProjectNotFoundError(project_id)
+        return row["owner_id"]
 
 
 def get_project(project_id: str) -> dict[str, str]:
