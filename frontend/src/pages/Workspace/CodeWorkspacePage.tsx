@@ -14,7 +14,6 @@ import {
   GitCompareArrows,
   Loader2,
   RefreshCw,
-  Save,
   Search,
   ShieldCheck,
   Undo2,
@@ -25,6 +24,7 @@ import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { EmptyState, ErrorNotice, JsonView, LoadingBlock, Modal, PageHeader, ProjectSelect, Section, StatusBadge } from '../../components/ui'
 import { formatBytes, formatDate, shortId } from '../../lib/format'
+import CodeEditor from './CodeEditor'
 
 type Entry = {
   name: string
@@ -60,6 +60,15 @@ type WriteResult = {
 }
 
 type SearchMatch = { path: string; line: number; kind: 'path' | 'content'; text: string }
+
+type OpenTab = {
+  path: string
+  content: string
+  draft: string
+  sha: string
+  size: number
+  error: string
+}
 
 type SearchResult = {
   project_id: string
@@ -173,13 +182,9 @@ export default function CodeWorkspacePage() {
   const [loadingListing, setLoadingListing] = useState(false)
   const [listingError, setListingError] = useState('')
 
-  const [selectedFile, setSelectedFile] = useState('')
-  const [fileContent, setFileContent] = useState('')
-  const [draft, setDraft] = useState('')
-  const [fileSha, setFileSha] = useState('')
-  const [fileSize, setFileSize] = useState(0)
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>([])
+  const [activePath, setActivePath] = useState('')
   const [loadingFile, setLoadingFile] = useState(false)
-  const [fileError, setFileError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saveNotice, setSaveNotice] = useState('')
@@ -227,7 +232,15 @@ export default function CodeWorkspacePage() {
   const [applyResult, setApplyResult] = useState<ProposalDetail | null>(null)
   const [rejectBusy, setRejectBusy] = useState(false)
 
-  const hasUnsaved = selectedFile !== '' && draft !== fileContent
+  const activeTab = openTabs.find(item => item.path === activePath) ?? null
+  const selectedFile = activePath
+  const draft = activeTab?.draft ?? ''
+  const fileContent = activeTab?.content ?? ''
+  const fileSha = activeTab?.sha ?? ''
+  const fileSize = activeTab?.size ?? 0
+  const fileError = activeTab?.error ?? ''
+  const activeDirty = activeTab !== null && draft !== fileContent
+  const hasUnsaved = openTabs.some(item => item.draft !== item.content)
   const breadcrumbs = useMemo(() => (currentPath ? currentPath.split('/').filter(Boolean) : []), [currentPath])
   const projectName = projects.find(project => project.id === projectId)?.name
 
@@ -245,15 +258,55 @@ export default function CodeWorkspacePage() {
     [projectId, tab, queryProposal, setParams],
   )
 
+  const upsertTab = useCallback((path: string, patch: Partial<OpenTab>) => {
+    setOpenTabs(tabsNow => {
+      if (tabsNow.some(item => item.path === path)) {
+        return tabsNow.map(item => (item.path === path ? { ...item, ...patch } : item))
+      }
+      return [...tabsNow, { path, content: '', draft: '', sha: '', size: 0, error: '', ...patch }]
+    })
+  }, [])
+
+  function setDraft(next: string) {
+    if (!activePath) return
+    upsertTab(activePath, { draft: next })
+    setSaveError('')
+    setSaveNotice('')
+  }
+
+  function activateTab(path: string) {
+    setActivePath(path)
+    setSaveError('')
+    setSaveNotice('')
+  }
+
+  function openFile(path: string) {
+    if (openTabs.some(item => item.path === path)) {
+      activateTab(path)
+      return
+    }
+    void loadFile(path)
+  }
+
+  function closeTab(path: string) {
+    const target = openTabs.find(item => item.path === path)
+    if (target && target.draft !== target.content && !window.confirm(`Discard unsaved changes in ${path}?`)) return
+    const index = openTabs.findIndex(item => item.path === path)
+    const remaining = openTabs.filter(item => item.path !== path)
+    setOpenTabs(remaining)
+    if (activePath === path) {
+      const next = remaining[Math.min(index, remaining.length - 1)]
+      setActivePath(next ? next.path : '')
+      setSaveError('')
+      setSaveNotice('')
+    }
+  }
+
   const resetWorkspace = useCallback(() => {
     setListing(null)
     setCurrentPath('')
-    setSelectedFile('')
-    setFileContent('')
-    setDraft('')
-    setFileSha('')
-    setFileSize(0)
-    setFileError('')
+    setOpenTabs([])
+    setActivePath('')
     setSaveError('')
     setSaveNotice('')
     setSearchInput('')
@@ -378,55 +431,42 @@ export default function CodeWorkspacePage() {
   async function loadFile(path: string) {
     if (!projectId || !path) return
     setLoadingFile(true)
-    setFileError('')
     setSaveError('')
     setSaveNotice('')
     setPendingAction(null)
     try {
       const data = await api.get<FileContent>(withQuery(`/projects/${encodeURIComponent(projectId)}/files/content`, { path }))
-      setSelectedFile(data.path)
-      setFileContent(data.content)
-      setDraft(data.content)
-      setFileSha(data.sha256)
-      setFileSize(data.size_bytes)
+      setActivePath(data.path)
+      upsertTab(data.path, {
+        content: data.content,
+        draft: data.content,
+        sha: data.sha256,
+        size: data.size_bytes,
+        error: '',
+      })
     } catch (reason) {
-      setSelectedFile(path)
-      setFileContent('')
-      setDraft('')
-      setFileSha('')
-      setFileError(errorText(reason, 'Could not open this file as UTF-8 text.'))
+      setActivePath(path)
+      const message = errorText(reason, 'Could not open this file as UTF-8 text.')
+      setOpenTabs(tabsNow =>
+        tabsNow.some(item => item.path === path)
+          ? tabsNow.map(item => (item.path === path ? { ...item, error: message } : item))
+          : [...tabsNow, { path, content: '', draft: '', sha: '', size: 0, error: message }],
+      )
     } finally {
       setLoadingFile(false)
     }
   }
 
   function openEntry(entry: Entry) {
-    if (hasUnsaved && !window.confirm('Discard unsaved changes?')) return
-    setSaveNotice('')
-    setSaveError('')
     if (entry.kind === 'directory') {
       setCurrentPath(entry.path)
-      setSelectedFile('')
-      setFileContent('')
-      setDraft('')
-      setFileSha('')
-      setFileError('')
-    } else {
-      setSelectedFile(entry.path)
-      void loadFile(entry.path)
+      return
     }
+    openFile(entry.path)
   }
 
   function navigateFolder(path: string) {
-    if (hasUnsaved && !window.confirm('Discard unsaved changes and change folders?')) return
     setCurrentPath(path)
-    setSelectedFile('')
-    setFileContent('')
-    setDraft('')
-    setFileSha('')
-    setFileError('')
-    setSaveError('')
-    setSaveNotice('')
   }
 
   async function runSearch(event: FormEvent) {
@@ -452,29 +492,27 @@ export default function CodeWorkspacePage() {
   }
 
   function openSearchMatch(match: SearchMatch) {
-    if (hasUnsaved && !window.confirm('Discard unsaved changes and open the matching file?')) return
     const path = match.path
     const dir = parentOf(path)
     if (dir !== currentPath && !searchResult) setCurrentPath(dir)
-    setSelectedFile(path)
-    void loadFile(path)
+    openFile(path)
   }
 
   async function saveFile(event?: FormEvent) {
     event?.preventDefault()
-    if (!projectId || !selectedFile || !hasUnsaved || saving) return
+    const path = activePath
+    if (!projectId || !path || !activeTab || activeTab.draft === activeTab.content || saving) return
+    const snapshot = activeTab.draft
     setSaving(true)
     setSaveError('')
     setSaveNotice('')
     try {
       const result = await api.put<WriteResult>(`/projects/${encodeURIComponent(projectId)}/files/content`, {
-        path: selectedFile,
-        content: draft,
-        expected_sha256: fileSha,
+        path,
+        content: snapshot,
+        expected_sha256: activeTab.sha,
       })
-      setFileContent(draft)
-      setFileSha(result.sha256)
-      setFileSize(result.size_bytes)
+      upsertTab(path, { content: snapshot, sha: result.sha256, size: result.size_bytes })
       setSaveNotice('Saved locally. The file hash was checked before writing.')
       setNotice('')
       void loadListing(projectId, currentPath)
@@ -521,14 +559,16 @@ export default function CodeWorkspacePage() {
       setSearchResult(null)
       setCurrentPath(parent)
       void loadListing(projectId, parent)
-      setSelectedFile(result.path)
-      setFileContent(newFileContent)
-      setDraft(newFileContent)
-      setFileSha(result.sha256)
-      setFileSize(result.size_bytes)
+      upsertTab(result.path, {
+        content: newFileContent,
+        draft: newFileContent,
+        sha: result.sha256,
+        size: result.size_bytes,
+        error: '',
+      })
+      setActivePath(result.path)
       setSaveError('')
       setSaveNotice('')
-      setFileError('')
     } catch (reason) {
       setNewFileError(errorText(reason, 'Could not create the file.'))
     } finally {
@@ -638,10 +678,8 @@ export default function CodeWorkspacePage() {
           approval_id: action.approval.id,
         })
         setPendingAction(null)
-        setSelectedFile('')
-        setFileContent('')
-        setDraft('')
-        setFileSha('')
+        setOpenTabs(tabsNow => tabsNow.filter(item => item.path !== action.fromPath))
+        setActivePath(current => (current === action.fromPath ? '' : current))
         setSaveError('')
         setSaveNotice('')
         setNotice(`Deleted ${action.fromPath}. Approval consumed.`)
@@ -656,8 +694,10 @@ export default function CodeWorkspacePage() {
           },
         )
         setPendingAction(null)
-        setSelectedFile(result.path)
-        setFileSha(result.sha256)
+        setOpenTabs(tabsNow =>
+          tabsNow.map(item => (item.path === action.fromPath ? { ...item, path: result.path, sha: result.sha256 } : item)),
+        )
+        setActivePath(result.path)
         setNotice(`Renamed to ${result.path}. Approval consumed.`)
       }
       void loadListing(projectId, currentPath)
@@ -962,7 +1002,9 @@ export default function CodeWorkspacePage() {
                       {listing.entries.map(entry => (
                         <button
                           key={entry.path}
-                          className={`file-entry ${selectedFile === entry.path ? 'selected' : ''} ${entry.kind}`}
+                          className={`file-entry ${selectedFile === entry.path ? 'selected' : ''} ${
+                            openTabs.some(item => item.path === entry.path) ? 'open' : ''
+                          } ${entry.kind}`}
                           onClick={() => openEntry(entry)}
                           title={entry.path}
                         >
@@ -982,94 +1024,26 @@ export default function CodeWorkspacePage() {
               )}
             </aside>
 
-            <section className="file-preview">
-              <div className="file-preview-header">
-                <span>{selectedFile || 'Code editor'}</span>
-                <span>{selectedFile ? `${formatBytes(fileSize)} · HASH-GUARDED` : 'NO FILE SELECTED'}</span>
-              </div>
-              {selectedFile ? (
-                <div className="editor-toolbar">
-                  <span className="editor-status">
-                    {loadingFile ? (
-                      <>
-                        <Loader2 size={12} className="spin" /> Loading…
-                      </>
-                    ) : hasUnsaved ? (
-                      'Unsaved changes'
-                    ) : (
-                      'Saved version'
-                    )}
-                  </span>
-                  <div className="editor-actions">
-                    <button className="ghost-button small-button" onClick={openRename} disabled={!fileSha || loadingFile || hasUnsaved} title={hasUnsaved ? 'Save or discard changes before renaming' : 'Rename file (requires approval)'}>
-                      Rename
-                    </button>
-                    <button className="ghost-button small-button danger" onClick={() => setDeleteOpen(true)} disabled={!fileSha || loadingFile || hasUnsaved} title={hasUnsaved ? 'Save or discard changes before deleting' : 'Delete file (requires approval)'}>
-                      Delete
-                    </button>
-                    <button className="secondary-button small-button" onClick={() => void loadFile(selectedFile)} disabled={loadingFile || saving}>
-                      Reload
-                    </button>
-                    <button className="secondary-button small-button" onClick={() => { setDraft(fileContent); setSaveError('') }} disabled={!hasUnsaved || saving}>
-                      <Undo2 size={13} /> Discard
-                    </button>
-                    <button className="primary-button small-button" onClick={() => void saveFile()} disabled={!hasUnsaved || saving || loadingFile || !fileSha}>
-                      {saving ? <Loader2 size={13} className="spin" /> : <Save size={13} />} Save
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              {loadingFile ? (
-                <div className="file-preview-empty">
-                  <Loader2 size={18} className="spin" /> Loading file…
-                </div>
-              ) : fileError ? (
-                <div className="file-preview-empty" role="alert">
-                  <AlertTriangle size={22} />
-                  <strong>Cannot open this file</strong>
-                  <span>{fileError}</span>
-                </div>
-              ) : selectedFile ? (
-                <>
-                  {saveNotice && (
-                    <div className="save-notice" role="status">
-                      <CheckCircle2 size={13} /> {saveNotice}
-                    </div>
-                  )}
-                  {saveError && (
-                    <div className="save-error" role="alert">
-                      <span>{saveError}</span>
-                      {saveError.toLowerCase().includes('changed') && (
-                        <button className="secondary-button small-button" onClick={() => void loadFile(selectedFile)}>
-                          Reload latest file
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  <textarea
-                    className="code-editor"
-                    value={draft}
-                    onChange={event => {
-                      setDraft(event.target.value)
-                      setSaveError('')
-                      setSaveNotice('')
-                    }}
-                    spellCheck={false}
-                    aria-label={`Edit ${selectedFile}`}
-                  />
-                  <div className="editor-foot">
-                    <span>{draft.length.toLocaleString()} chars · {draft.split('\n').length} lines</span>
-                    <span>Save checks SHA-256 before replacing the file · text files up to 1 MB</span>
-                  </div>
-                </>
-              ) : (
-                <div className="file-preview-empty">
-                  <FileCode2 size={24} />
-                  <strong>Select a file</strong>
-                  <span>Choose a text file from the explorer to view and edit it. Direct edits are saved with a hash check; AI changes arrive as proposals.</span>
-                </div>
-              )}
-            </section>
+            <CodeEditor
+              tabs={openTabs.map(item => ({ path: item.path, dirty: item.draft !== item.content }))}
+              activePath={activePath}
+              value={draft}
+              baseline={fileContent}
+              sha={fileSha}
+              size={fileSize}
+              loading={loadingFile}
+              saving={saving}
+              loadError={fileError}
+              saveError={saveError}
+              saveNotice={saveNotice}
+              onActivate={activateTab}
+              onClose={closeTab}
+              onChange={setDraft}
+              onSave={() => void saveFile()}
+              onReload={() => void loadFile(activePath)}
+              onRename={openRename}
+              onDelete={() => setDeleteOpen(true)}
+            />
           </div>
 
           <p className="workspace-safety-note">

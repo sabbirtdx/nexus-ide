@@ -48,7 +48,7 @@ No mandatory cloud backend, cloud database, or cloud project storage. Hosted AI 
 - Runtime: Python + FastAPI. **Adopted.**
 - Database: SQLite (migrations 001–005, FTS5 memory). **Adopted.**
 - Local model adapters: Ollama and OpenAI-compatible local endpoints. **Implemented; live local inference not yet exercised on this host.**
-- Tests: pytest for the runtime (**81 passing**) and Vitest + Testing Library for the frontend (**36 passing**, `npm test`), plus `tsc -b` + `vite build` production build. End-to-end browser tests (Playwright) are not yet added.
+- Tests: pytest for the runtime (**108 passing**) and Vitest + Testing Library for the frontend (**59 passing**, `npm test`), plus `tsc -b` + `vite build` production build. End-to-end browser tests (Playwright) are not yet added.
 - Desktop packaging: evaluate Tauri after runtime boundaries are stable. **Not implemented.**
 - Android: browser/Termux compatibility first. **Runtime and build verified on Termux; real-device lifecycle testing still pending.**
 
