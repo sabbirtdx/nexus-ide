@@ -130,7 +130,7 @@ const LIMITATIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Not implemented by design',
-    body: 'No remote access or tunnels, no multi-user accounts/RBAC, no full database/disk encryption, no automatic (unapproved) git commit/push/PR, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no full JavaScript/dev-server browser preview sandbox (a static sandboxed HTML/SVG preview is implemented), no desktop installer, and no plugin marketplace.',
+    body: 'No TLS tunnels or relays, no multi-user accounts/RBAC, no full database/disk encryption, no automatic (unapproved) git commit/push/PR, no automatic deployment to hosting providers, no interactive terminal/streaming shell, no full JavaScript/dev-server browser preview sandbox (a static sandboxed HTML/SVG preview is implemented), no desktop installer, and no plugin marketplace. Remote access exists but is opt-in and token-guarded (Settings → Remote access).',
   },
   {
     title: 'Costs are estimates and budgets are hard gates',
@@ -142,7 +142,7 @@ const LIMITATIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Single-device data, local-only binding',
-    body: 'The runtime binds to loopback only and the database lives in the local data directory (~/.nexus-ide by default). Only the credential vault is encrypted at rest with AES-256-GCM; other data relies on your device storage encryption.',
+    body: 'The runtime binds to loopback by default (remote access requires an explicit token-guarded opt-in) and the database lives in the local data directory (~/.nexus-ide by default). Only the credential vault is encrypted at rest with AES-256-GCM; other data relies on your device storage encryption.',
   },
 ]
 
@@ -150,7 +150,7 @@ const TROUBLESHOOTING: { question: string; answer: string }[] = [
   {
     question: 'The UI shows “Cannot reach the local runtime at 127.0.0.1:8765”.',
     answer:
-      'Start the runtime from the runtime directory: install dependencies once (python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"), then run .venv/bin/nexus-runtime start. Verify with .venv/bin/nexus-runtime status or curl http://127.0.0.1:8765/api/v1/health. The frontend expects the runtime on port 8765 (override with NEXUS_HOST / NEXUS_PORT only on loopback).',
+      'Start the runtime from the runtime directory: install dependencies once (python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"), then run .venv/bin/nexus-runtime start. Verify with .venv/bin/nexus-runtime status or curl http://127.0.0.1:8765/api/v1/health. The frontend expects the runtime on port 8765 (NEXUS_HOST / NEXUS_PORT; binding outside loopback additionally requires NEXUS_REMOTE_ACCESS=1 and NEXUS_ACCESS_TOKEN, and the frontend origin override VITE_NEXUS_RUNTIME_ORIGIN).',
   },
   {
     question: 'Why is the Terminal page blocked even though the page loaded?',
@@ -269,7 +269,7 @@ export default function HelpPage() {
                 {capabilities.not_implemented.length} not implemented
               </strong>
             </div>
-            <p className="field-hint">Checked {formatDate(health.timestamp)} · runtime answers only on loopback (127.0.0.1).</p>
+            <p className="field-hint">Checked {formatDate(health.timestamp)} · runtime answers on loopback by default (127.0.0.1) unless remote access is explicitly enabled.</p>
           </div>
         ) : (
           <p className="field-hint">Start the local runtime to see live status and host-specific blockers.</p>

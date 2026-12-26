@@ -21,7 +21,8 @@ def _capability_matrix() -> list[dict[str, Any]]:
         {"id": "health_check", "name": "Health check", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "GET /api/v1/health reports liveness and version."},
         {"id": "runtime_status", "name": "Runtime status", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "Local loopback runtime status with uptime."},
         {"id": "crash_recovery", "name": "Startup crash recovery", "state": "IMPLEMENTED AND VERIFIED", "group": "Runtime", "detail": "Runs and workflow runs left queued/running by a killed process are failed on the next startup with an audit entry and honest runtime-restart error; pending workflow-gate approvals expire; workflow runs paused awaiting approval stay resumable after restart. Covered by tests."},
-        {"id": "loopback_binding", "name": "Loopback-only binding", "state": "IMPLEMENTED", "group": "Security", "detail": "The runtime refuses non-loopback host binding."},
+        {"id": "loopback_binding", "name": "Loopback-only binding", "state": "IMPLEMENTED", "group": "Security", "detail": "The runtime refuses non-loopback host binding unless the operator explicitly opts in with NEXUS_REMOTE_ACCESS=1 and a strong NEXUS_ACCESS_TOKEN (see remote_access)."},
+        {"id": "remote_access", "name": "Remote access with token roles", "state": "IMPLEMENTED BUT UNVERIFIED", "group": "Security", "detail": "Opt-in non-loopback binding requires NEXUS_REMOTE_ACCESS=1 and NEXUS_ACCESS_TOKEN (min 16 chars, validated at startup; the CLI --host flag enforces the same rule). Non-loopback peers are rejected with 401 unless they present the admin bearer token, or NEXUS_READ_TOKEN which is limited to GET/HEAD (403 on mutations); loopback peers stay trusted so the local UI works without a token; CORS preflights are exempt; tokens are compared in constant time and never logged or returned. Multi-user accounts are NOT part of this — see multi_user_accounts_and_rbac. No TLS tunnel is included (use VPN/HTTPS proxy), and a live two-device LAN test has not been performed."},
         {"id": "sqlite_migrations", "name": "SQLite migrations", "state": "IMPLEMENTED", "group": "Runtime", "detail": "Ordered SQL migrations with FTS5 tables, applied exactly once."},
         {"id": "projects", "name": "Project management", "state": "IMPLEMENTED", "group": "Workspace", "detail": "Create, list, and read local projects with workspace folders."},
         {"id": "workspace", "name": "Workspace file operations", "state": "IMPLEMENTED AND VERIFIED", "group": "Workspace", "detail": "List, read, write with SHA-256 preconditions, search, create directories, directory import (POST /files/import), two-file diff (GET /files/diff), and approval-gated delete/rename — all covered by automated tests. The browser editor keeps multiple open files in tabs with per-tab drafts, basic syntax highlighting (JS/TS, Python, JSON, CSS, HTML, shell, SQL, YAML, Markdown), find/replace with match navigation, undo/redo, and line numbers."},
@@ -50,7 +51,7 @@ def _capability_matrix() -> list[dict[str, Any]]:
 
 
 NOT_IMPLEMENTED = [
-    "remote_access_and_tunnels",
+    "tls_tunnels_and_relay",
     "multi_user_accounts_and_rbac",
     "full_disk_encryption",
     "auto_commit_or_push",

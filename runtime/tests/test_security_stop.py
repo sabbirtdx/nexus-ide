@@ -28,7 +28,7 @@ def test_security_overview_lists_controls_and_truthful_gaps(client: TestClient) 
     assert controls["approvals"]["state"] == "IMPLEMENTED AND VERIFIED"
     assert controls["disk_encryption"]["state"] == "NOT IMPLEMENTED"
     assert controls["multi_user_rbac"]["state"] == "NOT IMPLEMENTED"
-    assert controls["remote_access"]["state"] == "NOT IMPLEMENTED"
+    assert controls["remote_access"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert controls["terminal_sandbox"]["state"] in {
         "BLOCKED ON THIS HOST",
         "AVAILABLE ON THIS HOST",

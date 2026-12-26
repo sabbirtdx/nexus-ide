@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest, errorText, withQuery } from './api'
+import { ApiError, apiRequest, clearAccessToken, errorText, setAccessToken, withQuery } from './api'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -31,7 +31,7 @@ describe('apiRequest', () => {
     const result = await apiRequest<{ id: string }>('/projects', { method: 'POST', body: { name: 'Demo' } })
 
     expect(result).toEqual({ id: 'p1' })
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toContain('/api/v1/projects')
     expect(init.method).toBe('POST')
     expect(init.body).toBe(JSON.stringify({ name: 'Demo' }))
@@ -97,5 +97,49 @@ describe('errorText', () => {
     const err = new ApiError('nope', 500)
     expect(err).toBeInstanceOf(Error)
     expect(err.status).toBe(500)
+  })
+})
+
+describe('remote access tokens', () => {
+  it('attaches a stored bearer token and stops after clearing it', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken('remote-token-abcdef')
+
+    await apiRequest('/health')
+    const [, first] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect((first.headers as Record<string, string>).Authorization).toBe('Bearer remote-token-abcdef')
+
+    clearAccessToken()
+    await apiRequest('/health')
+    const [, second] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect((second.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(window.localStorage.getItem('nexus_access_token')).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('sends no Authorization header when no token is stored', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    clearAccessToken()
+
+    await apiRequest('/health')
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 })

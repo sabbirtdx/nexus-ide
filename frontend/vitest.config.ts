@@ -6,5 +6,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
+    // This host (Termux/Android) is easily oversubscribed by 8 parallel
+    // jsdom workers; capping concurrency keeps async query timeouts reliable.
+    maxWorkers: 4,
   },
 })

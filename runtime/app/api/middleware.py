@@ -1,11 +1,14 @@
-"""HTTP middleware: security headers and per-IP rate limiting."""
+"""HTTP middleware: security headers, access tokens, and per-IP rate limiting."""
 
 from __future__ import annotations
 
+import hmac
 import math
 import os
 import time
 from collections import deque
+
+from app.core.config import access_token, read_token, token_enforcement_active
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -60,6 +63,58 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             if request.url.path.startswith("/api/"):
                 headers.setdefault("Content-Security-Policy", API_CSP)
         return response
+
+
+LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+class AccessTokenMiddleware(BaseHTTPMiddleware):
+    """Require bearer tokens from non-loopback peers when remote access is enabled.
+
+    Loopback peers stay trusted so the local frontend keeps working without a
+    token. Remote peers must present NEXUS_ACCESS_TOKEN (full access) or
+    NEXUS_READ_TOKEN (read-only: GET/HEAD/OPTIONS only). CORS preflights
+    (OPTIONS) are not authenticated; they carry no state. Enforcement reads the
+    environment per request so operators and tests can configure it without a
+    restart, and tokens are compared in constant time.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        if request.method == "OPTIONS" or not token_enforcement_active():
+            return await call_next(request)
+        peer = request.client.host if request.client else ""
+        if peer in LOOPBACK_PEERS:
+            return await call_next(request)
+
+        admin = access_token()
+        read_only = read_token()
+        if not admin:
+            # Fail closed: exposure is enabled but no valid token exists.
+            return JSONResponse(
+                {"detail": "Remote access is enabled but NEXUS_ACCESS_TOKEN is not configured."},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
+            )
+
+        auth_header = request.headers.get("authorization", "")
+        presented = auth_header[7:] if auth_header.lower().startswith("bearer ") else ""
+        if not presented:
+            presented = request.headers.get("x-nexus-token", "")
+
+        if presented and hmac.compare_digest(presented, admin):
+            return await call_next(request)
+        if read_only and presented and hmac.compare_digest(presented, read_only):
+            if request.method in {"GET", "HEAD"}:
+                return await call_next(request)
+            return JSONResponse(
+                {"detail": "Read-only access tokens cannot modify state."},
+                status_code=403,
+            )
+        return JSONResponse(
+            {"detail": "A valid NEXUS_ACCESS_TOKEN bearer token is required for remote access."},
+            status_code=401,
+            headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
+        )
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

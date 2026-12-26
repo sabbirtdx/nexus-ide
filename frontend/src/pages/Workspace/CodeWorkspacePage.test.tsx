@@ -170,7 +170,7 @@ describe('CodeWorkspacePage sandboxed preview', () => {
     const frame = (await screen.findByTitle('File preview')) as HTMLIFrameElement
     expect(frame.getAttribute('sandbox')).toBe('allow-same-origin')
     expect(frame.getAttribute('src')).toContain('/api/v1/projects/p1/files/preview/index.html')
-  })
+  }, 30_000)
 
   it('keeps the preview segment disabled until an HTML or SVG file is open', async () => {
     installFetchMock()
@@ -182,5 +182,5 @@ describe('CodeWorkspacePage sandboxed preview', () => {
 
     const previewButton = await screen.findByRole('button', { name: /Preview/ })
     expect((previewButton as HTMLButtonElement).disabled).toBe(true)
-  })
+  }, 30_000)
 })

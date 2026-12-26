@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { api, createApproval, decideApproval, errorText, withQuery } from '../../services/api'
+import { api, clearAccessToken, createApproval, decideApproval, errorText, getAccessToken, setAccessToken, withQuery } from '../../services/api'
 import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { useProviders } from '../../hooks/useProviders'
@@ -143,6 +143,8 @@ export default function SettingsPage({
   const [settingsForm, setSettingsForm] = useState<BackupSettings>({ auto_enabled: false, interval_hours: 24, retention_count: 7 })
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
+  const [tokenDraft, setTokenDraft] = useState('')
+  const [storedToken, setStoredToken] = useState(() => getAccessToken())
   const [settingsError, setSettingsError] = useState('')
 
   const [includeSecrets, setIncludeSecrets] = useState(false)
@@ -207,6 +209,27 @@ export default function SettingsPage({
   useEffect(() => {
     if (backupIndex && !settingsDirty) setSettingsForm(backupIndex.settings)
   }, [backupIndex, settingsDirty])
+
+  function saveAccessToken(event: FormEvent) {
+    event.preventDefault()
+    const token = tokenDraft.trim()
+    if (token.length < 16) {
+      setError('Access tokens must be at least 16 characters (the runtime enforces the same rule).')
+      return
+    }
+    setAccessToken(token)
+    setStoredToken(token)
+    setTokenDraft('')
+    setError('')
+    setNotice('Access token saved for this browser. It is attached as an Authorization header to runtime requests.')
+  }
+
+  function forgetAccessToken() {
+    clearAccessToken()
+    setStoredToken('')
+    setTokenDraft('')
+    setNotice('Access token cleared from this browser. Remote requests will be rejected until a token is saved again.')
+  }
 
   function refreshRuntime() {
     void loadDiagnostics()
@@ -500,7 +523,7 @@ export default function SettingsPage({
           </div>
           <div className="kv-row">
             <span>Architecture</span>
-            <strong>Full local runtime · loopback only</strong>
+            <strong>Full local runtime · loopback by default (remote access is opt-in)</strong>
           </div>
           {diagnostics ? (
             <>
@@ -556,6 +579,41 @@ export default function SettingsPage({
         </div>
         <p className="field-hint">
           Cloud project storage is disabled. NEXUS runs no telemetry, no automatic commit/push, and no deployment. Checked {formatDate(diagnostics?.generated_at)}
+        </p>
+      </Section>
+
+      <Section
+        title="Remote access"
+        description="Expose the runtime beyond loopback only when you explicitly opt in on the host. This browser stores the bearer token it attaches to runtime requests."
+      >
+        <form className="form-grid" onSubmit={saveAccessToken}>
+          <label className="form-field">
+            <span>Access token (this browser)</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={tokenDraft}
+              onChange={event => setTokenDraft(event.target.value)}
+              placeholder={storedToken ? '•••••••• (token stored)' : 'Paste the NEXUS_ACCESS_TOKEN value'}
+            />
+          </label>
+          <div className="button-row">
+            <button className="button" type="submit" disabled={tokenDraft.trim().length < 16}>
+              Save token
+            </button>
+            <button className="secondary-button" type="button" onClick={forgetAccessToken} disabled={!storedToken}>
+              Clear token
+            </button>
+          </div>
+        </form>
+        <p className="field-hint">
+          On the runtime host, set <code>NEXUS_REMOTE_ACCESS=1</code> and <code>NEXUS_ACCESS_TOKEN</code> (min 16 characters) before binding
+          <code> NEXUS_HOST</code> outside loopback; non-loopback peers get 401 without it. An optional <code>NEXUS_READ_TOKEN</code> grants read-only
+          access (mutations return 403). Loopback requests stay token-free for the local UI. No TLS is terminated by the runtime — use a firewall, VPN,
+          or HTTPS reverse proxy, and point the frontend at the runtime with <code>VITE_NEXUS_RUNTIME_ORIGIN</code>. Multi-user accounts are not
+          implemented; anyone holding the admin token has full control.
         </p>
       </Section>
 

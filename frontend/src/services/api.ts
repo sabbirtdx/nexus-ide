@@ -1,5 +1,36 @@
-export const RUNTIME_ORIGIN = 'http://127.0.0.1:8765'
+export const RUNTIME_ORIGIN =
+  (import.meta.env.VITE_NEXUS_RUNTIME_ORIGIN as string | undefined) || 'http://127.0.0.1:8765'
 export const API_BASE = `${RUNTIME_ORIGIN}/api/v1`
+
+const TOKEN_STORAGE_KEY = 'nexus_access_token'
+
+/** Bearer token for remote runtimes; stored per browser, never sent to loggers. */
+export function getAccessToken(): string {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/** Save (non-empty) or clear (empty) the remote-access token for this browser. */
+export function setAccessToken(token: string): void {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token)
+    else window.localStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch {
+    // Storage unavailable (private mode): tokens simply are not persisted.
+  }
+}
+
+export function clearAccessToken(): void {
+  setAccessToken('')
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
 
 export class ApiError extends Error {
   status: number
@@ -51,7 +82,7 @@ type RequestOptions = {
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal } = options
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders() }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   let response: Response
   try {
@@ -138,7 +169,7 @@ export async function streamChat(
   try {
     response = await fetch(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/stream`, {
       method: 'POST',
-      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', ...authHeaders() },
       credentials: 'omit',
       body: JSON.stringify(body),
       signal: options.signal,

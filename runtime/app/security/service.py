@@ -124,9 +124,9 @@ def _controls() -> list[dict[str, Any]]:
         },
         {
             "id": "remote_access",
-            "name": "Authenticated remote access / tunnels",
-            "state": "NOT IMPLEMENTED",
-            "detail": "No HTTPS tunnel or remote access server is included. Remote binding is blocked.",
+            "name": "Authenticated remote access",
+            "state": "IMPLEMENTED BUT UNVERIFIED",
+            "detail": "Opt-in non-loopback binding (NEXUS_REMOTE_ACCESS=1 + NEXUS_ACCESS_TOKEN, min 16 chars) with per-request bearer-token enforcement for remote peers; NEXUS_READ_TOKEN grants read-only access. Loopback stays trusted for the local frontend. No TLS tunnel/relay is included — use a firewall, VPN, or HTTPS reverse proxy. A live two-device LAN test has not been performed.",
         },
     ]
 

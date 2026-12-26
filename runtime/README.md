@@ -17,7 +17,7 @@ The runtime is the local application boundary between the browser workspace and 
 
 **Encryption at rest:** the SQLite database is not encrypted; full-disk encryption (OS-level, e.g. LUKS) is not implemented on this host. Local backups can optionally be encrypted with an AES-256-GCM passphrase (min 10 characters) via the backup settings/create/verify/restore endpoints; secrets are excluded unless `include_secrets=true` on an encrypted backup. The credential vault stores API keys encrypted with a locally generated key (AES-256-GCM); keys are never returned by the API.
 
-**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). On a supported Linux host, install the sandbox with the system package manager (Debian/Ubuntu: `sudo apt install bubblewrap`; Fedora: `sudo dnf install bubblewrap`); the kernel/user-namespace support it needs is a host requirement. Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. A static sandboxed browser preview of workspace HTML/SVG files is implemented (script-free iframe with a strict Content-Security-Policy); a full JavaScript/dev-server preview, remote access, RBAC, cloud deploys, and desktop packaging are not implemented. Browser end-to-end tests (Playwright) require a browser binary and are not run on this host.
+**Honest limits:** terminal sandbox execution requires bubblewrap and is reported as `BLOCKED ON THIS HOST` where it is missing (no host fallback by design). On a supported Linux host, install the sandbox with the system package manager (Debian/Ubuntu: `sudo apt install bubblewrap`; Fedora: `sudo dnf install bubblewrap`); the kernel/user-namespace support it needs is a host requirement. Live third-party provider, GitHub, and MCP network calls are unverified — tests use mocked transports. A static sandboxed browser preview of workspace HTML/SVG files is implemented (script-free iframe with a strict Content-Security-Policy); a full JavaScript/dev-server preview, TLS tunnels, multi-user RBAC, cloud deploys, and desktop packaging are not implemented. Remote access is implemented (token-guarded, see the Run section) but unverified across two real devices. Browser end-to-end tests (Playwright) require a browser binary and are not run on this host.
 
 ## Requirements
 
@@ -71,7 +71,25 @@ nexus-runtime stop
 
 By default, the SQLite database is stored at `~/.nexus-ide/nexus.sqlite3` and project workspaces are created under `~/.nexus-ide/workspaces`. Override these locations with `NEXUS_DATA_DIR` and `NEXUS_WORKSPACE_ROOT` before starting the runtime.
 
-The API is intentionally bound to loopback. Do not expose it to a LAN or the public internet. Remote access requires a separately designed authenticated gateway and explicit security review.
+The API is bound to loopback by default. Do not expose it to a LAN or the public internet unless you deliberately opt in.
+
+### Remote access (opt-in, token-guarded)
+
+Remote exposure is disabled unless you explicitly enable it. To bind outside loopback:
+
+```bash
+export NEXUS_REMOTE_ACCESS=1
+export NEXUS_ACCESS_TOKEN="$(openssl rand -hex 24)"   # min 16 characters, admin
+export NEXUS_READ_TOKEN="$(openssl rand -hex 24)"     # optional, read-only
+export NEXUS_HOST=0.0.0.0
+nexus-runtime start
+```
+
+- Startup validation fails fast if remote access is enabled without a strong `NEXUS_ACCESS_TOKEN` (the CLI `--host` flag enforces the same rule).
+- Non-loopback peers get `401` unless they present `Authorization: Bearer <NEXUS_ACCESS_TOKEN>` (or `X-Nexus-Token`). `NEXUS_READ_TOKEN` is accepted for `GET`/`HEAD` only; mutations return `403`. Loopback peers stay token-free so the local UI keeps working, and CORS preflights are exempt. Tokens are compared in constant time and never logged or returned by the API.
+- The frontend stores the token in browser localStorage (Settings → Remote access) and attaches it to every request; point the frontend at a remote runtime with `VITE_NEXUS_RUNTIME_ORIGIN`.
+- **No TLS is terminated by the runtime.** Put it behind a firewall, VPN, or HTTPS reverse proxy. A live two-device LAN test has not been performed — the enforcement logic is covered by simulated-peer tests only.
+- Multi-user accounts are **not** part of this feature: anyone holding the admin token has full control of the runtime and its data.
 
 ## API
 
@@ -91,4 +109,4 @@ Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 pytest
 ```
 
-The suite currently contains 120 tests covering health/capabilities, workspace (hash-guarded writes, content and path search, directory creation, approval-gated delete/rename, sandboxed static preview with traversal/extension guards), providers/router/budgets, chats, runs and proposals, autonomous orchestration (dependency-aware parallel waves, bounded retries of transient provider failures, non-retryable fast-fail), approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 129 tests covering health/capabilities, workspace (hash-guarded writes, content and path search, directory creation, approval-gated delete/rename, sandboxed static preview with traversal/extension guards), remote access (startup token validation, simulated remote-peer 401/403 enforcement, loopback exemption, CLI host gating), providers/router/budgets, chats, runs and proposals, autonomous orchestration (dependency-aware parallel waves, bounded retries of transient provider failures, non-retryable fast-fail), approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), database integrity and schema version checks, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

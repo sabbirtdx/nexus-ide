@@ -253,7 +253,7 @@ describe('App route smoke tests', () => {
         </MemoryRouter>,
       )
       const expected = typeof heading === 'string' ? heading : heading
-      await screen.findByRole('heading', { name: expected }, { timeout: 10_000 })
+      await screen.findByRole('heading', { name: expected }, { timeout: 20_000 })
       view.unmount()
     }
   }, 60_000)

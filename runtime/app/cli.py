@@ -84,8 +84,21 @@ def cmd_start(args: argparse.Namespace) -> int:
     host = args.host or settings.host
     port = args.port or settings.port
     if host not in {"127.0.0.1", "localhost", "::1"}:
-        print("Refusing to bind NEXUS IDE outside loopback. Remote access is not implemented.", file=sys.stderr)
-        return 2
+        from app.core.config import access_token, remote_access_enabled
+
+        if not (remote_access_enabled() and len(access_token()) >= 16):
+            print(
+                "Refusing to bind NEXUS IDE outside loopback. "
+                "Remote access requires NEXUS_REMOTE_ACCESS=1 and NEXUS_ACCESS_TOKEN (min 16 characters).",
+                file=sys.stderr,
+            )
+            return 2
+        print(
+            "Remote access enabled: non-loopback peers must present NEXUS_ACCESS_TOKEN "
+            "(or NEXUS_READ_TOKEN for read-only). Use a firewall/VPN or TLS tunnel; "
+            "this runtime does not terminate TLS.",
+            file=sys.stderr,
+        )
     pid_path = _pid_file()
     pid_path.parent.mkdir(parents=True, exist_ok=True)
     pid_path.write_text(str(os.getpid()), encoding="utf-8")

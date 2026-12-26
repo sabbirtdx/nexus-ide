@@ -92,7 +92,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
 
     # Documented non-features must stay listed as not implemented.
     for missing in (
-        "remote_access_and_tunnels",
+        "tls_tunnels_and_relay",
         "multi_user_accounts_and_rbac",
         "full_disk_encryption",
         "auto_commit_or_push",

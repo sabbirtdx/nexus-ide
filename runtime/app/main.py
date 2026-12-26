@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.api.middleware import AccessTokenMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
 
 from app.agents.routes import router as agents_router
 from app.api.routes import router
@@ -98,8 +98,12 @@ app.add_middleware(
     allowed_hosts=list(settings.allowed_hosts),
 )
 
-# Added first so CORS wraps the rate limiter: 429 responses still get CORS headers.
+# Added first so CORS wraps auth + the rate limiter: 401/429 responses still get CORS headers.
 app.add_middleware(RateLimitMiddleware)
+
+# Between CORS and the rate limiter: preflights are answered by CORS before
+# auth, and remote 401/403 responses still carry CORS headers.
+app.add_middleware(AccessTokenMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
