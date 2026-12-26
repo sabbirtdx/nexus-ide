@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (19 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **104 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **36 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and remote access, RBAC, cloud deploys, browser preview, desktop packaging, and plugin marketplaces are **not implemented**.
+> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (19 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **108 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **36 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and remote access, RBAC, cloud deploys, browser preview, desktop packaging, and plugin marketplaces are **not implemented**.
 
 ## ✦ What is NEXUS IDE?
 
@@ -68,7 +68,7 @@ Verified on this host by the pytest suite and the frontend build (2026-12-25–2
 |---|---|
 | Terminal runtime | `nexus-runtime init/start/status/stop/doctor/update/uninstall` CLI; loopback-only binding refused otherwise; health/status/capability endpoints |
 | Browser workspace | 19 separate page components: chat (new/search/history), projects, code workspace, agents, workflows, terminal, tasks, models, router, connections, tools, usage, memory, security, settings, help |
-| AI orchestration | Deterministic planner waves, dependency-aware runs, persisted events, cancellation, run memory, honest failure reporting |
+| AI orchestration | Deterministic planner waves, dependency-aware parallel execution (bounded by `NEXUS_MAX_PARALLEL_TASKS`), bounded retries of transient provider failures, persisted events, cancellation, run memory, honest failure reporting |
 | Model router | Local-first deterministic scoring, allow/deny lists, paid opt-in gating, budgets blocking calls before limits |
 | Specialist agents | Ten roles executed through the router with strict JSON contracts; proposals only — no automatic file writes |
 | Model providers | Nine provider specs (OpenAI-compatible, Ollama, Anthropic, Gemini, …) with test/discover; **live third-party calls unverified** |
@@ -153,7 +153,7 @@ nexus-ide/
 │   │   ├── cli.py  main.py
 │   │   ├── core/            # config, audit, settings, utils
 │   │   └── database/        # SQLite + migrations 001–005
-│   └── tests/               # 19 test modules, 104 tests
+│   └── tests/               # 20 test modules, 108 tests
 ├── .github/workflows/
 ├── LICENSE
 ├── MASTER-PLAN.md

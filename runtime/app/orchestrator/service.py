@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Any
 
 from app.agents.runner import AgentExecutionError, run_agent_task
+from app.providers.errors import ProviderError
 from app.core.audit import record_audit
 from app.core.settings import get_setting
 from app.core.utils import json_dumps, json_loads, new_id, redact_text, truncate, utc_now
@@ -21,6 +23,19 @@ logger = logging.getLogger(__name__)
 FINAL_RUN_STATUSES = {"completed", "failed", "cancelled"}
 MAX_ACTIVE_RUNS = 3
 MAX_RUNS_RETURNED = 100
+MAX_TASK_ATTEMPTS = 3
+TASK_RETRY_BASE_DELAY_SECONDS = 0.5
+DEFAULT_MAX_PARALLEL_TASKS = 4
+
+
+def _max_parallel_tasks() -> int:
+    """Cap for concurrent tasks within a wave (NEXUS_MAX_PARALLEL_TASKS, 1-8)."""
+    raw = os.getenv("NEXUS_MAX_PARALLEL_TASKS", "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_MAX_PARALLEL_TASKS
+    except ValueError:
+        value = DEFAULT_MAX_PARALLEL_TASKS
+    return max(1, min(value, 8))
 
 _active: dict[str, asyncio.Task[Any]] = {}
 _cancel_requested: set[str] = set()
@@ -316,187 +331,259 @@ async def _execute_run(run_id: str) -> None:
         }
         failure_error = ""
 
-        for task in tasks:
-            if run_id in _cancel_requested:
-                raise asyncio.CancelledError()
+        async def _execute_one(task: dict[str, Any]) -> str:
+            """Run one task with bounded retries.
+
+            Returns "" on success or the final failure message. Retryable
+            provider failures (rate limit, server error, timeout, network)
+            are retried up to MAX_TASK_ATTEMPTS with exponential backoff;
+            non-retryable errors (policy, budget, contract) fail immediately.
+            """
             dependencies = [tasks_by_id[dep] for dep in task["dependencies"] if dep in tasks_by_id]
-            unmet = [dep for dep in dependencies if dep["status"] != "completed"]
-            if unmet:
+            last_message = ""
+            for attempt in range(1, MAX_TASK_ATTEMPTS + 1):
+                if run_id in _cancel_requested:
+                    raise asyncio.CancelledError()
                 now = utc_now()
-                message = "Skipped because dependency task(s) did not complete: " + ", ".join(
-                    f"{dep['role']} ({dep['status']})" for dep in unmet
-                )
                 with get_connection() as connection:
                     connection.execute(
-                        "UPDATE tasks SET status = 'skipped', error = ?, updated_at = ?, finished_at = ? WHERE id = ?",
-                        (message, now, now, task["id"]),
+                        "UPDATE tasks SET status = 'running', attempt = attempt + 1, started_at = COALESCE(started_at, ?), updated_at = ?, error = '' WHERE id = ?",
+                        (now, now, task["id"]),
                     )
-                    _event(connection, run_id, "task_skipped", message, task_id=task["id"])
-                task["status"] = "skipped"
-                continue
-
-            now = utc_now()
-            with get_connection() as connection:
-                connection.execute(
-                    "UPDATE tasks SET status = 'running', attempt = attempt + 1, started_at = COALESCE(started_at, ?), updated_at = ?, error = '' WHERE id = ?",
-                    (now, now, task["id"]),
-                )
-                _event(connection, run_id, "task_started", f"{task['role']} started: {task['title']}", task_id=task["id"], data={"role": task["role"]})
-            dep_context = [
-                {
-                    "role": dep["role"],
-                    "title": dep["title"],
-                    "status": dep["status"],
-                    "summary": dep["result"].get("summary", ""),
-                }
-                for dep in dependencies
-            ]
-            try:
-                agent_result = await run_agent_task(
-                    task["role"],
-                    run["goal"],
-                    task["title"],
-                    task["description"],
-                    project_id=run["project_id"],
-                    project_name=project["name"] if project else None,
-                    run_id=run_id,
-                    task_id=task["id"],
-                    dependencies=dep_context,
-                    acceptance_criteria=task["acceptance_criteria"],
-                )
-            except AgentExecutionError as exc:
-                now = utc_now()
-                message = redact_text(str(exc))[:1500]
-                with get_connection() as connection:
-                    connection.execute(
-                        "UPDATE tasks SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ?",
-                        (message, now, now, task["id"]),
+                    _event(
+                        connection,
+                        run_id,
+                        "task_started",
+                        f"{task['role']} started: {task['title']}"
+                        + (f" (attempt {attempt}/{MAX_TASK_ATTEMPTS})" if attempt > 1 else ""),
+                        task_id=task["id"],
+                        data={"role": task["role"], "attempt": attempt},
                     )
-                    _event(connection, run_id, "task_failed", f"{task['role']} failed: {message}", task_id=task["id"], data={"error": message})
-                task["status"] = "failed"
-                task["error"] = message
-                failure_error = f"Task '{task['title']}' ({task['role']}) failed: {message}"
-                report["task_summaries"].append(
-                    {"task_id": task["id"], "role": task["role"], "title": task["title"], "status": "failed", "summary": message, "verdict": "not_applicable"}
-                )
-                break
-
-            output = agent_result["output"]
-            files = output.get("files", [])
-            proposal_info: dict[str, Any] | None = None
-            proposal_error = ""
-            if files:
+                dep_context = [
+                    {
+                        "role": dep["role"],
+                        "title": dep["title"],
+                        "status": dep["status"],
+                        "summary": dep["result"].get("summary", ""),
+                    }
+                    for dep in dependencies
+                ]
                 try:
-                    proposal = create_proposal(
-                        run["project_id"],
-                        f"{task['title']} ({agent_result['role']})",
-                        files,
-                        summary=truncate(output.get("summary", ""), 2000),
+                    agent_result = await run_agent_task(
+                        task["role"],
+                        run["goal"],
+                        task["title"],
+                        task["description"],
+                        project_id=run["project_id"],
+                        project_name=project["name"] if project else None,
                         run_id=run_id,
                         task_id=task["id"],
+                        dependencies=dep_context,
+                        acceptance_criteria=task["acceptance_criteria"],
                     )
-                    proposal_info = {
-                        "id": proposal["id"],
-                        "title": proposal["title"],
-                        "status": proposal["status"],
-                        "files": len(proposal.get("changes", files)),
-                        "paths": [item["path"] for item in proposal.get("changes", [])][:20],
-                        "task_id": task["id"],
-                        "role": agent_result["role"],
-                    }
-                    report["proposals"].append(proposal_info)
-                    report["files_proposed"] += len(proposal.get("changes", []))
-                except ProposalError as exc:
-                    proposal_error = str(exc)
+                except AgentExecutionError as exc:
+                    message = redact_text(str(exc))[:1500]
+                    last_message = message
+                    cause = exc.__cause__
+                    retryable = isinstance(cause, ProviderError) and cause.retryable
+                    if retryable and attempt < MAX_TASK_ATTEMPTS:
+                        delay = TASK_RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
+                        with get_connection() as connection:
+                            _event(
+                                connection,
+                                run_id,
+                                "task_retry",
+                                f"{task['role']} attempt {attempt} failed, retrying in {delay:.1f}s: {message}",
+                                task_id=task["id"],
+                                data={"role": task["role"], "attempt": attempt, "delay_seconds": delay, "error": message},
+                            )
+                        await asyncio.sleep(delay)
+                        continue
+                    now = utc_now()
                     with get_connection() as connection:
+                        connection.execute(
+                            "UPDATE tasks SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ?",
+                            (message, now, now, task["id"]),
+                        )
                         _event(
                             connection,
                             run_id,
-                            "proposal_skipped",
-                            f"Proposed files from {task['role']} were not saved: {proposal_error}",
+                            "task_failed",
+                            f"{task['role']} failed: {message}",
+                            task_id=task["id"],
+                            data={"error": message, "attempts": attempt},
+                        )
+                    task["status"] = "failed"
+                    task["error"] = message
+                    report["task_summaries"].append(
+                        {"task_id": task["id"], "role": task["role"], "title": task["title"], "status": "failed", "summary": message, "verdict": "not_applicable"}
+                    )
+                    return message
+
+                output = agent_result["output"]
+                files = output.get("files", [])
+                proposal_info: dict[str, Any] | None = None
+                proposal_error = ""
+                if files:
+                    try:
+                        proposal = create_proposal(
+                            run["project_id"],
+                            f"{task['title']} ({agent_result['role']})",
+                            files,
+                            summary=truncate(output.get("summary", ""), 2000),
+                            run_id=run_id,
                             task_id=task["id"],
                         )
-            result_payload: dict[str, Any] = {
-                "summary": output.get("summary", ""),
-                "findings": output.get("findings", []),
-                "assumptions": output.get("assumptions", []),
-                "verification": output.get("verification", []),
-                "verdict": output.get("verdict", "not_applicable"),
-                "parsed": output.get("parsed", False),
-                "files_count": len(files),
-                "proposal_id": proposal_info["id"] if proposal_info else None,
-                "proposal_error": proposal_error,
-                "usage": output.get("usage", {}),
-                "agent_run_id": agent_result["agent_run_id"],
-                "latency_ms": output.get("latency_ms", 0),
-            }
-            now = utc_now()
-            with get_connection() as connection:
-                connection.execute(
-                    """
-                    UPDATE tasks SET status = 'completed', assigned_provider = ?, assigned_model = ?, result_json = ?, error = '',
-                        updated_at = ?, finished_at = ? WHERE id = ?
-                    """,
-                    (
-                        agent_result["provider_id"],
-                        agent_result["model"],
-                        json_dumps(result_payload),
-                        now,
-                        now,
-                        task["id"],
-                    ),
-                )
-                message = f"{task['role']} completed: {task['title']}"
-                if proposal_info:
-                    message += f" — proposal {proposal_info['id']} awaiting review"
-                _event(
-                    connection,
-                    run_id,
-                    "task_completed",
-                    message,
-                    task_id=task["id"],
-                    data={
-                        "role": task["role"],
-                        "verdict": result_payload["verdict"],
-                        "proposal_id": result_payload["proposal_id"],
-                        "files_count": len(files),
-                    },
-                )
-                _event(
-                    connection,
-                    run_id,
-                    "info",
-                    f"{task['role']} answered with {agent_result['provider_id']}/{agent_result['model']}"
-                    + ("" if output.get("parsed") else " (unstructured output — parsed as plain summary)"),
-                    task_id=task["id"],
-                    data={"provider_id": agent_result["provider_id"], "model": agent_result["model"], "parsed": output.get("parsed", False)},
-                )
-            task["status"] = "completed"
-            task["result"] = result_payload
-            report["task_summaries"].append(
-                {
-                    "task_id": task["id"],
-                    "role": task["role"],
-                    "title": task["title"],
-                    "status": "completed",
-                    "summary": truncate(output.get("summary", ""), 1500),
-                    "verdict": result_payload["verdict"],
-                    "provider_id": agent_result["provider_id"],
-                    "model": agent_result["model"],
-                    "proposal_id": result_payload["proposal_id"],
-                    "findings": output.get("findings", [])[:10],
-                    "assumptions": output.get("assumptions", [])[:8],
+                        proposal_info = {
+                            "id": proposal["id"],
+                            "title": proposal["title"],
+                            "status": proposal["status"],
+                            "files": len(proposal.get("changes", files)),
+                            "paths": [item["path"] for item in proposal.get("changes", [])][:20],
+                            "task_id": task["id"],
+                            "role": agent_result["role"],
+                        }
+                        report["proposals"].append(proposal_info)
+                        report["files_proposed"] += len(proposal.get("changes", []))
+                    except ProposalError as exc:
+                        proposal_error = str(exc)
+                        with get_connection() as connection:
+                            _event(
+                                connection,
+                                run_id,
+                                "proposal_skipped",
+                                f"Proposed files from {task['role']} were not saved: {proposal_error}",
+                                task_id=task["id"],
+                            )
+                result_payload: dict[str, Any] = {
+                    "summary": output.get("summary", ""),
+                    "findings": output.get("findings", []),
+                    "assumptions": output.get("assumptions", []),
+                    "verification": output.get("verification", []),
+                    "verdict": output.get("verdict", "not_applicable"),
+                    "parsed": output.get("parsed", False),
+                    "files_count": len(files),
+                    "proposal_id": proposal_info["id"] if proposal_info else None,
+                    "proposal_error": proposal_error,
+                    "usage": output.get("usage", {}),
+                    "agent_run_id": agent_result["agent_run_id"],
+                    "latency_ms": output.get("latency_ms", 0),
                 }
-            )
-            for item in output.get("verification", []):
-                report["verification"].append(
+                now = utc_now()
+                with get_connection() as connection:
+                    connection.execute(
+                        """
+                        UPDATE tasks SET status = 'completed', assigned_provider = ?, assigned_model = ?, result_json = ?, error = '',
+                            updated_at = ?, finished_at = ? WHERE id = ?
+                        """,
+                        (
+                            agent_result["provider_id"],
+                            agent_result["model"],
+                            json_dumps(result_payload),
+                            now,
+                            now,
+                            task["id"],
+                        ),
+                    )
+                    message = f"{task['role']} completed: {task['title']}"
+                    if proposal_info:
+                        message += f" — proposal {proposal_info['id']} awaiting review"
+                    _event(
+                        connection,
+                        run_id,
+                        "task_completed",
+                        message,
+                        task_id=task["id"],
+                        data={
+                            "role": task["role"],
+                            "verdict": result_payload["verdict"],
+                            "proposal_id": result_payload["proposal_id"],
+                            "files_count": len(files),
+                        },
+                    )
+                    _event(
+                        connection,
+                        run_id,
+                        "info",
+                        f"{task['role']} answered with {agent_result['provider_id']}/{agent_result['model']}"
+                        + ("" if output.get("parsed") else " (unstructured output — parsed as plain summary)"),
+                        task_id=task["id"],
+                        data={"provider_id": agent_result["provider_id"], "model": agent_result["model"], "parsed": output.get("parsed", False)},
+                    )
+                task["status"] = "completed"
+                task["result"] = result_payload
+                report["task_summaries"].append(
                     {
+                        "task_id": task["id"],
                         "role": task["role"],
-                        "item": item.get("item", ""),
-                        "status": item.get("status", "not_tested"),
-                        "detail": item.get("detail", ""),
+                        "title": task["title"],
+                        "status": "completed",
+                        "summary": truncate(output.get("summary", ""), 1500),
+                        "verdict": result_payload["verdict"],
+                        "provider_id": agent_result["provider_id"],
+                        "model": agent_result["model"],
+                        "proposal_id": result_payload["proposal_id"],
+                        "findings": output.get("findings", [])[:10],
+                        "assumptions": output.get("assumptions", [])[:8],
                     }
                 )
+                for item in output.get("verification", []):
+                    report["verification"].append(
+                        {
+                            "role": task["role"],
+                            "item": item.get("item", ""),
+                            "status": item.get("status", "not_tested"),
+                            "detail": item.get("detail", ""),
+                        }
+                    )
+                return ""
+            return last_message
+
+        # Wave scheduler: tasks whose dependencies are all completed run
+        # concurrently (bounded by NEXUS_MAX_PARALLEL_TASKS); dependent tasks
+        # start in a later wave. A failed wave stops further waves.
+        pending_ids = {task["id"] for task in tasks}
+        while pending_ids:
+            if run_id in _cancel_requested:
+                raise asyncio.CancelledError()
+            wave: list[dict[str, Any]] = []
+            for task in tasks:
+                if task["id"] not in pending_ids or task["status"] != "pending":
+                    continue
+                dependencies = [tasks_by_id[dep] for dep in task["dependencies"] if dep in tasks_by_id]
+                if all(dep["status"] == "completed" for dep in dependencies):
+                    wave.append(task)
+            if not wave:
+                # Nothing runnable: remaining tasks are blocked by deps that
+                # never completed (defensive; normally handled by failure path).
+                for task in tasks:
+                    if task["id"] not in pending_ids or task["status"] != "pending":
+                        continue
+                    dependencies = [tasks_by_id[dep] for dep in task["dependencies"] if dep in tasks_by_id]
+                    unmet = [dep for dep in dependencies if dep["status"] != "completed"]
+                    now = utc_now()
+                    message = "Skipped because dependency task(s) did not complete: " + ", ".join(
+                        f"{dep['role']} ({dep['status']})" for dep in unmet
+                    )
+                    with get_connection() as connection:
+                        connection.execute(
+                            "UPDATE tasks SET status = 'skipped', error = ?, updated_at = ?, finished_at = ? WHERE id = ?",
+                            (message, now, now, task["id"]),
+                        )
+                        _event(connection, run_id, "task_skipped", message, task_id=task["id"])
+                    task["status"] = "skipped"
+                    pending_ids.discard(task["id"])
+                break
+            wave = wave[: _max_parallel_tasks()]
+            outcomes = await asyncio.gather(*(_execute_one(task) for task in wave), return_exceptions=True)
+            for task, outcome in zip(wave, outcomes):
+                pending_ids.discard(task["id"])
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                if outcome:
+                    failure_error = failure_error or f"Task '{task['title']}' ({task['role']}) failed: {outcome}"
+            if failure_error:
+                break
 
         if failure_error:
             now_skip = utc_now()

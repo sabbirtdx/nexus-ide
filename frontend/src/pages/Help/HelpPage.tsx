@@ -91,7 +91,7 @@ const QUICK_START: { icon: typeof FolderKanban; title: string; body: string; to:
   {
     icon: MessageSquare,
     title: '4 · Chat or launch a run',
-    body: 'Use a normal chat for questions and small edits, or start an autonomous run with a project goal. Runs plan specialist tasks, execute sequentially via the router, and record evidence.',
+    body: 'Use a normal chat for questions and small edits, or start an autonomous run with a project goal. Runs plan specialist tasks, execute dependency-aware waves in parallel (with bounded retries on transient provider errors) via the router, and record evidence.',
     to: '/',
     cta: 'New Chat',
   },
