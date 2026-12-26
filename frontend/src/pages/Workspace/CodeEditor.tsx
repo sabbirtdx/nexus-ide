@@ -75,6 +75,7 @@ export default function CodeEditor(props: Props) {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const highlightRef = useRef<HTMLPreElement | null>(null)
+  const gutterRef = useRef<HTMLDivElement | null>(null)
   const findInputRef = useRef<HTMLInputElement | null>(null)
   const historyRef = useRef<Map<string, HistoryEntry>>(new Map())
   const [, setHistoryTick] = useState(0)
@@ -268,7 +269,12 @@ export default function CodeEditor(props: Props) {
     if (!textarea || !highlight) return
     highlight.scrollTop = textarea.scrollTop
     highlight.scrollLeft = textarea.scrollLeft
+    if (gutterRef.current) {
+      gutterRef.current.scrollTop = textarea.scrollTop
+    }
   }
+
+  const lineCount = useMemo(() => value.split('\n').length, [value])
 
   const activeDirty = activePath !== '' && value !== baseline
   const showEditor = activePath !== ''
@@ -495,6 +501,11 @@ export default function CodeEditor(props: Props) {
             </div>
           )}
           <div className="editor-surface">
+            <div className="code-editor-gutter" ref={gutterRef} aria-hidden="true">
+              {Array.from({ length: lineCount }, (_, index) => (
+                <div key={index}>{index + 1}</div>
+              ))}
+            </div>
             <pre className="code-editor-highlight" ref={highlightRef} aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
             <textarea
               ref={textareaRef}

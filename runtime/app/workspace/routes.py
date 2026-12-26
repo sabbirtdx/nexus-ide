@@ -14,10 +14,13 @@ from app.workspace.schemas import (
     WorkspaceFileContent,
     WorkspaceFileDeleteRequest,
     WorkspaceFileDeleteResponse,
+    WorkspaceFileDiffResponse,
     WorkspaceFileRenameRequest,
     WorkspaceFileRenameResponse,
     WorkspaceFileWriteRequest,
     WorkspaceFileWriteResponse,
+    WorkspaceImportRequest,
+    WorkspaceImportResponse,
     WorkspaceListing,
     WorkspaceSearchResponse,
 )
@@ -29,6 +32,8 @@ from app.workspace.service import (
     WorkspaceFileTooLargeError,
     create_workspace_directory,
     delete_workspace_entry,
+    diff_workspace_files,
+    import_workspace_directory,
     list_workspace_entries,
     read_workspace_text_file,
     rename_workspace_entry,
@@ -126,6 +131,25 @@ async def search_project_files(
     raise AssertionError("unreachable")
 
 
+@router.get("/diff", response_model=WorkspaceFileDiffResponse)
+async def diff_project_files(
+    project_id: UUID,
+    from_path: str = Query(..., min_length=1, max_length=500),
+    to_path: str = Query(..., min_length=1, max_length=500),
+) -> dict:
+    try:
+        return diff_workspace_files(str(project_id), from_path, to_path)
+    except (
+        ProjectNotFoundError,
+        WorkspaceEntryNotFoundError,
+        InvalidWorkspacePathError,
+        WorkspaceFileTooLargeError,
+        UnsupportedTextFileError,
+    ) as exc:
+        _raise_workspace_http(exc)
+    raise AssertionError("unreachable")
+
+
 @router.post("/directory", response_model=WorkspaceDirectoryResponse, status_code=201)
 async def create_project_directory(
     project_id: UUID,
@@ -138,6 +162,21 @@ async def create_project_directory(
         WorkspaceEntryNotFoundError,
         InvalidWorkspacePathError,
         WorkspaceConflictError,
+    ) as exc:
+        _raise_workspace_http(exc)
+    raise AssertionError("unreachable")
+
+
+@router.post("/import", response_model=WorkspaceImportResponse)
+async def import_project_files(
+    project_id: UUID,
+    payload: WorkspaceImportRequest,
+) -> dict:
+    try:
+        return import_workspace_directory(str(project_id), payload.source_path)
+    except (
+        ProjectNotFoundError,
+        InvalidWorkspacePathError,
     ) as exc:
         _raise_workspace_http(exc)
     raise AssertionError("unreachable")

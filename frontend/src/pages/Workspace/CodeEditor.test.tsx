@@ -143,4 +143,13 @@ describe('CodeEditor', () => {
     expect(screen.getByRole('alert').textContent).toContain('Cannot open this file')
     expect(screen.getByRole('alert').textContent).toContain('Binary file detected.')
   })
+
+  it('renders line numbers for the active file content', () => {
+    const props = makeProps({ value: 'one\ntwo\nthree\n' })
+    const { container } = render(<CodeEditor {...props} />)
+    const gutter = container.querySelector('.code-editor-gutter')
+    expect(gutter).toBeTruthy()
+    const numbers = Array.from(gutter!.querySelectorAll('div')).map(node => node.textContent)
+    expect(numbers).toEqual(['1', '2', '3', '4'])
+  })
 })

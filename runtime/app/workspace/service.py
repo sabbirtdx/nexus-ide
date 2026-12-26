@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import hmac
 import os
@@ -518,3 +519,81 @@ def project_workspace_root(project_id: str) -> Path:
 def is_ignored_workspace_name(name: str) -> bool:
     lowered = name.casefold()
     return lowered in IGNORED_NAMES or lowered.startswith((".env", ".nexus-write-"))
+
+
+IMPORTABLE_SUFFIXES = {
+    ".py", ".txt", ".md", ".json", ".js", ".ts", ".css", ".html", ".sh",
+    ".sql", ".yaml", ".yml", ".csv", ".xml",
+}
+
+
+def diff_workspace_files(project_id: str, from_path: str, to_path: str) -> dict:
+    """Return a unified diff between two workspace text files."""
+    source = read_workspace_text_file(project_id, from_path)
+    target = read_workspace_text_file(project_id, to_path)
+    source_lines = source["content"].splitlines()
+    target_lines = target["content"].splitlines()
+    diff_lines = list(
+        difflib.unified_diff(
+            source_lines,
+            target_lines,
+            fromfile=f"a/{from_path}",
+            tofile=f"b/{to_path}",
+            lineterm="",
+        )
+    )
+    lines_added = sum(1 for line in diff_lines if line.startswith("+") and not line.startswith("+++"))
+    lines_removed = sum(1 for line in diff_lines if line.startswith("-") and not line.startswith("---"))
+    return {
+        "project_id": project_id,
+        "from_path": from_path.replace("\\", "/"),
+        "to_path": to_path.replace("\\", "/"),
+        "lines_added": lines_added,
+        "lines_removed": lines_removed,
+        "diff": diff_lines,
+    }
+
+
+def import_workspace_directory(project_id: str, source_path: str) -> dict:
+    """Copy importable text files from a local directory into the project workspace."""
+    source = Path(source_path)
+    if not source.is_dir():
+        raise InvalidWorkspacePathError("Import source must be an existing directory.")
+
+    root = _project_root(project_id)
+    imported = 0
+    skipped: list[str] = []
+
+    for current, directory_names, file_names in os.walk(source, followlinks=False):
+        directory_names[:] = sorted(
+            name for name in directory_names if not name.casefold() in IGNORED_NAMES
+        )
+        for name in sorted(file_names):
+            path = Path(current) / name
+            if path.is_symlink() or path.suffix.lower() not in IMPORTABLE_SUFFIXES:
+                continue
+            if path.stat().st_size > MAX_TEXT_FILE_BYTES:
+                continue
+            try:
+                data = path.read_bytes()
+                data.decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            relative = path.relative_to(source)
+            parts = _relative_parts(relative.as_posix())
+            if not parts:
+                continue
+            parent = _ensure_parent_directory(root, parts[:-1], create=True)
+            target = parent / parts[-1]
+            if target.is_symlink() or target.exists():
+                skipped.append("/".join(parts))
+                continue
+            target.write_bytes(data)
+            imported += 1
+
+    return {
+        "project_id": project_id,
+        "source_path": str(source),
+        "imported": imported,
+        "skipped": skipped,
+    }

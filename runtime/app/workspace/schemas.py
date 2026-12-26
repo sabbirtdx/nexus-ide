@@ -99,3 +99,23 @@ class WorkspaceSearchResponse(BaseModel):
     matches: list[WorkspaceSearchMatch]
     scanned_files: int
     truncated: bool
+
+
+class WorkspaceFileDiffResponse(BaseModel):
+    project_id: str
+    from_path: str
+    to_path: str
+    lines_added: int
+    lines_removed: int
+    diff: list[str]
+
+
+class WorkspaceImportRequest(BaseModel):
+    source_path: str = Field(min_length=1, max_length=1000)
+
+
+class WorkspaceImportResponse(BaseModel):
+    project_id: str
+    source_path: str
+    imported: int
+    skipped: list[str]

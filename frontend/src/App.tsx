@@ -17,6 +17,7 @@ const ChatHistoryPage = lazy(() => import('./pages/Chat/ChatHistoryPage'))
 const AgentsPage = lazy(() => import('./pages/Agents/AgentsPage'))
 const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'))
 const CodeWorkspacePage = lazy(() => import('./pages/Workspace/CodeWorkspacePage'))
+const DiffPage = lazy(() => import('./pages/Diff/DiffPage'))
 const TerminalPage = lazy(() => import('./pages/Terminal/TerminalPage'))
 const ModelsPage = lazy(() => import('./pages/Models/ModelsPage'))
 const ConnectionsPage = lazy(() => import('./pages/Connections/ConnectionsPage'))
@@ -179,6 +180,7 @@ export default function App() {
               <Route path="/agents" element={<AgentsPage />} />
               <Route path="/workflows" element={<WorkflowsPage />} />
               <Route path="/workspace" element={<CodeWorkspacePage />} />
+              <Route path="/diff" element={<DiffPage />} />
               <Route path="/terminal" element={<TerminalPage />} />
               <Route path="/models" element={<ModelsPage />} />
               <Route path="/connections" element={<ConnectionsPage />} />

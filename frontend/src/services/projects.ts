@@ -135,3 +135,30 @@ export async function writeProjectFile(
   if (!response.ok) throw new Error(await readError(response))
   return response.json() as Promise<WorkspaceFileWriteResult>
 }
+
+export type WorkspaceFileDiff = {
+  project_id: string
+  from_path: string
+  to_path: string
+  lines_added: number
+  lines_removed: number
+  diff: string[]
+}
+
+export async function diffProjectFiles(
+  projectId: string,
+  fromPath: string,
+  toPath: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceFileDiff> {
+  const query = new URLSearchParams({ from_path: fromPath, to_path: toPath })
+  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/diff?${query.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    credentials: 'omit',
+    signal,
+  })
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json() as Promise<WorkspaceFileDiff>
+}

@@ -4,7 +4,7 @@ React + TypeScript + Vite browser workspace.
 
 ## Implemented
 
-- Chat-first workspace: new chat with SSE streaming through the model router, chat search, and chat history (19 page components on separate routes).
+- Chat-first workspace: new chat with SSE streaming through the model router, chat search, and chat history (20 page components on separate routes).
 - Animated, collapsible desktop sidebar and responsive mobile drawer.
 - Strict monochrome Light / Dark / System theme.
 - Responsive layouts, keyboard navigation shortcut, and reduced-motion support.
@@ -23,7 +23,7 @@ npm run dev
 npm run build
 ```
 
-`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, and the workspace page's tab/draft behavior — 59 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, and the workspace page's tab/draft behavior — 60 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 
@@ -54,8 +54,5 @@ Project directories are created under the runtime's local workspace root.
 - Browser preview sandbox
 - Desktop packaging
 - Plugin marketplace
-- Standalone diff viewer
-- Project import
-- Editor line numbers
 
 UI pages for these areas render honest empty/unsupported states; they must not be represented as working features.

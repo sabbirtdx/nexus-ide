@@ -224,6 +224,7 @@ const ROUTE_HEADINGS: Array<[string, RegExp | string]> = [
   ['/agents', 'AI Agents'],
   ['/workflows', 'Workflows'],
   ['/workspace', 'Code Workspace'],
+  ['/diff', 'Diff Files'],
   ['/terminal', 'Terminal'],
   ['/models', 'AI APIs & Models'],
   ['/connections', 'Connections'],
