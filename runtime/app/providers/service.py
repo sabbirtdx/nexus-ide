@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import ipaddress
-import socket
 import time
 from typing import Any
 from urllib.parse import urlparse
 
 from app.core.audit import record_audit
+from app.core.netguard import UnsafeUrlError, host_is_local as _host_is_local, validate_http_url
 from app.core.utils import json_dumps, json_loads, redact_text, utc_now
 from app.core.vault import (
     VaultError,
@@ -32,15 +31,6 @@ from app.providers.specs import (
     PROVIDER_SPECS,
     ProviderSpec,
 )
-
-LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "[::1]"}
-LOCAL_SUFFIXES = (".local", ".localdomain", ".lan", ".internal", ".localhost")
-BLOCKED_HOSTNAMES = {"metadata.google.internal", "metadata", "instance-data"}
-BLOCKED_NETWORKS = (
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("fd00:ec2::254/128"),
-)
-
 
 class ProviderConfigError(Exception):
     """Raised for invalid provider configuration input."""
@@ -91,58 +81,12 @@ def _load_config(provider_id: str) -> dict[str, Any]:
     }
 
 
-def _host_is_local(host: str) -> bool:
-    lowered = host.strip("[]").casefold()
-    if lowered in {"localhost", "::1"}:
-        return True
-    if lowered.endswith(LOCAL_SUFFIXES):
-        return True
-    try:
-        address = ipaddress.ip_address(lowered)
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_private or address.is_link_local
-
-
 def validate_base_url(url: str) -> str:
     """Validate a configured provider endpoint against SSRF and transport rules."""
-    cleaned = url.strip().rstrip("/")
-    if not cleaned or len(cleaned) > 500:
-        raise ProviderConfigError("Base URL must be between 1 and 500 characters.")
-    parsed = urlparse(cleaned)
-    if parsed.scheme not in {"http", "https"}:
-        raise ProviderConfigError("Base URL must use http:// or https://.")
-    if parsed.username or parsed.password:
-        raise ProviderConfigError("Base URL must not contain embedded credentials.")
-    if parsed.fragment:
-        raise ProviderConfigError("Base URL must not contain a fragment.")
-    host = (parsed.hostname or "").casefold()
-    if not host:
-        raise ProviderConfigError("Base URL must include a hostname.")
-    if host in BLOCKED_HOSTNAMES:
-        raise ProviderConfigError("This hostname is blocked by the SSRF policy.")
     try:
-        literal = ipaddress.ip_address(host)
-    except ValueError:
-        literal = None
-    if literal is not None:
-        if literal.is_unspecified or literal.is_multicast or literal.is_reserved:
-            raise ProviderConfigError("This IP address range is not allowed.")
-        if any(literal in network for network in BLOCKED_NETWORKS):
-            raise ProviderConfigError("Link-local and metadata addresses are blocked.")
-    if parsed.scheme == "http" and not _host_is_local(host):
-        raise ProviderConfigError("HTTPS is required for non-local provider endpoints.")
-    if parsed.scheme == "https":
-        try:
-            for info in socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM):
-                resolved = ipaddress.ip_address(info[4][0])
-                if any(resolved in network for network in BLOCKED_NETWORKS):
-                    raise ProviderConfigError("Hostname resolves to a blocked link-local address.")
-        except socket.gaierror:
-            pass
-        except OSError:
-            pass
-    return cleaned
+        return validate_http_url(url, purpose="Base URL")
+    except UnsafeUrlError as exc:
+        raise ProviderConfigError(str(exc)) from exc
 
 
 def _effective_base_url(spec: ProviderSpec, config: dict[str, Any]) -> str:

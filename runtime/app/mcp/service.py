@@ -1,4 +1,4 @@
-"""Local MCP server configuration, discovery, and tool invocation over stdio JSON-RPC."""
+"""MCP server configuration, discovery, and tool invocation over stdio or HTTP JSON-RPC."""
 
 from __future__ import annotations
 
@@ -7,10 +7,14 @@ import json
 import os
 from typing import Any
 
+import httpx
+
 from app.approvals.service import ApprovalError, consume_approval
 from app.core.audit import record_audit
+from app.core.netguard import UnsafeUrlError, validate_http_url
 from app.core.utils import json_dumps, json_loads, new_id, redact_text, truncate, utc_now
 from app.database.connection import get_connection
+from app.providers.http import build_http_client
 
 PROTOCOL_VERSION = "2025-03-26"
 MAX_TOOLS = 200
@@ -71,10 +75,10 @@ def _validate_command(command: str, args: list[str]) -> tuple[str, list[str]]:
 
 
 def _validate_url(url: str) -> str:
-    cleaned = url.strip()
-    if not cleaned or len(cleaned) > 500 or not (cleaned.startswith("http://") or cleaned.startswith("https://")):
-        raise McpError("An HTTP MCP server requires an http(s) URL.")
-    return cleaned
+    try:
+        return validate_http_url(url, purpose="MCP server URL")
+    except UnsafeUrlError as exc:
+        raise McpError(str(exc)) from exc
 
 
 def list_servers() -> list[dict[str, Any]]:
@@ -190,12 +194,22 @@ def mcp_status() -> dict[str, Any]:
                 "supported": True,
                 "security": "Spawns the configured local command on the host. Requires explicit enable and a fresh 'mcp_connect' approval for discovery.",
             },
-            "http": {"supported": False, "note": "Remote HTTP MCP transport is not implemented in this runtime."},
+            "http": {
+                "supported": True,
+                "security": (
+                    "Stateless JSON-RPC POSTs to the configured URL. HTTPS is required for non-local hosts; "
+                    "link-local and metadata addresses are blocked. Requires explicit enable and a fresh "
+                    "'mcp_connect' approval for discovery."
+                ),
+            },
         },
         "approval_required": True,
         "tool_calls": {
             "supported": True,
-            "note": "Each call starts a short-lived stateless stdio session. Requires a fresh 'mcp_tool_call' approval whose payload matches server, tool, and arguments exactly.",
+            "note": (
+                "Each call starts a short-lived session (stdio subprocess or HTTP POST sequence). Requires a fresh "
+                "'mcp_tool_call' approval whose payload matches server, tool, and arguments exactly."
+            ),
         },
         "agent_direct_access": False,
         "notes": [
@@ -314,6 +328,167 @@ async def _request(process: asyncio.subprocess.Process, request_id: int, method:
     return await _await_response(process, request_id, timeout)
 
 
+def _absorb_tools(tools: list[dict[str, Any]], items: list[Any]) -> None:
+    for tool in items:
+        if len(tools) >= MAX_TOOLS:
+            break
+        if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
+            continue
+        schema = tool.get("inputSchema")
+        tools.append(
+            {
+                "name": tool["name"].strip()[:120],
+                "description": truncate(str(tool.get("description") or ""), 600),
+                "input_schema": schema if isinstance(schema, dict) else {},
+            }
+        )
+
+
+def _rpc_result(message: dict[str, Any], what: str) -> dict[str, Any]:
+    error = message.get("error")
+    if error:
+        if isinstance(error, dict):
+            detail = f"{error.get('code', 'error')}: {error.get('message', 'Unknown MCP error')}"
+        else:
+            detail = str(error)
+        raise McpConnectionError(f"MCP HTTP {what} error: {truncate(redact_text(detail), 400)}")
+    result = message.get("result")
+    if not isinstance(result, dict):
+        raise McpConnectionError(f"MCP HTTP {what} returned an unexpected result shape.")
+    return result
+
+
+def _parse_http_body(response: httpx.Response) -> dict[str, Any] | None:
+    content_type = response.headers.get("content-type", "")
+    if "text/event-stream" in content_type:
+        found: dict[str, Any] | None = None
+        for line in response.text.splitlines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if not data or data == "[DONE]":
+                continue
+            try:
+                parsed = json.loads(data)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict):
+                found = parsed
+        return found
+    text = response.text.strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        raise McpConnectionError("MCP HTTP server returned invalid JSON.") from exc
+    return parsed if isinstance(parsed, dict) else None
+
+
+async def _http_post(
+    client: httpx.AsyncClient,
+    url: str,
+    message: dict[str, Any],
+    *,
+    session_id: str | None = None,
+    timeout: float = INIT_TIMEOUT,
+    expect_response: bool = True,
+) -> tuple[dict[str, Any] | None, str | None]:
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    try:
+        response = await client.post(url, json=message, headers=headers, timeout=timeout)
+    except httpx.HTTPError as exc:
+        raise McpConnectionError(f"Could not reach the MCP HTTP server ({type(exc).__name__}).") from exc
+    new_session = response.headers.get("mcp-session-id") or session_id
+    if response.status_code >= 400:
+        raise McpConnectionError(
+            f"MCP HTTP server returned HTTP {response.status_code}. {truncate(response.text, 300)}"
+        )
+    if not expect_response or response.status_code in (202, 204) or not response.content:
+        return None, new_session
+    return _parse_http_body(response), new_session
+
+
+async def _http_start_session(client: httpx.AsyncClient, url: str) -> tuple[dict[str, Any], str | None]:
+    init_message = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "nexus-ide", "version": "0.1.0"},
+        },
+    }
+    message, session = await _http_post(client, url, init_message)
+    if message is None:
+        raise McpConnectionError("MCP HTTP server returned no initialize response.")
+    init_result = _rpc_result(message, "initialize")
+    try:
+        await _http_post(
+            client,
+            url,
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            session_id=session,
+            expect_response=False,
+        )
+    except McpConnectionError:
+        pass  # Best-effort: stateless servers may reject or ignore the notification.
+    return init_result, session
+
+
+async def _http_discover(url: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    tools: list[dict[str, Any]] = []
+    async with build_http_client(read_seconds=CALL_TIMEOUT) as client:
+        init_result, session = await _http_start_session(client, url)
+        cursor: str | None = None
+        for page in range(5):
+            params = {"cursor": cursor} if cursor else {}
+            message, session = await _http_post(
+                client,
+                url,
+                {"jsonrpc": "2.0", "id": 100 + page, "method": "tools/list", "params": params},
+                session_id=session,
+                timeout=LIST_TIMEOUT,
+            )
+            if message is None:
+                raise McpConnectionError("MCP HTTP server returned no tools/list response.")
+            result = _rpc_result(message, "tools/list")
+            items = result.get("tools")
+            if not isinstance(items, list):
+                raise McpConnectionError("MCP tools/list returned an invalid tools array.")
+            _absorb_tools(tools, items)
+            cursor = result.get("nextCursor") if isinstance(result.get("nextCursor"), str) else None
+            if not cursor or len(tools) >= MAX_TOOLS:
+                break
+    return init_result, tools
+
+
+async def _http_invoke(url: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async with build_http_client(read_seconds=CALL_TIMEOUT) as client:
+        _, session = await _http_start_session(client, url)
+        message, _ = await _http_post(
+            client,
+            url,
+            {
+                "jsonrpc": "2.0",
+                "id": 200,
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": arguments},
+            },
+            session_id=session,
+            timeout=CALL_TIMEOUT,
+        )
+        if message is None:
+            raise McpConnectionError("MCP HTTP server returned no tools/call response.")
+        return _rpc_result(message, "tools/call")
+
+
 async def _discover_tools(command: str, args: list[str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     process, init_result = await _start_session(command, args, INIT_TIMEOUT)
     tools: list[dict[str, Any]] = []
@@ -326,19 +501,7 @@ async def _discover_tools(command: str, args: list[str]) -> tuple[dict[str, Any]
             items = result.get("tools") or []
             if not isinstance(items, list):
                 raise McpConnectionError("MCP tools/list returned an invalid tools array.")
-            for tool in items:
-                if len(tools) >= MAX_TOOLS:
-                    break
-                if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
-                    continue
-                schema = tool.get("inputSchema")
-                tools.append(
-                    {
-                        "name": tool["name"].strip()[:120],
-                        "description": truncate(str(tool.get("description") or ""), 600),
-                        "input_schema": schema if isinstance(schema, dict) else {},
-                    }
-                )
+            _absorb_tools(tools, items)
             cursor = result.get("nextCursor") if isinstance(result.get("nextCursor"), str) else None
             if not cursor or len(tools) >= MAX_TOOLS:
                 break
@@ -366,13 +529,15 @@ async def _invoke_tool(command: str, args: list[str], tool_name: str, arguments:
 
 async def connect_server(server_id: str, approval_id: str | None) -> dict[str, Any]:
     server = get_server(server_id)
-    if server["transport"] == "http":
-        raise McpError("Remote HTTP MCP servers are not implemented in this runtime. Only local stdio servers are supported.")
     if not server["enabled"]:
         raise McpError("Enable this MCP server before requesting a connection.")
     if not approval_id:
+        if server["transport"] == "http":
+            action = f"Connecting an MCP server sends JSON-RPC requests to {server['url']}."
+        else:
+            action = "Connecting an MCP server executes its configured command on this device."
         raise McpApprovalRequiredError(
-            f"Connecting an MCP server executes its configured command on this device. Create an approval with kind 'mcp_connect', "
+            f"{action} Create an approval with kind 'mcp_connect', "
             f"subject_id '{server_id}', and payload {json.dumps(connect_payload(server))}."
         )
     try:
@@ -381,7 +546,10 @@ async def connect_server(server_id: str, approval_id: str | None) -> dict[str, A
         raise McpApprovalRequiredError(str(exc)) from exc
     now = utc_now()
     try:
-        init_result, tools = await _discover_tools(server["command"], server["args"])
+        if server["transport"] == "http":
+            init_result, tools = await _http_discover(server["url"])
+        else:
+            init_result, tools = await _discover_tools(server["command"], server["args"])
     except McpError as exc:
         message = redact_text(str(exc))[:800]
         with get_connection() as connection:
@@ -409,8 +577,6 @@ async def connect_server(server_id: str, approval_id: str | None) -> dict[str, A
 
 async def call_tool(server_id: str, tool_name: str, arguments: dict[str, Any], approval_id: str | None) -> dict[str, Any]:
     server = get_server(server_id)
-    if server["transport"] == "http":
-        raise McpError("Remote HTTP MCP servers are not implemented in this runtime.")
     if not server["enabled"]:
         raise McpError("Enable this MCP server before calling its tools.")
     if not isinstance(arguments, dict):
@@ -433,7 +599,10 @@ async def call_tool(server_id: str, tool_name: str, arguments: dict[str, Any], a
     except ApprovalError as exc:
         raise McpApprovalRequiredError(str(exc)) from exc
     try:
-        result = await _invoke_tool(server["command"], server["args"], tool_name, arguments)
+        if server["transport"] == "http":
+            result = await _http_invoke(server["url"], tool_name, arguments)
+        else:
+            result = await _invoke_tool(server["command"], server["args"], tool_name, arguments)
     except McpError as exc:
         with get_connection() as connection:
             record_audit(connection, "mcp.tool_call.failed", server_id, f"tool={tool_name} error={truncate(str(exc), 300)}")

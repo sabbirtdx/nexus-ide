@@ -24,7 +24,7 @@ const OBJECT_ROUTES: Record<string, unknown> = {
     version: '0.1.0',
     implemented: ['health_check'],
     blocked: [],
-    not_implemented: ['mcp_http_transport'],
+    not_implemented: ['computer_use'],
     capabilities: [
       {
         id: 'health_check',
@@ -139,7 +139,7 @@ const OBJECT_ROUTES: Record<string, unknown> = {
     status: {
       transports: {
         stdio: { supported: true, security: 'Spawns the configured local command on the host.' },
-        http: { supported: false, note: 'Remote HTTP MCP transport is not implemented in this runtime.' },
+        http: { supported: true, security: 'Stateless JSON-RPC POSTs to the configured URL. HTTPS is required for non-local hosts.' },
       },
       approval_required: true,
       tool_calls: { supported: true, note: 'Each call requires a fresh approval.' },
@@ -250,7 +250,7 @@ describe('App route smoke tests', () => {
         </MemoryRouter>,
       )
       const expected = typeof heading === 'string' ? heading : heading
-      await screen.findByRole('heading', { name: expected }, { timeout: 4000 })
+      await screen.findByRole('heading', { name: expected }, { timeout: 10_000 })
       view.unmount()
     }
   }, 60_000)

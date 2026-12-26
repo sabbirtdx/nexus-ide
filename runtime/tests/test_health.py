@@ -50,7 +50,7 @@ def test_capabilities_distinguish_implemented_from_missing(client: TestClient) -
     assert "orchestrator" in body["implemented"]
     assert "agent_execution" not in body["not_implemented"]
     assert "terminal" in body["blocked"] or "terminal" in body["implemented"]
-    assert "mcp_http_transport" in body["not_implemented"]
+    assert "mcp_http_transport" not in body["not_implemented"]
 
 
 def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> None:
@@ -79,6 +79,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     assert by_id["providers"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert by_id["github_read_only"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert by_id["mcp_stdio"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert by_id["mcp_http"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
 
     # Terminal honesty depends on the host sandbox probe.
     terminal = by_id["terminal"]
@@ -96,7 +97,6 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
         "full_disk_encryption",
         "git_commit_push_or_pr_operations",
         "auto_commit_or_push",
-        "mcp_http_transport",
         "browser_preview_sandbox",
         "desktop_packaging_installer",
         "computer_use",

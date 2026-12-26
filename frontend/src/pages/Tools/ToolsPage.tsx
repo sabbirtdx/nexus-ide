@@ -108,8 +108,10 @@ export default function ToolsPage() {
   const [permBusy, setPermBusy] = useState(false)
 
   const [serverName, setServerName] = useState('')
+  const [serverTransport, setServerTransport] = useState<'stdio' | 'http'>('stdio')
   const [serverCommand, setServerCommand] = useState('')
   const [serverArgs, setServerArgs] = useState('[]')
+  const [serverUrl, setServerUrl] = useState('')
   const [serverEnabled, setServerEnabled] = useState(false)
   const [serverBusy, setServerBusy] = useState(false)
 
@@ -186,17 +188,21 @@ export default function ToolsPage() {
 
   async function createServer(event: FormEvent) {
     event.preventDefault()
-    if (!serverName.trim() || !serverCommand.trim()) return
-    let parsedArgs: string[]
-    try {
-      const parsed: unknown = JSON.parse(serverArgs.trim() || '[]')
-      if (!Array.isArray(parsed) || parsed.some(item => typeof item !== 'string')) {
-        throw new Error('Arguments must be a JSON array of strings, for example ["-y", "server-name"].')
+    if (!serverName.trim()) return
+    if (serverTransport === 'stdio' && !serverCommand.trim()) return
+    if (serverTransport === 'http' && !serverUrl.trim()) return
+    let parsedArgs: string[] = []
+    if (serverTransport === 'stdio') {
+      try {
+        const parsed: unknown = JSON.parse(serverArgs.trim() || '[]')
+        if (!Array.isArray(parsed) || parsed.some(item => typeof item !== 'string')) {
+          throw new Error('Arguments must be a JSON array of strings, for example ["-y", "server-name"].')
+        }
+        parsedArgs = parsed as string[]
+      } catch (reason) {
+        setError(reason instanceof Error && reason.message.includes('JSON') ? reason.message : errorText(reason, 'Invalid argument list.'))
+        return
       }
-      parsedArgs = parsed as string[]
-    } catch (reason) {
-      setError(reason instanceof Error && reason.message.includes('JSON') ? reason.message : errorText(reason, 'Invalid argument list.'))
-      return
     }
     setServerBusy(true)
     setError('')
@@ -204,15 +210,16 @@ export default function ToolsPage() {
     try {
       await api.post('/mcp/servers', {
         name: serverName.trim(),
-        transport: 'stdio',
-        command: serverCommand.trim(),
+        transport: serverTransport,
+        command: serverTransport === 'stdio' ? serverCommand.trim() : '',
         args: parsedArgs,
-        url: '',
+        url: serverTransport === 'http' ? serverUrl.trim() : '',
         enabled: serverEnabled,
       })
       setServerName('')
       setServerCommand('')
       setServerArgs('[]')
+      setServerUrl('')
       setServerEnabled(false)
       setNotice('MCP server saved. Enable it and connect with explicit approval to discover tools.')
       const mcpResult = await api.get<McpData>('/mcp')
@@ -365,8 +372,8 @@ export default function ToolsPage() {
           </Section>
 
           <Section
-            title="MCP servers (local stdio)"
-            description="Spawns the configured command on this device when you approve discovery or a tool call. Treat MCP servers as trusted local software. Remote HTTP transport is not implemented."
+            title="MCP servers"
+            description="stdio servers spawn the configured command on this device; HTTP servers receive JSON-RPC POSTs at the configured URL. Both require approval for discovery and for every tool call. Treat MCP servers as trusted software."
           >
             <div className="notice notice-warn">
               <AlertTriangle size={15} />
@@ -377,7 +384,7 @@ export default function ToolsPage() {
             </div>
             <div className="chip-wrap">
               <span className="chip">stdio: {mcp?.status.transports.stdio.supported ? 'supported' : 'unavailable'}</span>
-              <span className="chip">http: {mcp?.status.transports.http.supported ? 'supported' : 'NOT IMPLEMENTED'}</span>
+              <span className="chip">http: {mcp?.status.transports.http.supported ? 'supported' : 'unavailable'}</span>
               <span className="chip">agent direct access: {mcp?.status.agent_direct_access ? 'yes' : 'no'}</span>
             </div>
 
@@ -387,19 +394,58 @@ export default function ToolsPage() {
                 <input className="input" value={serverName} onChange={event => setServerName(event.target.value)} placeholder="Local filesystem tools" maxLength={80} />
               </label>
               <label className="form-field">
-                <span>Command</span>
-                <input className="input mono" value={serverCommand} onChange={event => setServerCommand(event.target.value)} placeholder="npx or /path/to/server" maxLength={400} />
+                <span>Transport</span>
+                <select
+                  className="select"
+                  value={serverTransport}
+                  onChange={event => setServerTransport(event.target.value === 'http' ? 'http' : 'stdio')}
+                >
+                  <option value="stdio">stdio (local command)</option>
+                  <option value="http">http (remote endpoint)</option>
+                </select>
               </label>
-              <label className="form-field">
-                <span>Arguments (JSON array of strings)</span>
-                <input className="input mono" value={serverArgs} onChange={event => setServerArgs(event.target.value)} placeholder='["-y", "@modelcontextprotocol/server-filesystem", "/path"]' />
-              </label>
+              {serverTransport === 'stdio' ? (
+                <>
+                  <label className="form-field">
+                    <span>Command</span>
+                    <input className="input mono" value={serverCommand} onChange={event => setServerCommand(event.target.value)} placeholder="npx or /path/to/server" maxLength={400} />
+                  </label>
+                  <label className="form-field">
+                    <span>Arguments (JSON array of strings)</span>
+                    <input className="input mono" value={serverArgs} onChange={event => setServerArgs(event.target.value)} placeholder='["-y", "@modelcontextprotocol/server-filesystem", "/path"]' />
+                  </label>
+                </>
+              ) : (
+                <label className="form-field span-2">
+                  <span>Server URL</span>
+                  <input
+                    className="input mono"
+                    value={serverUrl}
+                    onChange={event => setServerUrl(event.target.value)}
+                    placeholder="https://example.com/mcp"
+                    maxLength={500}
+                  />
+                  <p className="field-hint">HTTPS is required for non-local hosts. Link-local and cloud-metadata addresses are blocked.</p>
+                </label>
+              )}
               <div className="form-field">
                 <Checkbox checked={serverEnabled} onChange={setServerEnabled} label="Enabled (required before connecting)" />
-                <p className="field-hint">The command is only executed when enabled and an approved connect or tool call runs.</p>
+                <p className="field-hint">
+                  {serverTransport === 'stdio'
+                    ? 'The command is only executed when enabled and an approved connect or tool call runs.'
+                    : 'HTTP requests are only sent when enabled and an approved connect or tool call runs.'}
+                </p>
               </div>
               <div className="form-actions span-2">
-                <button className="primary-button" type="submit" disabled={serverBusy || !serverName.trim() || !serverCommand.trim()}>
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={
+                    serverBusy ||
+                    !serverName.trim() ||
+                    (serverTransport === 'stdio' ? !serverCommand.trim() : !serverUrl.trim())
+                  }
+                >
                   {serverBusy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} Add MCP server
                 </button>
               </div>
@@ -468,7 +514,10 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
     }
   }
 
-  const connectPayload = { server_id: server.id, transport: 'stdio', command: server.command, args: server.args }
+  const connectPayload =
+    server.transport === 'http'
+      ? { server_id: server.id, transport: 'http', url: server.url }
+      : { server_id: server.id, transport: 'stdio', command: server.command, args: server.args }
 
   async function requestConnectApproval() {
     setBusy('request-connect')
@@ -479,7 +528,9 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
         'mcp_connect',
         server.id,
         connectPayload,
-        `Connect MCP server "${server.name}" and run its configured command to discover tools.`,
+        server.transport === 'http'
+          ? `Connect MCP server "${server.name}" and send JSON-RPC requests to ${server.url} to discover tools.`
+          : `Connect MCP server "${server.name}" and run its configured command to discover tools.`,
       )
       setPending({ approval, action: 'connect' })
       setNotice(`Approval ${approval.id} created for kind mcp_connect.`)
@@ -615,18 +666,16 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
 
       {expanded && (
         <div className="server-body">
-          {isHttp ? (
-            <div className="notice notice-error">
-              <span>Remote HTTP MCP transport is not implemented in this runtime. Recreate the server as local stdio to use it.</span>
-            </div>
-          ) : (
-            <>
-              {!server.enabled && <p className="field-hint">Enable this server before requesting a connection.</p>}
-              <div className="form-actions">
-                <button className="secondary-button" onClick={() => void requestConnectApproval()} disabled={Boolean(busy) || !server.enabled || server.tools.length > 0}>
-                  {busy === 'request-connect' ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />} Request connect approval
-                </button>
-                {server.tools.length > 0 && <span className="field-hint">Tools already discovered. Reconnect is only needed after changing the command.</span>}
+          {!server.enabled && <p className="field-hint">Enable this server before requesting a connection.</p>}
+          <div className="form-actions">
+            <button className="secondary-button" onClick={() => void requestConnectApproval()} disabled={Boolean(busy) || !server.enabled || server.tools.length > 0}>
+              {busy === 'request-connect' ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />} Request connect approval
+            </button>
+            {server.tools.length > 0 && (
+              <span className="field-hint">
+                Tools already discovered. Reconnect is only needed after changing the {server.transport === 'http' ? 'URL' : 'command'}.
+              </span>
+            )}
                 {confirmDelete ? (
                   <>
                     <span className="field-hint">Delete this MCP server configuration?</span>
@@ -652,8 +701,8 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
                       Payload: <span className="mono">{JSON.stringify(pending.approval.payload)}</span>
                     </p>
                     <p className="field-hint">
-                      Approving allows the runtime to run this command once to discover tools. You can also approve it in Security Center and return
-                      here with “I approved it in Security Center”.
+                      Approving allows the runtime to {server.transport === 'http' ? `contact ${server.url} once` : 'run this command once'} to discover
+                      tools. You can also approve it in Security Center and return here with “I approved it in Security Center”.
                     </p>
                   </div>
                   <div className="row-actions">
@@ -714,7 +763,7 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
                       Tool <span className="mono">{pending.toolName}</span> · payload{' '}
                       <span className="mono">{JSON.stringify(pending.approval.payload)}</span>
                     </p>
-                    <p className="field-hint">Approving invokes this tool once in a short-lived stateless stdio session. The approval is consumed immediately.</p>
+                    <p className="field-hint">Approving invokes this tool once in a short-lived session. The approval is consumed immediately.</p>
                   </div>
                   <div className="row-actions">
                     <button className="primary-button small-button" onClick={() => void executeCall(pending, true)} disabled={Boolean(busy)}>
@@ -732,8 +781,6 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
                   <JsonView value={callResult} maxHeight={320} />
                 </div>
               )}
-            </>
-          )}
         </div>
       )}
     </article>

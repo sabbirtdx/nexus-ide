@@ -11,7 +11,7 @@ The runtime is the local application boundary between the browser workspace and 
 - Projects and workspace files: bounded listing, UTF-8 preview, SHA-256 guarded writes, approval-gated delete/rename.
 - AI provider connections (nine specs), deterministic local-first model router, paid opt-in gating, usage accounting and budgets.
 - Persistent SSE chats, ten specialist agent roles, autonomous multi-agent runs with reviewable proposals (nothing is auto-written), single-use payload-bound approvals.
-- Memory and code index, reusable workflows, approval-gated terminal execution, local backups with verification and restore, MCP stdio servers, GitHub read-only connections, Security Center (audit, diagnostics, global emergency stop), tool permission broker.
+- Memory and code index, reusable workflows, approval-gated terminal execution, local backups with verification and restore, MCP servers (stdio and HTTP transports), GitHub read-only connections, Security Center (audit, diagnostics, global emergency stop), tool permission broker.
 - `nexus-runtime` CLI: `init`, `start`, `status`, `stop`, `doctor`, `update`, `uninstall`.
 - Honest capability matrix at `GET /api/v1/capabilities`.
 
@@ -89,4 +89,4 @@ Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 pytest
 ```
 
-The suite currently contains 81 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 86 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

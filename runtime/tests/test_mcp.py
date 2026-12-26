@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
+
+from app.providers.http import set_transport_override
 
 from .conftest import approve
 
@@ -101,7 +105,7 @@ def _create_stdio_server(client: TestClient, tmp_path: Path, *, enabled: bool = 
     return created.json()
 
 
-def test_mcp_status_declares_supported_and_unsupported_transports(
+def test_mcp_status_declares_supported_transports(
     client: TestClient,
 ) -> None:
     overview = client.get("/api/v1/mcp")
@@ -109,7 +113,8 @@ def test_mcp_status_declares_supported_and_unsupported_transports(
     body = overview.json()
     status = body["status"]
     assert status["transports"]["stdio"]["supported"] is True
-    assert status["transports"]["http"]["supported"] is False
+    assert status["transports"]["http"]["supported"] is True
+    assert "HTTPS is required" in status["transports"]["http"]["security"]
     assert status["approval_required"] is True
     assert status["agent_direct_access"] is False
     assert body["servers"] == []
@@ -208,29 +213,148 @@ def test_mcp_disabled_server_cannot_connect(client: TestClient, tmp_path: Path) 
     assert "Enable" in response.json()["detail"]
 
 
-def test_mcp_http_transport_is_not_implemented(client: TestClient) -> None:
+def _mcp_http_handler(request: httpx.Request) -> httpx.Response:
+    message = json.loads(request.content.decode("utf-8"))
+    method = message.get("method")
+    request_id = message.get("id")
+    if method == "notifications/initialized":
+        return httpx.Response(202)
+    if method == "initialize":
+        return httpx.Response(
+            200,
+            json={
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "fake-http-mcp", "version": "1.0.0"},
+                },
+            },
+            headers={"mcp-session-id": "session-1"},
+        )
+    if method == "tools/list":
+        payload = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "result": {
+                "tools": [
+                    {
+                        "name": "echo",
+                        "description": "Echo the provided text back.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"text": {"type": "string"}},
+                            "required": ["text"],
+                        },
+                    }
+                ]
+            },
+        }
+        # Exercise the text/event-stream response parser.
+        return httpx.Response(
+            200,
+            text="event: message\ndata: " + json.dumps(payload) + "\n\n",
+            headers={"content-type": "text/event-stream"},
+        )
+    if method == "tools/call":
+        if request.headers.get("mcp-session-id") != "session-1":
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {"code": -32602, "message": "missing or wrong session id"},
+                },
+            )
+        params = message.get("params") or {}
+        arguments = params.get("arguments") or {}
+        return httpx.Response(
+            200,
+            json={
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": {
+                    "content": [{"type": "text", "text": str(arguments.get("text", ""))}],
+                    "isError": False,
+                },
+            },
+        )
+    return httpx.Response(
+        200,
+        json={"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}},
+    )
+
+
+def test_mcp_http_connect_and_tool_call_with_mock_transport(client: TestClient) -> None:
+    set_transport_override(httpx.MockTransport(_mcp_http_handler))
+    url = "http://127.0.0.1:8765/mcp"
     created = client.post(
         "/api/v1/mcp/servers",
-        json={"name": "Remote MCP", "transport": "http", "url": "https://example.com/mcp"},
+        json={"name": "Remote MCP", "transport": "http", "url": url, "enabled": True},
     )
     assert created.status_code == 201, created.text
     server_id = created.json()["id"]
-
-    connect = client.post(f"/api/v1/mcp/servers/{server_id}/connect", json={})
-    assert connect.status_code == 400
-    assert "not implemented" in connect.json()["detail"].lower()
-
-    call = client.post(
-        f"/api/v1/mcp/servers/{server_id}/tools/call",
-        json={"tool_name": "echo", "arguments": {}},
-    )
-    assert call.status_code == 400
-    assert "not implemented" in call.json()["detail"].lower()
+    connect_payload = {"server_id": server_id, "transport": "http", "url": url}
 
     requirements = client.get(f"/api/v1/mcp/servers/{server_id}/requirements")
     assert requirements.status_code == 200
     assert requirements.json()["kind"] == "mcp_connect"
-    assert requirements.json()["payload"]["transport"] == "http"
+    assert requirements.json()["payload"] == connect_payload
+
+    no_approval = client.post(f"/api/v1/mcp/servers/{server_id}/connect", json={})
+    assert no_approval.status_code == 403
+    assert "mcp_connect" in no_approval.json()["detail"]
+    assert url in no_approval.json()["detail"]
+
+    approval_id = approve(client, "mcp_connect", server_id, connect_payload)
+    connected = client.post(
+        f"/api/v1/mcp/servers/{server_id}/connect", json={"approval_id": approval_id}
+    )
+    assert connected.status_code == 200, connected.text
+    body = connected.json()
+    assert body["last_status"] == "connected"
+    assert body["last_error"] == ""
+    assert [tool["name"] for tool in body["tools"]] == ["echo"]
+    assert body["tools"][0]["input_schema"]["properties"]["text"]["type"] == "string"
+    assert body["server_info"]["name"] == "fake-http-mcp"
+
+    consumed = client.get(f"/api/v1/approvals/{approval_id}")
+    assert consumed.json()["status"] == "consumed"
+
+    tool_payload = {"server_id": server_id, "tool_name": "echo", "arguments": {"text": "hi"}}
+    call_no_approval = client.post(
+        f"/api/v1/mcp/servers/{server_id}/tools/call",
+        json={"tool_name": "echo", "arguments": {"text": "hi"}},
+    )
+    assert call_no_approval.status_code == 403
+    assert "mcp_tool_call" in call_no_approval.json()["detail"]
+
+    tool_approval = approve(client, "mcp_tool_call", server_id, tool_payload)
+    called = client.post(
+        f"/api/v1/mcp/servers/{server_id}/tools/call",
+        json={"tool_name": "echo", "arguments": {"text": "hi"}, "approval_id": tool_approval},
+    )
+    assert called.status_code == 200, called.text
+    result = called.json()
+    assert result["is_error"] is False
+    assert result["result"]["content"][0]["text"] == "hi"
+
+
+def test_mcp_http_rejects_unsafe_urls(client: TestClient) -> None:
+    cases = [
+        {"url": "http://169.254.169.254/latest/meta-data/", "expected": "Link-local"},
+        {"url": "http://example.com/mcp", "expected": "HTTPS"},
+        {"url": "https://user:pass@example.com/mcp", "expected": "credentials"},
+        {"url": "ftp://example.com/mcp", "expected": "http:// or https://"},
+    ]
+    for index, case in enumerate(cases):
+        created = client.post(
+            "/api/v1/mcp/servers",
+            json={"name": f"Unsafe {index}", "transport": "http", "url": case["url"]},
+        )
+        assert created.status_code == 400, created.text
+        assert case["expected"] in created.json()["detail"], created.json()["detail"]
 
 
 def test_mcp_server_crud_and_validation(client: TestClient, tmp_path: Path) -> None:
