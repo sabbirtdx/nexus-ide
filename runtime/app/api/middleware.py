@@ -1,0 +1,124 @@
+"""HTTP middleware: security headers and per-IP rate limiting."""
+
+from __future__ import annotations
+
+import math
+import os
+import time
+from collections import deque
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+DEFAULT_RATE_LIMIT_PER_MINUTE = 600
+DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60.0
+EXEMPT_PATHS = frozenset({"/api/v1/health", "/openapi.json"})
+API_CSP = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
+    "img-src 'none'; style-src 'none'; script-src 'none'"
+)
+
+# Sliding-window hit stamps keyed by client IP. Module-level so the limiter
+# survives per-request middleware construction and can be reset explicitly.
+_HITS: dict[str, deque[float]] = {}
+
+
+def reset_rate_limit_state() -> None:
+    """Clear recorded rate-limit windows (used by tests and config reloads)."""
+    _HITS.clear()
+
+
+def _rate_limit_setting(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(0, value)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Attach defensive headers to every response; strict CSP for API responses."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "no-referrer")
+        headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if request.url.path.startswith("/api/"):
+            headers.setdefault("Content-Security-Policy", API_CSP)
+        return response
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Sliding-window per-client-IP rate limiting with 429 and Retry-After.
+
+    The per-minute limit and window are read from the environment on every
+    request so operators (and tests) can tune them without a restart. A limit
+    of 0 disables limiting. Health probes and the OpenAPI document are exempt
+    so liveness checks never trip the limiter.
+    """
+
+    def _limit(self) -> int:
+        return _rate_limit_setting("NEXUS_RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE)
+
+    def _window_seconds(self) -> float:
+        raw = os.getenv("NEXUS_RATE_LIMIT_WINDOW_SECONDS", "").strip()
+        try:
+            value = float(raw) if raw else DEFAULT_RATE_LIMIT_WINDOW_SECONDS
+        except ValueError:
+            value = DEFAULT_RATE_LIMIT_WINDOW_SECONDS
+        return value if value > 0 else DEFAULT_RATE_LIMIT_WINDOW_SECONDS
+
+    def _prune(self, now: float, window_seconds: float) -> None:
+        if len(_HITS) > 10_000:
+            stale = [key for key, stamps in _HITS.items() if not stamps or now - stamps[-1] >= window_seconds]
+            for key in stale:
+                del _HITS[key]
+        if len(_HITS) > 10_000:
+            _HITS.clear()
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        limit = self._limit()
+        if limit <= 0 or request.url.path in EXEMPT_PATHS:
+            return await call_next(request)
+
+        window_seconds = self._window_seconds()
+        now = time.monotonic()
+        client = request.client.host if request.client else "unknown"
+        self._prune(now, window_seconds)
+
+        stamps = _HITS.setdefault(client, deque())
+        cutoff = now - window_seconds
+        while stamps and stamps[0] <= cutoff:
+            stamps.popleft()
+
+        if len(stamps) >= limit:
+            retry_after = max(1, math.ceil(window_seconds - (now - stamps[0])))
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        f"Rate limit exceeded: at most {limit} requests per {int(window_seconds)}s "
+                        f"from this client. Retry after {retry_after}s."
+                    )
+                },
+                headers={
+                    "Retry-After": str(retry_after),
+                    "X-RateLimit-Limit": str(limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+
+        stamps.append(now)
+        response = await call_next(request)
+        response.headers["X-RateLimit-Limit"] = str(limit)
+        response.headers["X-RateLimit-Remaining"] = str(max(0, limit - len(stamps)))
+        return response

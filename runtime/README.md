@@ -89,4 +89,4 @@ Grouped route prefixes (see `/docs` for the interactive OpenAPI reference):
 pytest
 ```
 
-The suite currently contains 86 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security, tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.
+The suite currently contains 91 tests covering health/capabilities, workspace, providers/router/budgets, chats, runs and proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP), connections, security (including rate limiting and security headers), tools, startup crash recovery, and the CLI. Tests must be run in the target environment before any build or runtime claim is made.

@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.api.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+
 from app.agents.routes import router as agents_router
 from app.api.routes import router
 from app.approvals.routes import router as approvals_router
@@ -85,6 +87,9 @@ app.add_middleware(
     allowed_hosts=list(settings.allowed_hosts),
 )
 
+# Added first so CORS wraps the rate limiter: 429 responses still get CORS headers.
+app.add_middleware(RateLimitMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
@@ -92,6 +97,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Accept", "Content-Type", "Authorization"],
 )
+
+# Outermost: security headers apply to every response, including 429s.
+app.add_middleware(SecurityHeadersMiddleware)
 
 for _router in (
     router,

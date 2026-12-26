@@ -18,6 +18,9 @@ from app.providers.http import set_transport_override
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    # Functional suites exercise many endpoints back-to-back; rate limiting gets
+    # its own dedicated tests with an explicitly configured low limit.
+    monkeypatch.setenv("NEXUS_RATE_LIMIT_PER_MINUTE", "0")
     set_transport_override(None)
     with TestClient(app, headers={"host": "127.0.0.1"}) as test_client:
         yield test_client
