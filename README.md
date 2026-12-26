@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (20 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **136 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **68 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and multi-user RBAC, cloud deploys, desktop packaging, and plugin marketplaces are **not implemented**. Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested but unverified across two real devices; no TLS tunnel is included. A sandboxed static browser preview (HTML/SVG/CSS/images in a script-free iframe) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented.
+> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (21 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), a local plugin marketplace, GitHub connections (reads + approval-gated writes), security center, and a local CLI. **143 backend tests pass** (`runtime/.venv/bin/python -m pytest -q`), **70 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap), live third-party provider/GitHub/MCP calls are unverified (mocked in tests), and multi-user RBAC, cloud deploys, desktop packaging, and an untrusted plugin/extension runtime are **not implemented** (a local plugin marketplace is implemented: catalog manifests only, approval-gated install, MCP registrations kept disabled, per-subject permission grants). Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested but unverified across two real devices; no TLS tunnel is included. A sandboxed static browser preview (HTML/SVG/CSS/images in a script-free iframe) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented.
 
 ## ✦ What is NEXUS IDE?
 
@@ -67,7 +67,7 @@ Verified on this host by the pytest suite and the frontend build (2026-12-25–2
 | Area | Status |
 |---|---|
 | Terminal runtime | `nexus-runtime init/start/status/stop/doctor/update/uninstall` CLI; loopback-only binding refused otherwise; health/status/capability endpoints |
-| Browser workspace | 19 separate page components: chat (new/search/history), projects, code workspace, agents, workflows, terminal, tasks, models, router, connections, tools, usage, memory, security, settings, help |
+| Browser workspace | 21 page components: chat (new/search/history), projects + project workspace, code workspace, diff viewer, agents, workflows, terminal, marketplace, tasks, models, router, connections, tools, usage, memory, security, settings, help |
 | Code editor | Multi-tab editing with per-tab drafts, syntax highlighting (JS/TS, Python, JSON, CSS, HTML, shell, SQL, YAML, Markdown), find/replace with match navigation, undo/redo, Ctrl+F/H/S/Z shortcuts, SHA-256-guarded saves |
 | AI orchestration | Deterministic planner waves, dependency-aware parallel execution (bounded by `NEXUS_MAX_PARALLEL_TASKS`), bounded retries of transient provider failures, persisted events, cancellation, run memory, honest failure reporting |
 | Model router | Local-first deterministic scoring, allow/deny lists, paid opt-in gating, budgets blocking calls before limits |
@@ -76,9 +76,10 @@ Verified on this host by the pytest suite and the frontend build (2026-12-25–2
 | Project memory | FTS5 memory entries, code index status/search/reindex, export, per-project deletion |
 | Execution | Scoped workspaces, SHA-256 guarded saves, approval-gated delete/rename; sandboxed terminal execution (one-shot commands and approval-gated interactive PTY sessions with SSE streaming) requires bubblewrap — **blocked on this host** |
 | Integrations | GitHub connect/test/repos/disconnect plus approval-gated writes (create branch, commit file, open pull request; **mocked in tests**), MCP servers (stdio and HTTP transports) with per-call approvals; HTTP MCP **mock-verified only, no live server exercised** |
+| Marketplace | Local plugin catalog (`plugins/` manifests), approval-gated install (`plugin_install`), enable/disable/uninstall, disabled MCP server registration, scoped tool-permission grants — no remote registry, no plugin code execution |
 | Governance | Single-use payload-bound approvals, redacted audit log/export, global emergency stop, usage budgets, encrypted credential vault |
 
-**Not implemented** (listed in `not_implemented`): TLS tunnels/relays, multi-user RBAC, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox (a static sandboxed preview is implemented as `browser_preview_static`), desktop packaging, computer use, plugin marketplace. **Implemented but unverified:** remote access with bearer-token roles (see `runtime/README.md`).
+**Not implemented** (listed in `not_implemented`): TLS tunnels/relays, multi-user RBAC, full-disk encryption, automatic (unapproved) git commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox (a static sandboxed preview is implemented as `browser_preview_static`), desktop packaging, computer use, untrusted extension runtime (a local plugin marketplace is implemented). **Implemented but unverified:** remote access with bearer-token roles (see `runtime/README.md`).
 
 ## 🧠 Model and agent strategy
 
@@ -144,18 +145,18 @@ nexus-ide/
 │       ├── components/
 │       ├── hooks/
 │       ├── lib/
-│       ├── pages/            # 19 separate page components (one route each)
+│       ├── pages/            # 21 page components (one route each)
 │       └── services/
 ├── runtime/
 │   ├── app/
 │   │   ├── agents/  approvals/  api/  backups/  chats/  connections/
-│   │   ├── mcp/  memory/  orchestrator/  projects/  proposals/
+│   │   ├── marketplace/  mcp/  memory/  orchestrator/  projects/  proposals/
 │   │   ├── providers/  router/  security/  terminal/  tools/
 │   │   ├── usage/  workflows/  workspace/
 │   │   ├── cli.py  main.py
 │   │   ├── core/            # config, audit, settings, utils
-│   │   └── database/        # SQLite + migrations 001–005
-│   └── tests/               # 25 test modules, 136 tests
+│   │   └── database/        # SQLite + migrations 001–006
+│   └── tests/               # 26 test modules, 143 tests
 ├── .github/workflows/
 ├── LICENSE
 ├── MASTER-PLAN.md
@@ -172,13 +173,14 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–26
 | Architecture report | Documented |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
-| Monochrome frontend (20 pages, Light/Dark/System) | Implemented; **68 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2280 modules) |
-| FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
-| SQLite migrations 001–005 + FTS5 memory | Implemented; applied exactly once on startup |
+| Monochrome frontend (21 pages, Light/Dark/System) | Implemented; **70 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2281 modules) |
+| FastAPI runtime (providers, router, chats, agents, runs, proposals, approvals, memory, workflows, terminal, backups, MCP, marketplace, connections, security, usage, tools) | Implemented; `GET /api/v1/capabilities` reports honest states |
+| SQLite migrations 001–006 + FTS5 memory | Implemented; applied exactly once on startup |
 | Startup crash recovery (stale runs/workflows) | Implemented; runs left `queued`/`running` by a killed process are failed on the next startup with an honest `runtime restart` error, pending workflow-gate approvals expire, and `awaiting_approval` workflow runs stay resumable — covered by tests |
-| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **68 passed** (`npm test`) |
-| Backend test suite | **136 passed** (`runtime/.venv/bin/python -m pytest -q`) |
+| Frontend tests (Vitest + Testing Library, incl. route smoke tests) | **70 passed** (`npm test`) |
+| Backend test suite | **143 passed** (`runtime/.venv/bin/python -m pytest -q`) |
 | Terminal sandbox execution (one-shot + interactive sessions) | `BLOCKED ON THIS HOST` — bubblewrap not installed; API refuses host fallback by design |
+| Plugin marketplace (local catalog) | Implemented and tested against temporary catalogs; no remote registry, no third-party plugins installed from real sources |
 | Live third-party provider / GitHub / MCP network calls | Unverified — all covered with mocked transports |
 | Remote access, RBAC, cloud deploys, desktop packaging | Not implemented (listed in `not_implemented`) |
 

@@ -23,6 +23,7 @@ APPROVAL_KINDS: dict[str, str] = {
     "mcp_tool_call": "Invoke a discovered MCP tool with explicit arguments.",
     "credential_delete": "Delete a stored integration credential from the local vault.",
     "github_write": "Create or update GitHub repository content (branch, file commit, or pull request).",
+    "plugin_install": "Install a plugin from the local marketplace catalog.",
 }
 
 

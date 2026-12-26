@@ -4,7 +4,7 @@ import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
   Database, FolderKanban, History, Menu, MessageSquare, Moon,
   PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck,
-  SlidersHorizontal, Sun, Terminal, Workflow, X, Zap,
+  SlidersHorizontal, Star, Sun, Terminal, Workflow, X, Zap,
 } from 'lucide-react'
 import { useRuntimeHealth } from './hooks/useRuntimeHealth'
 import { LoadingBlock } from './components/ui'
@@ -22,6 +22,7 @@ const TerminalPage = lazy(() => import('./pages/Terminal/TerminalPage'))
 const ModelsPage = lazy(() => import('./pages/Models/ModelsPage'))
 const ConnectionsPage = lazy(() => import('./pages/Connections/ConnectionsPage'))
 const ToolsPage = lazy(() => import('./pages/Tools/ToolsPage'))
+const MarketplacePage = lazy(() => import('./pages/Marketplace/MarketplacePage'))
 const RouterPage = lazy(() => import('./pages/Router/RouterPage'))
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'))
 const UsagePage = lazy(() => import('./pages/Usage/UsagePage'))
@@ -43,7 +44,7 @@ const groups = [
   ]},
   { label: 'AI Ecosystem', items: [
     ['/models', 'AI APIs & Models', Zap], ['/connections', 'Connections', Cable],
-    ['/tools', 'Tools & MCP Servers', Command], ['/router', 'Model Router', SlidersHorizontal],
+    ['/tools', 'Tools & MCP Servers', Command], ['/marketplace', 'Marketplace', Star], ['/router', 'Model Router', SlidersHorizontal],
   ]},
   { label: 'Management', items: [
     ['/tasks', 'Task History', Activity], ['/usage', 'Usage & Budget', Database],
@@ -65,6 +66,7 @@ const pages: Record<string, PageInfo> = {
   '/models': { title: 'AI APIs & Models', description: 'Configure local models and optional hosted providers.', icon: Zap },
   '/connections': { title: 'Connections', description: 'Manage developer integrations and their permissions.', icon: Cable },
   '/tools': { title: 'Tools & MCP Servers', description: 'Review available tools, MCP servers, and access policies.', icon: Command },
+  '/marketplace': { title: 'Marketplace', description: 'Browse the local plugin catalog and grant scoped permissions.', icon: Star },
   '/router': { title: 'Model Router', description: 'Configure capability-aware, local-first model selection.', icon: SlidersHorizontal },
   '/tasks': { title: 'Task History', description: 'Inspect task states, execution logs, and validation evidence.', icon: Activity },
   '/usage': { title: 'Usage & Budget', description: 'Monitor measured local resources and external provider usage.', icon: Database },
@@ -185,6 +187,7 @@ export default function App() {
               <Route path="/models" element={<ModelsPage />} />
               <Route path="/connections" element={<ConnectionsPage />} />
               <Route path="/tools" element={<ToolsPage />} />
+              <Route path="/marketplace" element={<MarketplacePage />} />
               <Route path="/router" element={<RouterPage />} />
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/usage" element={<UsagePage />} />

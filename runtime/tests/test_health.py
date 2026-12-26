@@ -98,6 +98,10 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
         assert interactive_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert "terminal_interactive_shell" not in body["not_implemented"]
 
+    marketplace_cap = by_id["plugin_marketplace"]
+    assert marketplace_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert "plugin_marketplace" not in body["not_implemented"]
+
     # Documented non-features must stay listed as not implemented.
     for missing in (
         "tls_tunnels_and_relay",
@@ -107,7 +111,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
         "browser_preview_sandbox",
         "desktop_packaging_installer",
         "computer_use",
-        "plugin_marketplace_or_untrusted_extensions",
+        "untrusted_extension_runtime",
     ):
         assert missing in body["not_implemented"], missing
 

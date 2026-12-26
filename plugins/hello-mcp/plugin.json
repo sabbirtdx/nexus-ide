@@ -1,0 +1,14 @@
+{
+  "id": "hello-mcp",
+  "name": "Hello MCP",
+  "version": "1.0.0",
+  "author": "NEXUS",
+  "description": "Minimal example MCP plugin: exposes a single echo tool over stdio. Inert until you enable it and approve mcp_connect — the marketplace never runs plugin code itself.",
+  "permissions": [],
+  "mcp": {
+    "name": "hello-mcp",
+    "transport": "stdio",
+    "command": "python3",
+    "args": ["server.py"]
+  }
+}

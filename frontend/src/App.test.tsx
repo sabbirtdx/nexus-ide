@@ -229,6 +229,7 @@ const ROUTE_HEADINGS: Array<[string, RegExp | string]> = [
   ['/models', 'AI APIs & Models'],
   ['/connections', 'Connections'],
   ['/tools', 'Tools & MCP Servers'],
+  ['/marketplace', 'Marketplace'],
   ['/router', 'Model Router'],
   ['/tasks', 'Task History'],
   ['/usage', 'Usage & Budget'],

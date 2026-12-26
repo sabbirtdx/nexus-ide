@@ -26,6 +26,7 @@ from app.database.connection import get_connection, initialize_database, verify_
 from app.core.audit import record_audit
 from app.core.utils import truncate
 from app.mcp.routes import router as mcp_router
+from app.marketplace.routes import router as marketplace_router
 from app.memory.routes import router as memory_router
 from app.orchestrator.routes import router as orchestrator_router
 from app.orchestrator.service import cancel_all_runs, recover_stale_runs
@@ -136,6 +137,7 @@ for _router in (
     backups_router,
     workflows_router,
     mcp_router,
+    marketplace_router,
     connections_router,
     security_router,
 ):
