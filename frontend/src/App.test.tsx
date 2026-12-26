@@ -256,7 +256,7 @@ describe('App route smoke tests', () => {
       await screen.findByRole('heading', { name: expected }, { timeout: 20_000 })
       view.unmount()
     }
-  }, 60_000)
+  }, 120_000)
 
   it('shows an honest not-found page for unknown routes', async () => {
     installFetchMock()

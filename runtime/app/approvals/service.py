@@ -14,6 +14,7 @@ APPROVAL_KINDS: dict[str, str] = {
     "file_delete": "Delete a project file.",
     "file_rename": "Rename or move a project file.",
     "terminal_command": "Run a command inside the sandboxed terminal.",
+    "terminal_interactive": "Open an interactive sandboxed shell session.",
     "backup_restore": "Restore workspace files and optionally the database from a local backup.",
     "backup_delete": "Permanently delete a local backup archive.",
     "workflow_gate": "Continue a workflow past an approval gate.",

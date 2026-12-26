@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -13,7 +13,7 @@ import {
   Square,
   Terminal,
 } from 'lucide-react'
-import { api, createApproval, decideApproval, errorText, withQuery } from '../../services/api'
+import { api, createApproval, decideApproval, errorText, streamTerminalSession, withQuery } from '../../services/api'
 import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { ErrorNotice, JsonView, LoadingBlock, PageHeader, ProjectSelect, Section, StatusBadge } from '../../components/ui'
@@ -65,6 +65,23 @@ type PendingExecution = {
   timeoutSeconds: number
 }
 
+type SessionSummary = {
+  id: string
+  project_id: string
+  created_at: string
+  closed: boolean
+  exit_reason: string
+  output: string
+  cursor: number
+  idle_timeout_seconds: number
+  max_session_seconds: number
+}
+
+type PendingSession = {
+  approval: ApprovalRecord
+  projectId: string
+}
+
 export default function TerminalPage() {
   const { projects } = useProjects()
   const [status, setStatus] = useState<TerminalStatus | null>(null)
@@ -81,6 +98,13 @@ export default function TerminalPage() {
   const [pending, setPending] = useState<PendingExecution | null>(null)
   const [lastRun, setLastRun] = useState<TerminalRun | null>(null)
   const [expandedRun, setExpandedRun] = useState<string>('')
+  const [session, setSession] = useState<SessionSummary | null>(null)
+  const [sessionOutput, setSessionOutput] = useState('')
+  const [sessionInput, setSessionInput] = useState('')
+  const [sessionBusy, setSessionBusy] = useState('')
+  const [pendingSession, setPendingSession] = useState<PendingSession | null>(null)
+  const [openSessions, setOpenSessions] = useState<SessionSummary[]>([])
+  const sessionAbortRef = useRef<AbortController | null>(null)
 
   async function loadStatus() {
     try {
@@ -107,6 +131,125 @@ export default function TerminalPage() {
     Promise.all([loadStatus(), loadRuns()]).finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectFilter])
+
+  async function loadOpenSessions() {
+    try {
+      const data = await api.get<SessionSummary[]>('/terminal/sessions')
+      setOpenSessions(data.filter(item => !item.closed))
+    } catch {
+      // The open-session list is informational; the banner already reports errors.
+    }
+  }
+
+  useEffect(() => {
+    void loadOpenSessions()
+    return () => sessionAbortRef.current?.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function attachSessionStream(sessionId: string) {
+    sessionAbortRef.current?.abort()
+    const controller = new AbortController()
+    sessionAbortRef.current = controller
+    void streamTerminalSession(
+      sessionId,
+      event => {
+        if (event.type === 'output' && event.text) {
+          setSessionOutput(prev => (prev + event.text).slice(-200_000))
+        } else if (event.type === 'closed') {
+          setSession(prev => (prev ? { ...prev, closed: true, exit_reason: event.reason || prev.exit_reason } : prev))
+          setOpenSessions(prev => prev.filter(item => item.id !== sessionId))
+        }
+      },
+      controller.signal,
+    ).catch(reason => {
+      if (!controller.signal.aborted) setError(errorText(reason, 'The session stream failed.'))
+    })
+  }
+
+  async function requestSessionApproval() {
+    if (!status?.supported) {
+      setError('Interactive sessions require the bubblewrap sandbox, which is unavailable on this host. No host shell fallback exists.')
+      return
+    }
+    if (!projectId) return
+    setSessionBusy('request')
+    setError('')
+    try {
+      const approval = await createApproval(
+        'terminal_interactive',
+        projectId,
+        { project_id: projectId },
+        'Open an interactive sandboxed shell session.',
+      )
+      setPendingSession({ approval, projectId })
+      setNotice(`Approval ${approval.id} created for kind terminal_interactive.`)
+    } catch (reason) {
+      setError(errorText(reason, 'Could not create the session approval.'))
+    } finally {
+      setSessionBusy('')
+    }
+  }
+
+  async function startSession(pending: PendingSession, approveFirst: boolean) {
+    setSessionBusy('start')
+    setError('')
+    try {
+      if (approveFirst) {
+        await decideApproval(pending.approval.id, true, 'Approved on Terminal page for an interactive sandboxed session.')
+      }
+      const created = await api.post<SessionSummary>('/terminal/sessions', {
+        project_id: pending.projectId,
+        approval_id: pending.approval.id,
+      })
+      setSession(created)
+      setSessionOutput(created.output || '')
+      setPendingSession(null)
+      setOpenSessions(prev => [created, ...prev.filter(item => item.id !== created.id)])
+      attachSessionStream(created.id)
+      setNotice('Interactive session open. Output streams below; idle sessions close after 10 minutes.')
+    } catch (reason) {
+      setError(errorText(reason, 'Could not open the interactive session.'))
+    } finally {
+      setSessionBusy('')
+    }
+  }
+
+  function attachExistingSession(item: SessionSummary) {
+    setSession(item)
+    setSessionOutput(item.output || '')
+    attachSessionStream(item.id)
+  }
+
+  async function sendSessionInput() {
+    if (!session || !sessionInput.trim()) return
+    setSessionBusy('input')
+    setError('')
+    try {
+      await api.post(`/terminal/sessions/${session.id}/input`, { data: sessionInput })
+      setSessionInput('')
+    } catch (reason) {
+      setError(errorText(reason, 'Could not send input to the session.'))
+    } finally {
+      setSessionBusy('')
+    }
+  }
+
+  async function closeActiveSession() {
+    if (!session) return
+    setSessionBusy('close')
+    setError('')
+    try {
+      const updated = await api.delete<SessionSummary>(`/terminal/sessions/${session.id}`)
+      setSession(updated)
+      setOpenSessions(prev => prev.filter(item => item.id !== session.id))
+      sessionAbortRef.current?.abort()
+    } catch (reason) {
+      setError(errorText(reason, 'Could not close the session.'))
+    } finally {
+      setSessionBusy('')
+    }
+  }
 
   async function probe() {
     setProbing(true)
@@ -231,8 +374,8 @@ export default function TerminalPage() {
               </div>
               <div className="chip-wrap">
                 <span className="chip">execute: {status.capabilities.execute ? 'available' : 'blocked'}</span>
-                <span className="chip">streaming output: {status.capabilities.streaming_output ? 'available' : 'not implemented'}</span>
-                <span className="chip">interactive shell: {status.capabilities.interactive_shell ? 'available' : 'not implemented'}</span>
+                <span className="chip">streaming output: {status.capabilities.streaming_output ? 'available (sessions)' : 'blocked (no sandbox)'}</span>
+                <span className="chip">interactive shell: {status.capabilities.interactive_shell ? 'available' : 'blocked (no sandbox)'}</span>
                 <span className="chip">network access: {status.capabilities.network_access ? 'allowed' : 'denied'}</span>
                 <span className="chip">host fallback: {status.fallback_to_host ? 'enabled' : 'never'}</span>
                 <span className="chip">sandbox: {status.sandbox.tool} ({status.sandbox.architecture})</span>
@@ -342,6 +485,128 @@ export default function TerminalPage() {
           </Section>
 
           <Section
+            title="Interactive session"
+            description="Approval-gated PTY shell inside the bubblewrap sandbox with SSE-streamed output. Input is capped at 4000 characters, output at 200 KB, idle sessions close after 10 minutes, and the sandbox is required — there is never a host shell."
+          >
+            {!session ? (
+              <div className="form-grid">
+                <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} label="Project workspace" />
+                <div className="form-actions span-2">
+                  <button
+                    className="primary-button"
+                    onClick={() => void requestSessionApproval()}
+                    disabled={blocked || Boolean(sessionBusy) || !projectId}
+                  >
+                    {sessionBusy === 'request' ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />} Create session approval
+                  </button>
+                  {blocked && <span className="field-hint">Disabled: the terminal sandbox is not available on this host.</span>}
+                </div>
+
+                {pendingSession && (
+                  <div className="approval-inline span-2">
+                    <div>
+                      <strong>Pending approval {pendingSession.approval.id} · terminal_interactive</strong>
+                      <p>
+                        Subject <span className="mono">{pendingSession.approval.subject_id}</span> · payload{' '}
+                        <span className="mono">{JSON.stringify(pendingSession.approval.payload)}</span>
+                      </p>
+                      <p className="field-hint">The approval is single-use and consumed when the session opens.</p>
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        className="primary-button small-button"
+                        onClick={() => void startSession(pendingSession, true)}
+                        disabled={Boolean(sessionBusy)}
+                      >
+                        {sessionBusy === 'start' ? <Loader2 size={13} className="spin" /> : <Play size={13} />} Approve &amp; open
+                      </button>
+                      <button
+                        className="ghost-button small-button"
+                        onClick={() => void startSession(pendingSession, false)}
+                        disabled={Boolean(sessionBusy)}
+                      >
+                        I approved it in Security Center
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {openSessions.length > 0 && (
+                  <div className="span-2">
+                    <p className="field-hint">Open sessions on the runtime (they keep running while you navigate):</p>
+                    <div className="list-stack">
+                      {openSessions.map(item => (
+                        <article className="list-row" key={item.id}>
+                          <div className="list-row-main">
+                            <div className="list-row-title">
+                              <strong>{shortId(item.id)}</strong> <span className="field-hint">project {shortId(item.project_id)}</span>
+                            </div>
+                            <span className="field-hint">opened {formatDate(item.created_at)}</span>
+                          </div>
+                          <button className="secondary-button small-button" onClick={() => attachExistingSession(item)}>
+                            Reattach
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="session-panel">
+                <div className="result-title">
+                  <strong>Session {shortId(session.id)}</strong>
+                  <StatusBadge status={session.closed ? 'closed' : 'open'} />
+                  <span className="field-hint">project {shortId(session.project_id)}</span>
+                  <button
+                    className="ghost-button small-button"
+                    onClick={() => void closeActiveSession()}
+                    disabled={session.closed || Boolean(sessionBusy)}
+                  >
+                    <Square size={13} /> Close session
+                  </button>
+                </div>
+                <pre className="code-block" aria-label="Session output" style={{ maxHeight: 320 }}>
+                  {sessionOutput || '(waiting for output…)'}
+                </pre>
+                {session.closed && (
+                  <div className="notice notice-warn">
+                    <AlertTriangle size={15} />
+                    <span>Session closed ({session.exit_reason}). Open a new session to continue.</span>
+                  </div>
+                )}
+                <div className="form-actions">
+                  <input
+                    className="input mono"
+                    value={sessionInput}
+                    onChange={event => setSessionInput(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        void sendSessionInput()
+                      }
+                    }}
+                    placeholder="type a command, press Send"
+                    aria-label="Session input"
+                    disabled={session.closed || Boolean(sessionBusy)}
+                    spellCheck={false}
+                  />
+                  <button
+                    className="primary-button"
+                    onClick={() => void sendSessionInput()}
+                    disabled={session.closed || Boolean(sessionBusy) || !sessionInput.trim()}
+                  >
+                    {sessionBusy === 'input' ? <Loader2 size={14} className="spin" /> : <Play size={14} />} Send
+                  </button>
+                </div>
+                <p className="field-hint">
+                  Streams over SSE · idle timeout {session.idle_timeout_seconds}s · max duration {session.max_session_seconds}s · output capped at 200 KB.
+                </p>
+              </div>
+            )}
+          </Section>
+
+          <Section
             title="Terminal history"
             description="Persisted sandboxed executions with captured output, exit codes, and the approval that authorized each run."
             actions={
@@ -401,7 +666,7 @@ export default function TerminalPage() {
               </div>
             )}
             <p className="field-hint">
-              <Clock size={12} /> Terminal output is captured after command completion; live streaming and interactive shells are not implemented.
+              <Clock size={12} /> One-shot commands return their full output at completion; interactive sessions stream over SSE while the sandbox is available.
             </p>
           </Section>
         </>

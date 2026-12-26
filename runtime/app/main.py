@@ -35,6 +35,7 @@ from app.providers.routes import router as providers_router
 from app.router.routes import router as router_settings_router
 from app.security.routes import router as security_router
 from app.terminal.routes import router as terminal_router
+from app.terminal.interactive import close_all_sessions
 from app.terminal.service import terminate_active_terminals
 from app.tools.routes import router as tools_router
 from app.usage.routes import router as usage_router
@@ -77,6 +78,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         with suppress(Exception):
             cancel_all_chat_streams()
             terminate_active_terminals()
+            await close_all_sessions()
             await cancel_all_runs()
             await cancel_all_workflow_runs()
 

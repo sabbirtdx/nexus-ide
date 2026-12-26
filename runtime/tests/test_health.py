@@ -90,6 +90,14 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     else:
         assert terminal["state"] == "IMPLEMENTED AND VERIFIED"
 
+    # Interactive shell capability follows the host sandbox probe.
+    interactive_cap = by_id["terminal_interactive_shell"]
+    if interactive_cap["state"] == "BLOCKED ON THIS HOST":
+        assert "terminal_interactive_shell" in body["blocked"]
+    else:
+        assert interactive_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert "terminal_interactive_shell" not in body["not_implemented"]
+
     # Documented non-features must stay listed as not implemented.
     for missing in (
         "tls_tunnels_and_relay",

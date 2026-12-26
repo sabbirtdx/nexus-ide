@@ -133,8 +133,10 @@ def get_terminal_status() -> dict[str, Any]:
         "sandbox": sandbox,
         "capabilities": {
             "execute": sandbox["available"],
-            "streaming_output": False,
-            "interactive_shell": False,
+            # Interactive sessions stream over SSE when the sandbox exists;
+            # one-shot execute still returns its full output at completion.
+            "streaming_output": sandbox["available"],
+            "interactive_shell": sandbox["available"],
             "network_access": False,
         },
         "blocked_reason": sandbox["reason"] if not sandbox["available"] else "",
@@ -171,13 +173,8 @@ def build_approval_payload(project_id: str, command: str, timeout_seconds: int =
     }
 
 
-def build_bwrap_command(
-    project_root: str,
-    command: str,
-    *,
-    bwrap_path: str | None = None,
-) -> list[str]:
-    """Build a bubblewrap invocation granting access only to the project and runtime prefixes."""
+def _bwrap_base(project_root: str, bwrap_path: str | None = None) -> tuple[list[str], str]:
+    """Shared bubblewrap prefix granting access only to project and runtime prefixes."""
     executable = bwrap_path or shutil.which(SANDBOX_TOOL) or SANDBOX_TOOL
     prefix = sys.prefix
     args: list[str] = [
@@ -204,7 +201,29 @@ def build_bwrap_command(
     args.extend(["--setenv", "TERM", "dumb"])
     args.extend(["--setenv", "LANG", "C.UTF-8"])
     shell = f"{prefix}/bin/sh" if os.path.exists(f"{prefix}/bin/sh") else (shutil.which("sh") or "/bin/sh")
+    return args, shell
+
+
+def build_bwrap_command(
+    project_root: str,
+    command: str,
+    *,
+    bwrap_path: str | None = None,
+) -> list[str]:
+    """Build a bubblewrap invocation running a single command inside the sandbox."""
+    args, shell = _bwrap_base(project_root, bwrap_path)
     args.extend(["--", shell, "-c", command])
+    return args
+
+
+def build_interactive_bwrap_command(
+    project_root: str,
+    *,
+    bwrap_path: str | None = None,
+) -> list[str]:
+    """Build a bubblewrap invocation running an interactive shell on the sandboxed PTY."""
+    args, shell = _bwrap_base(project_root, bwrap_path)
+    args.extend(["--", shell, "-i"])
     return args
 
 

@@ -216,3 +216,63 @@ export async function streamChat(
   buffer += decoder.decode()
   if (buffer.trim()) flush(buffer)
 }
+
+export type TerminalStreamEvent = { type: string; text?: string; reason?: string }
+
+/** Consume the SSE stream of an interactive terminal session until it closes. */
+export async function streamTerminalSession(
+  sessionId: string,
+  onEvent: (event: TerminalStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/terminal/sessions/${encodeURIComponent(sessionId)}/stream`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream', ...authHeaders() },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    throw new ApiError('Cannot reach the local runtime at 127.0.0.1:8765. Is it running?', 0)
+  }
+  if (!response.ok || !response.body) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      payload = null
+    }
+    throw new ApiError(detailMessage(payload, response.status), response.status)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const flush = (frame: string) => {
+    for (const line of frame.split('\n')) {
+      if (!line.startsWith('data:')) continue
+      const raw = line.slice(5).trim()
+      if (!raw) continue
+      try {
+        onEvent(JSON.parse(raw) as TerminalStreamEvent)
+      } catch {
+        // Ignore malformed frames rather than aborting the stream.
+      }
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let boundary = buffer.indexOf('\n\n')
+    while (boundary !== -1) {
+      flush(buffer.slice(0, boundary))
+      buffer = buffer.slice(boundary + 2)
+      boundary = buffer.indexOf('\n\n')
+    }
+  }
+  buffer += decoder.decode()
+  if (buffer.trim()) flush(buffer)
+}
