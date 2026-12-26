@@ -1,14 +1,33 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useRuntimeHealth } from './hooks/useRuntimeHealth'
-import ProjectsPage from './pages/Projects/ProjectsPage'
-import ProjectWorkspacePage from './pages/Projects/ProjectWorkspacePage'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Activity, Bot, Brain, Cable, ChevronDown, CircleHelp, Code2, Command,
-  Database, FolderKanban, GitBranch, History, Menu, MessageSquare, Moon,
+  Database, FolderKanban, History, Menu, MessageSquare, Moon,
   PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, ShieldCheck,
-  SlidersHorizontal, Sparkles, Sun, Terminal, Workflow, X, Zap
+  SlidersHorizontal, Sun, Terminal, Workflow, X, Zap,
 } from 'lucide-react'
+import { useRuntimeHealth } from './hooks/useRuntimeHealth'
+import { LoadingBlock } from './components/ui'
+
+const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'))
+const ProjectWorkspacePage = lazy(() => import('./pages/Projects/ProjectWorkspacePage'))
+const NewChatPage = lazy(() => import('./pages/Chat/NewChatPage'))
+const SearchChatsPage = lazy(() => import('./pages/Chat/SearchChatsPage'))
+const ChatHistoryPage = lazy(() => import('./pages/Chat/ChatHistoryPage'))
+const AgentsPage = lazy(() => import('./pages/Agents/AgentsPage'))
+const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'))
+const CodeWorkspacePage = lazy(() => import('./pages/Workspace/CodeWorkspacePage'))
+const TerminalPage = lazy(() => import('./pages/Terminal/TerminalPage'))
+const ModelsPage = lazy(() => import('./pages/Models/ModelsPage'))
+const ConnectionsPage = lazy(() => import('./pages/Connections/ConnectionsPage'))
+const ToolsPage = lazy(() => import('./pages/Tools/ToolsPage'))
+const RouterPage = lazy(() => import('./pages/Router/RouterPage'))
+const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'))
+const UsagePage = lazy(() => import('./pages/Usage/UsagePage'))
+const MemoryPage = lazy(() => import('./pages/Memory/MemoryPage'))
+const SecurityPage = lazy(() => import('./pages/Security/SecurityPage'))
+const SettingsPage = lazy(() => import('./pages/Settings/SettingsPage'))
+const HelpPage = lazy(() => import('./pages/Help/HelpPage'))
 
 type Theme = 'light' | 'dark' | 'system'
 type PageInfo = { title: string; description: string; icon: typeof Search }
@@ -50,6 +69,7 @@ const pages: Record<string, PageInfo> = {
   '/usage': { title: 'Usage & Budget', description: 'Monitor measured local resources and external provider usage.', icon: Database },
   '/memory': { title: 'Memory & Knowledge', description: 'Manage project-scoped context and indexed knowledge.', icon: Brain },
   '/security': { title: 'Security Center', description: 'Control credentials, permissions, approvals, and audit events.', icon: ShieldCheck },
+  '/settings': { title: 'Settings', description: 'Configure appearance, runtime diagnostics, and local backups.', icon: Settings },
   '/help': { title: 'Help & Documentation', description: 'Read setup guides, architecture notes, and troubleshooting steps.', icon: CircleHelp },
 }
 
@@ -69,7 +89,7 @@ export default function App() {
   const location = useLocation()
   const navigate = useNavigate()
   const runtimeState = useRuntimeHealth()
-  const currentTitle = useMemo(() => location.pathname === '/' ? 'New Chat' : pages[location.pathname]?.title ?? (location.pathname === '/settings' ? 'Settings' : 'Workspace'), [location.pathname])
+  const currentTitle = useMemo(() => location.pathname === '/' ? 'New Chat' : pages[location.pathname]?.title ?? 'Workspace', [location.pathname])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -149,14 +169,30 @@ export default function App() {
         </header>
 
         <div className="route-content">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/projects" element={<ProjectsPage />} />
-            <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
-            <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
-            {Object.entries(pages).filter(([path]) => path !== '/projects').map(([path, info]) => <Route key={path} path={path} element={<PlaceholderPage info={info} />} />)}
-            <Route path="*" element={<PlaceholderPage info={{ title: 'Page not found', description: 'This route is not part of the current workspace.', icon: CircleHelp }} />} />
-          </Routes>
+          <Suspense fallback={<LoadingBlock label="Loading page…" />}>
+            <Routes>
+              <Route path="/" element={<NewChatPage />} />
+              <Route path="/search" element={<SearchChatsPage />} />
+              <Route path="/history" element={<ChatHistoryPage />} />
+              <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
+              <Route path="/agents" element={<AgentsPage />} />
+              <Route path="/workflows" element={<WorkflowsPage />} />
+              <Route path="/workspace" element={<CodeWorkspacePage />} />
+              <Route path="/terminal" element={<TerminalPage />} />
+              <Route path="/models" element={<ModelsPage />} />
+              <Route path="/connections" element={<ConnectionsPage />} />
+              <Route path="/tools" element={<ToolsPage />} />
+              <Route path="/router" element={<RouterPage />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/usage" element={<UsagePage />} />
+              <Route path="/memory" element={<MemoryPage />} />
+              <Route path="/security" element={<SecurityPage />} />
+              <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} runtimeState={runtimeState} />} />
+              <Route path="/help" element={<HelpPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
         </div>
 
         <footer className="app-footer"><strong>◈ NEXUS IDE</strong><span>Local-first by design</span><span>Made with care by Sabbir</span></footer>
@@ -165,56 +201,23 @@ export default function App() {
   )
 }
 
-function Home() {
-  const [prompt, setPrompt] = useState('')
-  const [notice, setNotice] = useState('')
+function NotFoundPage() {
   return (
-    <section className="home-page">
-      <div className="hero-mark"><span><Sparkles size={24} strokeWidth={1.5} /></span></div>
-      <p className="eyebrow"><span /> YOUR LOCAL AI DEVELOPMENT WORKSPACE</p>
-      <h1>Build something<br /><em>extraordinary.</em></h1>
-      <p className="hero-description">One prompt. A whole AI team.<br />Your code stays in your control.</p>
-      <form className="prompt-composer" onSubmit={event => { event.preventDefault(); if (prompt.trim()) setNotice('Preview only: the local runtime is not connected, so this prompt has not been executed.') }}>
-        <textarea value={prompt} onChange={event => { setPrompt(event.target.value); setNotice('') }} rows={3} placeholder="Describe what you want to build..." aria-label="Describe your development task" />
-        <div className="composer-footer"><span>AI execution will be available after runtime connection.</span><button type="submit" disabled={!prompt.trim()}>Plan task <Zap size={14} /></button></div>
-      </form>
-      {notice && <p className="inline-notice" role="status">{notice}</p>}
-      <div className="quick-actions">
-        <article><Code2 size={17} /><strong>Build a feature</strong><span>Plan and implement a scoped change</span></article>
-        <article><GitBranch size={17} /><strong>Review code</strong><span>Inspect code quality and risks</span></article>
-        <article><ShieldCheck size={17} /><strong>Fix an issue</strong><span>Diagnose with evidence, not guesses</span></article>
+    <section className="page-shell">
+      <div className="page-heading">
+        <span className="page-icon"><CircleHelp size={21} /></span>
+        <div>
+          <p className="section-kicker">NEXUS WORKSPACE</p>
+          <h1>Page not found</h1>
+          <p>This route is not part of the current workspace.</p>
+        </div>
       </div>
-      <p className="privacy-note"><ShieldCheck size={14} /> Local-first workspace · Hosted AI requests remain optional</p>
-    </section>
-  )
-}
-
-function PlaceholderPage({ info }: { info: PageInfo }) {
-  const Icon = info.icon
-  return (
-    <section className="page-shell">
-      <div className="page-heading"><span className="page-icon"><Icon size={21} strokeWidth={1.7} /></span><div><p className="section-kicker">NEXUS WORKSPACE</p><h1>{info.title}</h1><p>{info.description}</p></div></div>
-      <div className="implementation-state"><Sparkles size={22} strokeWidth={1.5} /><h2>Foundation ready</h2><p>This page is part of the navigation foundation. Its functional module will be connected to the local runtime in a later implementation phase.</p><span>NOT IMPLEMENTED</span></div>
-    </section>
-  )
-}
-
-function SettingsPage({ theme, setTheme, runtimeState }: { theme: Theme; setTheme: (value: Theme) => void; runtimeState: 'checking' | 'connected' | 'offline' }) {
-  return (
-    <section className="page-shell">
-      <div className="page-heading"><span className="page-icon"><Settings size={21} /></span><div><p className="section-kicker">PREFERENCES</p><h1>Settings</h1><p>Configure the appearance and local behavior of this workspace.</p></div></div>
-      <section className="settings-panel">
-        <div className="settings-heading"><div><h2>Appearance</h2><p>Choose the monochrome theme used across NEXUS IDE.</p></div><Sun size={19} /></div>
-        <label className="field-label">Theme mode</label>
-        <div className="theme-options">{(['light', 'dark', 'system'] as Theme[]).map(value => <button key={value} className={theme === value ? 'chosen' : ''} onClick={() => setTheme(value)} aria-pressed={theme === value}>{value[0].toUpperCase() + value.slice(1)}{theme === value ? ' · Active' : ''}</button>)}</div>
-        <p className="settings-hint">System mode follows your operating system appearance. Your choice is saved locally in this browser.</p>
-      </section>
-      <section className="settings-panel">
-        <div className="settings-heading"><div><h2>Privacy & runtime</h2><p>Current frontend foundation status.</p></div><ShieldCheck size={19} /></div>
-        <div className="settings-row"><span>Runtime architecture</span><strong>Full Local · Planned</strong></div>
-        <div className="settings-row"><span>Backend connection</span><strong className="secondary-value">{runtimeState === "connected" ? "Connected" : runtimeState === "checking" ? "Checking…" : "Not connected"}</strong></div>
-        <div className="settings-row"><span>Cloud project storage</span><strong>Disabled by default</strong></div>
-      </section>
+      <div className="implementation-state">
+        <CircleHelp size={22} strokeWidth={1.5} />
+        <h2>Nothing here</h2>
+        <p>The address does not match a NEXUS IDE page. Use the sidebar to open a workspace module.</p>
+        <NavLink className="secondary-button small-button" to="/">Go to New Chat</NavLink>
+      </div>
     </section>
   )
 }

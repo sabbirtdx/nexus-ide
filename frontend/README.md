@@ -2,17 +2,15 @@
 
 React + TypeScript + Vite browser workspace.
 
-## Implemented foundation
+## Implemented
 
-- Chat-first home screen with honest preview-only prompt behavior.
-- Separate navigation routes for the planned product areas.
+- Chat-first workspace: new chat with SSE streaming through the model router, chat search, and chat history (19 page components on separate routes).
 - Animated, collapsible desktop sidebar and responsive mobile drawer.
 - Strict monochrome Light / Dark / System theme.
 - Responsive layouts, keyboard navigation shortcut, and reduced-motion support.
 - Live local runtime health polling.
-- Projects page connected to the local project registry API.
-- Project workspace route with bounded file browsing, UTF-8 code editing, and explicit save review.
-- Hash-guarded atomic saves that reject stale versions rather than overwriting external changes.
+- Projects registry and project workspace with bounded file browsing, UTF-8 code editing, and hash-guarded atomic saves that reject stale versions.
+- Pages for agents, autonomous runs and tasks, workflows, terminal, models, model router, connections, tools & MCP, usage & budgets, memory, security center, settings, and help.
 
 ## Run
 
@@ -20,9 +18,12 @@ Requires Node.js 20+.
 
 ```bash
 npm install
+npm run test
 npm run dev
 npm run build
 ```
+
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, and shared UI components, and an App route smoke test — 36 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 
@@ -42,16 +43,16 @@ python -m pip install -e ".[dev]"
 uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-The Projects page uses the local API to create and list projects. Project directories are created under the runtime's local workspace root.
+Project directories are created under the runtime's local workspace root.
 
-## Not implemented yet
+## Not implemented (in the product, listed honestly at `/api/v1/capabilities`)
 
-The following areas remain planned or in progress and must not be represented as working features:
+- Remote access / tunnels
+- Multi-user accounts and RBAC
+- Git commit, push, and PR operations
+- Cloud deploy integrations
+- Browser preview sandbox
+- Desktop packaging
+- Plugin marketplace
 
-- AI provider adapters and model inference
-- Model routing and orchestration
-- Specialist agent execution
-- AI agent file writes, file deletion, and terminal execution
-- Workflow execution
-- MCP tools and external connections
-- Memory, usage accounting, and backup
+UI pages for these areas render honest empty/unsupported states; they must not be represented as working features.
