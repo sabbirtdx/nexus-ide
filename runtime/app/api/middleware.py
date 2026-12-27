@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import math
 import os
 import re
@@ -11,7 +12,7 @@ from collections import deque
 
 from app.auth.principal import LOCAL_ADMIN, SERVICE_ADMIN, SERVICE_READ, Principal
 from app.auth.service import resolve_session
-from app.core.config import access_token, read_token, token_enforcement_active
+from app.core.config import access_token, loopback_bypass_disabled, read_token, token_enforcement_active
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -69,6 +70,32 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
+# A same-host reverse proxy connects from loopback but forwards external clients.
+# Loopback peers sending any of these headers are never auto-trusted as the local
+# operator; they must authenticate like any other remote peer.
+_FORWARDED_HEADERS = frozenset(
+    {
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-forwarded-port",
+        "x-real-ip",
+    }
+)
+
+
+def _peer_is_loopback(peer: str) -> bool:
+    if peer in LOOPBACK_PEERS:
+        return True
+    try:
+        return ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        return False
+
+
+def _has_forwarded_headers(request: Request) -> bool:
+    return any(name in request.headers for name in _FORWARDED_HEADERS)
 # Non-API GET/HEAD paths may serve the built frontend bundle (static code only,
 # no user data). Top-level browser navigation cannot attach a bearer header, so
 # the SPA shell and its assets stay reachable in remote mode; every /api call
@@ -146,8 +173,12 @@ def _project_access_denied(principal: Principal, path: str) -> bool:
 class AccessTokenMiddleware(BaseHTTPMiddleware):
     """Authenticate remote peers and enforce role/project access rules.
 
-    Loopback peers stay trusted as the local operator (role admin) so the local
-    UI keeps working without a token. Remote peers must present NEXUS_ACCESS_TOKEN
+    Direct loopback peers stay trusted as the local operator (role admin) so the
+    local UI keeps working without a token. Loopback requests carrying proxy
+    forwarding headers, and all requests when NEXUS_DISABLE_LOOPBACK_BYPASS=1,
+    are not auto-trusted (a same-host reverse proxy must not bypass auth), and
+    they fail closed with 401 when remote access is not enabled. Remote peers
+    must present NEXUS_ACCESS_TOKEN
     (service admin), NEXUS_READ_TOKEN (service read-only: GET/HEAD only), or a
     user session token from POST /api/v1/auth/login. Session roles are enforced
     by role/path rules (viewer read-only; editor blocked from user, provider,
@@ -163,11 +194,23 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if _is_public_static(request) or _is_public_auth(request.method, path):
             return await call_next(request)
-        if not token_enforcement_active():
+        peer = request.client.host if request.client else ""
+        if _peer_is_loopback(peer) and not _has_forwarded_headers(request) and not loopback_bypass_disabled():
             request.state.principal = LOCAL_ADMIN
             return await call_next(request)
-        peer = request.client.host if request.client else ""
-        if peer in LOOPBACK_PEERS:
+        if not token_enforcement_active():
+            if _peer_is_loopback(peer):
+                return JSONResponse(
+                    {
+                        "detail": (
+                            "This runtime only trusts direct loopback connections. Enable "
+                            "NEXUS_REMOTE_ACCESS=1 with NEXUS_ACCESS_TOKEN (min 16 characters) "
+                            "to accept remote or reverse-proxied requests."
+                        )
+                    },
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
+                )
             request.state.principal = LOCAL_ADMIN
             return await call_next(request)
 

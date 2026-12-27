@@ -51,7 +51,19 @@ jobs:
           python-version: "3.12"
       - name: Install runtime and test dependencies
         run: python -m pip install -e ".[dev]"
+      - name: Prepare bubblewrap sandbox
+        run: |
+          if ! command -v bwrap >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq bubblewrap
+          fi
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --version
       - name: Run runtime tests
+        env:
+          NEXUS_REQUIRE_BWRAP_TESTS: "1"
         run: pytest
 
   e2e:

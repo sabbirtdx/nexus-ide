@@ -33,6 +33,11 @@ def read_token() -> str:
     return os.getenv("NEXUS_READ_TOKEN", "").strip()
 
 
+def loopback_bypass_disabled() -> bool:
+    """When true, loopback peers must authenticate too (e.g. behind a same-host reverse proxy)."""
+    return _flag_env("NEXUS_DISABLE_LOOPBACK_BYPASS")
+
+
 def token_enforcement_active(host: str | None = None) -> bool:
     """Bearer tokens are required whenever remote exposure is possible."""
     bound = host if host is not None else os.getenv("NEXUS_HOST", "127.0.0.1").strip()

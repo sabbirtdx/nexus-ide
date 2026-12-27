@@ -191,9 +191,27 @@ def _bwrap_base(project_root: str, bwrap_path: str | None = None) -> tuple[list[
         "--tmpfs",
         "/tmp",
     ]
-    for read_only in ("/system", "/apex", "/linkerconfig", "/product", "/odm", prefix):
-        if os.path.exists(read_only):
-            args.extend(["--ro-bind", read_only, read_only])
+    seen: set[str] = set()
+    for read_only in (
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/system",
+        "/apex",
+        "/linkerconfig",
+        "/product",
+        "/odm",
+        prefix,
+    ):
+        if read_only in seen or not os.path.exists(read_only):
+            continue
+        seen.add(read_only)
+        args.extend(["--ro-bind", read_only, read_only])
+    if os.path.exists("/etc/ld.so.cache"):
+        args.extend(["--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache"])
     args.extend(["--bind", project_root, project_root, "--chdir", project_root])
     args.append("--clearenv")
     args.extend(["--setenv", "HOME", project_root])

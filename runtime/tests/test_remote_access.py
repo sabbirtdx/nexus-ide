@@ -151,3 +151,61 @@ def test_cli_start_gates_non_loopback_binding(
     assert ran["host"] == "0.0.0.0"
     captured = capsys.readouterr()
     assert "NEXUS_ACCESS_TOKEN" in captured.err
+
+
+def test_forwarded_loopback_request_is_not_trusted_when_remote_enabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with _remote_client(monkeypatch, tmp_path, "127.0.0.1") as client:
+        forwarded = {"X-Forwarded-For": "203.0.113.9"}
+        denied = client.get("/api/v1/health", headers=forwarded)
+        assert denied.status_code == 401
+        read_only = client.post(
+            "/api/v1/projects",
+            json={"name": "Blocked"},
+            headers={**forwarded, "Authorization": "Bearer read-only-token-456"},
+        )
+        assert read_only.status_code == 403
+        allowed = client.get(
+            "/api/v1/health",
+            headers={**forwarded, "Authorization": "Bearer admin-secret-token-123"},
+        )
+        assert allowed.status_code == 200
+
+
+def test_forwarded_loopback_request_fails_closed_when_remote_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.main import app
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    monkeypatch.setenv("NEXUS_RATE_LIMIT_PER_MINUTE", "0")
+    monkeypatch.delenv("NEXUS_REMOTE_ACCESS", raising=False)
+    monkeypatch.delenv("NEXUS_ACCESS_TOKEN", raising=False)
+    with TestClient(app, headers={"host": "127.0.0.1"}, client=("127.0.0.1", 40000)) as client:
+        denied = client.get("/api/v1/health", headers={"X-Forwarded-For": "203.0.113.9"})
+        assert denied.status_code == 401
+        assert "NEXUS_REMOTE_ACCESS=1" in denied.json()["detail"]
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/auth/status").status_code == 200
+
+
+def test_disable_loopback_bypass_requires_token_even_on_loopback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with _remote_client(monkeypatch, tmp_path, "127.0.0.1") as client:
+        monkeypatch.setenv("NEXUS_DISABLE_LOOPBACK_BYPASS", "1")
+        assert client.get("/api/v1/health").status_code == 401
+        assert client.get("/api/v1/auth/status").status_code == 200
+        allowed = client.get(
+            "/api/v1/health", headers={"Authorization": "Bearer admin-secret-token-123"}
+        )
+        assert allowed.status_code == 200
+
+
+def test_ipv4_mapped_loopback_peer_is_treated_as_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with _remote_client(monkeypatch, tmp_path, "::ffff:127.0.0.1") as client:
+        assert client.get("/api/v1/health").status_code == 200
