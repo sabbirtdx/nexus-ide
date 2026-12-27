@@ -84,7 +84,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "network_policy",
             "name": "Provider network policy",
             "state": "IMPLEMENTED",
-            "detail": "Custom remote endpoints must use HTTPS without embedded credentials. Link-local and cloud-metadata addresses (including IPv4-mapped IPv6) are rejected, and non-local hostnames that resolve to private, loopback, or reserved addresses are refused. Local/LAN providers may use HTTP only on local/private targets; DNS rebinding between validation and request remains a residual risk.",
+            "detail": "Custom remote endpoints must use HTTPS without embedded credentials. Link-local and cloud-metadata addresses (including IPv4-mapped IPv6) are rejected, and non-local hostnames that resolve to private, loopback, or reserved addresses are refused. Every provider, MCP, and GitHub HTTP request resolves and validates the hostname again at connection time, connects only to a validated IP literal from that answer, and preserves the original hostname for the Host header and TLS SNI/certificate verification, closing the DNS rebinding window. Local/LAN providers may use HTTP only on local/private targets.",
         },
         {
             "id": "emergency_stop",
