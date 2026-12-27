@@ -128,18 +128,19 @@ def test_real_bwrap_denies_network_and_isolates_pid_namespace(
         "except OSError as exc:\n"
         "    print('NETWORK_BLOCKED', exc.errno)\""
     )
+    host_pid = os.getpid()
     command = (
         "echo pid=$$; "
-        "count=$(ls /proc | grep -E '^[0-9]+$' | wc -l); echo proc_count=$count; "
+        f"test -d /proc/{host_pid} && echo HOST_PID_VISIBLE || echo HOST_PID_HIDDEN; "
         f"{network_probe}"
     )
     run = _execute(client, project, command)
     assert run["status"] == "completed", run
     lines = run["stdout"].splitlines()
     sandbox_pid = int(next(line for line in lines if line.startswith("pid=")).split("=")[1])
-    proc_count = int(next(line for line in lines if line.startswith("proc_count=")).split("=")[1])
     assert 1 <= sandbox_pid <= 3, run["stdout"]
-    assert 1 <= proc_count <= 5, run["stdout"]
+    assert "HOST_PID_HIDDEN" in run["stdout"], run["stdout"]
+    assert "HOST_PID_VISIBLE" not in run["stdout"]
     assert "NETWORK_BLOCKED" in run["stdout"], run["stdout"] + run["stderr"]
     assert "NETWORK_OPEN" not in run["stdout"]
 
