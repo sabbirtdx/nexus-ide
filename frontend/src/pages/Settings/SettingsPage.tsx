@@ -613,10 +613,11 @@ export default function SettingsPage({
         <p className="field-hint">
           On the runtime host, set <code>NEXUS_REMOTE_ACCESS=1</code> and <code>NEXUS_ACCESS_TOKEN</code> (min 16 characters) before binding
           <code> NEXUS_HOST</code> outside loopback; non-loopback peers get 401 without it. An optional <code>NEXUS_READ_TOKEN</code> grants read-only
-          access (mutations return 403). Loopback requests stay token-free for the local UI. No TLS is terminated by the runtime — use a firewall, VPN,
-          or HTTPS reverse proxy, and point the frontend at the runtime with <code>VITE_NEXUS_RUNTIME_ORIGIN</code>. Local user accounts with roles
-          (admin / editor / viewer) are managed in <strong>Accounts &amp; roles</strong> below; anyone holding the admin token or the loopback session still
-          has full control, and no TLS is terminated by the runtime.
+          access (mutations return 403). Direct loopback requests stay token-free for the local UI, but loopback requests carrying proxy forwarding
+          headers are treated as remote; behind a same-host reverse proxy also set <code>NEXUS_DISABLE_LOOPBACK_BYPASS=1</code> so every request needs a
+          token. No TLS is terminated by the runtime — use a firewall, VPN, or HTTPS reverse proxy (see <code>docs/REMOTE-ACCESS.md</code>). Local user
+          accounts with roles (admin / editor / viewer) are managed in <strong>Accounts &amp; roles</strong> below; anyone holding the admin token or a
+          direct loopback session still has full control.
         </p>
       </Section>
 

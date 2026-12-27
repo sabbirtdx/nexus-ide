@@ -20,7 +20,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { api, ApiError, createApproval, decideApproval, errorText, RUNTIME_ORIGIN, withQuery } from '../../services/api'
+import { api, API_BASE, ApiError, authHeaders, createApproval, decideApproval, errorText, withQuery } from '../../services/api'
 import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { EmptyState, ErrorNotice, JsonView, LoadingBlock, Modal, PageHeader, ProjectSelect, Section, StatusBadge } from '../../components/ui'
@@ -158,6 +158,8 @@ function normalizePath(value: string): string {
   return value.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 }
 
+const PREVIEW_BLOB_CSP = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:"
+
 function parentOf(path: string): string {
   const index = path.lastIndexOf('/')
   return index === -1 ? '' : path.slice(0, index)
@@ -236,11 +238,53 @@ export default function CodeWorkspacePage() {
 
   const activeTab = openTabs.find(item => item.path === activePath) ?? null
   const canPreview = /\.(html?|svg)$/i.test(activePath)
-  const previewUrl = useMemo(() => {
-    if (!projectId || !activePath) return ''
+  const [previewSourceUrl, setPreviewSourceUrl] = useState('')
+  const [previewKind, setPreviewKind] = useState<'html' | 'svg' | ''>('')
+  const [previewError, setPreviewError] = useState('')
+
+  useEffect(() => {
+    setPreviewSourceUrl('')
+    setPreviewKind('')
+    setPreviewError('')
+    if (tab !== 'preview' || !canPreview || !projectId || !activePath) return
+    const controller = new AbortController()
+    let createdUrl = ''
     const encodedPath = activePath.split('/').map(encodeURIComponent).join('/')
-    return `${RUNTIME_ORIGIN}/api/v1/projects/${projectId}/files/preview/${encodedPath}`
-  }, [projectId, activePath])
+    const isSvg = /\.svg$/i.test(activePath)
+    const load = async () => {
+      const response = await fetch(`${API_BASE}/projects/${projectId}/files/preview/${encodedPath}`, {
+        headers: authHeaders(),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error(`Preview request failed (${response.status}).`)
+      if (isSvg) {
+        const svgText = await response.text()
+        if (controller.signal.aborted) return
+        createdUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }))
+        setPreviewKind('svg')
+      } else {
+        const source = await response.text()
+        if (controller.signal.aborted) return
+        const doc = new DOMParser().parseFromString(source, 'text/html')
+        const meta = doc.createElement('meta')
+        meta.setAttribute('http-equiv', 'Content-Security-Policy')
+        meta.setAttribute('content', PREVIEW_BLOB_CSP)
+        doc.head.prepend(meta)
+        const sanitized = `<!doctype html>\n${doc.documentElement.outerHTML}`
+        createdUrl = URL.createObjectURL(new Blob([sanitized], { type: 'text/html' }))
+        setPreviewKind('html')
+      }
+      setPreviewSourceUrl(createdUrl)
+    }
+    load().catch(caught => {
+      if ((caught as { name?: string } | null)?.name === 'AbortError') return
+      setPreviewError(errorText(caught))
+    })
+    return () => {
+      controller.abort()
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+    }
+  }, [tab, canPreview, projectId, activePath])
   const selectedFile = activePath
   const draft = activeTab?.draft ?? ''
   const fileContent = activeTab?.content ?? ''
@@ -1070,12 +1114,23 @@ export default function CodeWorkspacePage() {
           </p>
         </>
       ) : tab === 'preview' ? (
-        canPreview && previewUrl ? (
+        canPreview ? (
           <div className="workspace-preview">
-            <iframe className="preview-frame" title="File preview" sandbox="allow-same-origin" src={previewUrl} />
+            {previewError ? (
+              <ErrorNotice message={previewError} />
+            ) : previewSourceUrl ? (
+              previewKind === 'svg' ? (
+                <img className="preview-frame" title="File preview" src={previewSourceUrl} alt={`SVG preview of ${activePath}`} />
+              ) : (
+                <iframe className="preview-frame" title="File preview" sandbox="" src={previewSourceUrl} />
+              )
+            ) : (
+              <LoadingBlock label="Loading sandboxed preview…" />
+            )}
             <p className="field-hint">
-              Sandboxed static preview of the last saved version of <code>{activePath}</code>. Scripts, forms, and top navigation are blocked by the
-              runtime's Content-Security-Policy — this is not a full browser runtime.
+              Sandboxed static preview of the last saved version of <code>{activePath}</code>. The runtime serves it with your credentials and this page
+              renders it in a script-free blob sandbox with a strict Content-Security-Policy — scripts, forms, network loads, and top navigation are
+              blocked. This is not a full browser runtime.
             </p>
           </div>
         ) : (

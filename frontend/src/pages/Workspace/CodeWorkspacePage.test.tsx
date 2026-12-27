@@ -16,15 +16,32 @@ const FILES: Record<string, { content: string; sha256: string }> = {
   'main.py': { content: 'print("hello")\n', sha256: 'sha-main' },
   'notes.md': { content: '# Notes\n', sha256: 'sha-notes' },
   'index.html': { content: '<!doctype html><title>Demo</title>', sha256: 'sha-html' },
+  'diagram.svg': { content: '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>', sha256: 'sha-svg' },
 }
 
 function installFetchMock() {
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: RequestInfo | URL) => {
+    vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       const url = new URL(raw, 'http://127.0.0.1:8765')
       const path = url.pathname.replace('/api/v1', '')
+      if (path === '/projects/p1/files/preview/index.html') {
+        return Promise.resolve(
+          new Response('<!doctype html><html><head><title>Demo</title></head><body><p>Preview body</p><script>window.parent.__pwned = true</script></body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+        )
+      }
+      if (path === '/projects/p1/files/preview/diagram.svg') {
+        return Promise.resolve(
+          new Response('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>', {
+            status: 200,
+            headers: { 'Content-Type': 'image/svg+xml' },
+          }),
+        )
+      }
       let payload: unknown = []
       if (path === '/projects') {
         payload = [PROJECT]
@@ -37,6 +54,7 @@ function installFetchMock() {
             { name: 'main.py', path: 'main.py', kind: 'file', size_bytes: 14, modified_at: '2026-12-26T00:00:00+00:00' },
             { name: 'notes.md', path: 'notes.md', kind: 'file', size_bytes: 8, modified_at: '2026-12-26T00:00:00+00:00' },
             { name: 'index.html', path: 'index.html', kind: 'file', size_bytes: 35, modified_at: '2026-12-26T00:00:00+00:00' },
+            { name: 'diagram.svg', path: 'diagram.svg', kind: 'file', size_bytes: 56, modified_at: '2026-12-26T00:00:00+00:00' },
           ],
           truncated: false,
         }
@@ -155,21 +173,88 @@ describe('CodeWorkspacePage multi-tab editor', () => {
   }, 30_000)
 })
 
+function stubObjectUrl() {
+  const originalCreate = URL.createObjectURL
+  const originalRevoke = URL.revokeObjectURL
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:nexus-preview')
+  const revokeObjectURL = vi.fn()
+  Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true })
+  Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true })
+  return {
+    createObjectURL,
+    revokeObjectURL,
+    restore: () => {
+      Object.defineProperty(URL, 'createObjectURL', { value: originalCreate, configurable: true, writable: true })
+      Object.defineProperty(URL, 'revokeObjectURL', { value: originalRevoke, configurable: true, writable: true })
+    },
+  }
+}
+
 describe('CodeWorkspacePage sandboxed preview', () => {
-  it('previews an HTML file in a sandboxed iframe with the saved content URL', async () => {
+  it('fetches HTML preview with the bearer token and renders it in a script-free blob iframe', async () => {
     installFetchMock()
-    renderPage()
+    const objectUrls = stubObjectUrl()
+    window.localStorage.setItem('nexus_access_token', 'remote-token-123')
+    try {
+      renderPage()
 
-    const htmlEntry = await screen.findByRole('button', { name: /index\.html/ }, { timeout: 15_000 })
-    fireEvent.click(htmlEntry)
+      const htmlEntry = await screen.findByRole('button', { name: /index\.html/ }, { timeout: 15_000 })
+      fireEvent.click(htmlEntry)
 
-    const previewButton = await screen.findByRole('button', { name: /Preview/ })
-    expect((previewButton as HTMLButtonElement).disabled).toBe(false)
-    fireEvent.click(previewButton)
+      const previewButton = await screen.findByRole('button', { name: /Preview/ })
+      expect((previewButton as HTMLButtonElement).disabled).toBe(false)
+      fireEvent.click(previewButton)
 
-    const frame = (await screen.findByTitle('File preview')) as HTMLIFrameElement
-    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin')
-    expect(frame.getAttribute('src')).toContain('/api/v1/projects/p1/files/preview/index.html')
+      const frame = (await screen.findByTitle('File preview')) as HTMLIFrameElement
+      expect(frame.tagName).toBe('IFRAME')
+      expect(frame.getAttribute('sandbox')).toBe('')
+      expect(frame.getAttribute('src')).toBe('blob:nexus-preview')
+      expect(frame.getAttribute('src')).not.toContain('/api/v1/')
+
+      const fetchMock = vi.mocked(globalThis.fetch)
+      const previewCall = fetchMock.mock.calls.find(([input]) => {
+        const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        return raw.includes('/api/v1/projects/p1/files/preview/index.html')
+      })
+      expect(previewCall).toBeTruthy()
+      const headers = (previewCall?.[1] as RequestInit | undefined)?.headers as Record<string, string>
+      expect(headers?.Authorization).toBe('Bearer remote-token-123')
+
+      expect(objectUrls.createObjectURL).toHaveBeenCalledTimes(1)
+      const blob = objectUrls.createObjectURL.mock.calls[0][0] as Blob
+      expect(blob.type).toBe('text/html')
+      if (typeof blob.text === 'function') {
+        const text = await blob.text()
+        expect(text).toContain('http-equiv="Content-Security-Policy"')
+        expect(text).toContain("default-src 'none'")
+        expect(text).toContain('<title>Demo</title>')
+        expect(text).toContain('Preview body')
+      }
+    } finally {
+      objectUrls.restore()
+    }
+  }, 30_000)
+
+  it('renders SVG previews as script-free blob images', async () => {
+    installFetchMock()
+    const objectUrls = stubObjectUrl()
+    try {
+      renderPage()
+
+      const svgEntry = await screen.findByRole('button', { name: /diagram\.svg/ }, { timeout: 15_000 })
+      fireEvent.click(svgEntry)
+
+      const previewButton = await screen.findByRole('button', { name: /Preview/ })
+      fireEvent.click(previewButton)
+
+      const image = (await screen.findByTitle('File preview')) as HTMLImageElement
+      expect(image.tagName).toBe('IMG')
+      expect(image.getAttribute('src')).toBe('blob:nexus-preview')
+      expect(objectUrls.createObjectURL).toHaveBeenCalledTimes(1)
+      expect((objectUrls.createObjectURL.mock.calls[0][0] as Blob).type).toBe('image/svg+xml')
+    } finally {
+      objectUrls.restore()
+    }
   }, 30_000)
 
   it('keeps the preview segment disabled until an HTML or SVG file is open', async () => {

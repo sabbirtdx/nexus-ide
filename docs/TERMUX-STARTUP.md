@@ -96,10 +96,10 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 160 tests, 29 modules
+# Backend: 164 pass + 6 bwrap-skipped on this host (170/170 in Linux CI), 30 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
-# Frontend: 73 tests, 10 files (includes route smoke for every top-level page)
+# Frontend: 74 tests, 10 files (includes route smoke for every top-level page)
 cd /data/data/com.termux/files/home/nexus-ide/frontend
 node node_modules/typescript/bin/tsc -b
 node node_modules/vitest/vitest.mjs run
@@ -115,6 +115,10 @@ another device, do **not** expose Vite or raw uvicorn directly without authentic
   `NEXUS_ACCESS_TOKEN=<random>`, `NEXUS_READ_TOKEN=<random>` (see `runtime/README.md`
   "Remote Access"); host allow-list opens only when remote mode is enabled, and
   requests need the Bearer token (entered in Settings → Remote access token).
+  Loopback requests carrying proxy forwarding headers are never auto-trusted;
+  behind a same-host reverse proxy also set `NEXUS_DISABLE_LOOPBACK_BYPASS=1` so
+  every request needs a token. No TLS is built in — see `docs/REMOTE-ACCESS.md`
+  for LAN steps, reverse-proxy examples, and verified evidence.
 - **SSH reverse tunnel** through a server you control, e.g.
   `ssh -N -R 8080:127.0.0.1:5173 user@your-server` (then browse
   `http://127.0.0.1:8080` on that server; put HTTPS + auth in front of it).
@@ -143,7 +147,7 @@ No public URL is created or assumed by these instructions.
   but real sandboxed commands need a supported Linux host.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
   specs + config are committed (`frontend/e2e`, 4 tests) and pass in the GitHub
-  Actions `e2e` job on `ubuntu-latest` (run 52069945154), but cannot be executed on this host.
+  Actions `e2e` job on `ubuntu-latest` (run 52071859699), but cannot be executed on this host.
   Local route/page coverage is done by Vitest + jsdom smoke tests and live API checks.
 - Live third-party integrations (hosted model providers, GitHub, remote MCP
   servers) are configured in the UI but were only verified with mocked tests.

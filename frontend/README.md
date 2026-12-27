@@ -24,7 +24,7 @@ npm run dev
 npm run build
 ```
 
-`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the sandboxed HTML preview iframe, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke), the Settings accounts/roles section, and a malformed-catalog guard — 73 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
+`npm test` runs the Vitest suite (formatting helpers, API request/error mapping, shared UI components, an App route smoke test, syntax-highlighting/find-match helpers, the multi-tab code editor, the editor line-number gutter, the standalone diff viewer, the workspace page's tab/draft behavior, the credential-loaded script-free blob HTML/SVG preview, remote-access bearer-token handling, and the Terminal page's interactive session flow (approval → open → streamed output → input → close, plus blocked-sandbox disablement) plus the Marketplace page (catalog display, plugin_install approval flow, enable/disable/uninstall, scoped permission grant/revoke), the Settings accounts/roles section, and a malformed-catalog guard — 74 tests). `npm run build` type-checks with `tsc -b` and produces a production bundle with Vite — every route is lazy-loaded (React.lazy), so the initial chunk stays small (~287 kB) and each page ships as its own chunk. The scripts invoke `node` on the local `tsc`/`vite`/`vitest` binaries directly, so they also work on hosts where npm lifecycle PATH setup is limited (e.g. Termux).
 
 The API origin is same-origin (`/api/v1`) in production builds, so the runtime-hosted single-port app (and an HTTPS reverse proxy in front of it) works on any host/port; under the Vite dev server it defaults to port 8765 on the same host, overridable with `VITE_NEXUS_RUNTIME_ORIGIN`.
 
@@ -38,7 +38,7 @@ npm run build
 npm run test:e2e
 ```
 
-`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52069945154 (4/4 tests).
+`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52071859699 (4/4 tests).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 

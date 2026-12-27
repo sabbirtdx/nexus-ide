@@ -1,33 +1,36 @@
 # NEXUS IDE — Final Status & Live-Testing Instructions
 
-Evidence recorded on the active branch `local-foundation` (2026-12-25–26). Every claim below is backed by reproducible tests or an explicit "not tested" note.
+Evidence recorded on the active branch `local-foundation` (2026-12-25–27). Every claim below is backed by reproducible tests or an explicit "not tested" note.
 
 ## Evidence summary (this host: Android/Termux, Python 3.14, Node 24)
 
 | Suite | Result | Command |
 |---|---|---|
-| Backend pytest | **160 passed / 29 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
-| Frontend Vitest | **73 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
+| Backend pytest | **164 passed + 6 skipped / 30 test modules** on this host; **170 passed** in Linux CI with real bubblewrap | `cd runtime && .venv/bin/python -m pytest -q` (CI sets `NEXUS_REQUIRE_BWRAP_TESTS=1`) |
+| Frontend Vitest | **74 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
 | TypeScript | clean | `cd frontend && node node_modules/typescript/bin/tsc -b` |
 | Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2283 modules) |
-| Browser E2E (Playwright) | **4/4 passed in GitHub Actions run 52069945154** | CI `e2e` job (ubuntu-latest, Chromium, report/screenshots/traces uploaded as `playwright-artifacts`); not runnable on this host (`Unsupported platform: android`) |
+| Browser E2E (Playwright) | **4/4 passed in GitHub Actions run 52071859699** | CI `e2e` job (ubuntu-latest, Chromium, report/screenshots/traces uploaded as `playwright-artifacts`); not runnable on this host (`Unsupported platform: android`) |
+
+| Real bubblewrap sandbox (Linux CI) | **6/6 bwrap tests passed in GitHub Actions run 52071859699** (requirement gate, status, scoped writes/host-path hiding, env clearing, network + PID isolation, 1 s timeout) | CI `runtime` job (`Prepare bubblewrap sandbox` + `NEXUS_REQUIRE_BWRAP_TESTS=1`) |
+| Live LAN-IP remote verification (single host) | **22/22 checks passed** over `http://192.0.0.4:8788` on 2026-12-27 (tokens, read-only 403, accounts/RBAC/sessions, CORS, loopback forwarded-header guard) — two physical devices still unverified | temporary remote-mode instance + verification script |
 
 Route smoke tests render the top-level routes against a mocked API (jsdom); they are unit-level, not real-browser tests.
 
 ## Implemented (verified by tests, see the milestone commits)
 
-1. **Browser preview (static, sandboxed):** `GET /api/v1/projects/{id}/files/preview/{path}`; script-free iframe with strict CSP; text/image suffix maps; size/UTF-8 guards.
-2. **Remote access (opt-in, token-guarded):** non-loopback binding requires `NEXUS_REMOTE_ACCESS=1` + `NEXUS_ACCESS_TOKEN` (min 16 chars); optional `NEXUS_READ_TOKEN` (GET/HEAD only); loopback peers exempt; constant-time token compare; frontend attaches the token to JSON and SSE requests.
-3. **Interactive terminal:** one-shot sandboxed commands (approval-gated) plus approval-gated interactive PTY sessions (`terminal_interactive` kind; SSE `output`/`closed` events with 15 s pings; input ≤ 4000 chars, output ≤ 200 KB, idle 600 s, absolute 3600 s, max 4 sessions; shutdown cleanup).
+1. **Browser preview (static, sandboxed):** `GET /api/v1/projects/{id}/files/preview/{path}`; text/image suffix maps; size/UTF-8 guards. The code workspace fetches previews with the runtime bearer token and renders HTML in a script-free blob iframe (`sandbox=""` + injected CSP) and SVG as a script-free blob image, so previews work for remote/token-only users; the API endpoint keeps its own strict CSP.
+2. **Remote access (opt-in, token-guarded):** non-loopback binding requires `NEXUS_REMOTE_ACCESS=1` + `NEXUS_ACCESS_TOKEN` (min 16 chars); optional `NEXUS_READ_TOKEN` (GET/HEAD only); direct loopback peers exempt; loopback requests carrying proxy forwarding headers are never auto-trusted (treated as remote when enabled, `401` fail-closed when not), and `NEXUS_DISABLE_LOOPBACK_BYPASS=1` forces bearer auth on all loopback requests; IPv4-mapped loopback peers recognized; constant-time token compare; frontend attaches the token to JSON, SSE, health, projects, and preview requests. See `docs/REMOTE-ACCESS.md`.
+3. **Interactive terminal:** one-shot sandboxed commands (approval-gated) plus approval-gated interactive PTY sessions (`terminal_interactive` kind; SSE `output`/`closed` events with 15 s pings; input ≤ 4000 chars, output ≤ 200 KB, idle 600 s, absolute 3600 s, max 4 sessions; shutdown cleanup). One-shot execution is verified with real bubblewrap in Linux CI (run 52071859699); the sandbox now also binds `/usr`, `/bin`, `/sbin`, `/lib*` read-only plus `/etc/ld.so.cache` so dynamically linked tools run inside.
 4. **Plugin marketplace (local catalog):** `GET /api/v1/marketplace` scans `plugin.json` manifests (default `<repo>/plugins`, override `NEXUS_PLUGIN_DIR`); install consumes a single-use `plugin_install` approval (payload `{plugin_id, version}`); installs register MCP declarations as **disabled** servers (connect/tool calls keep `mcp_connect`/`mcp_tool_call` approvals); declared tool permissions are requests that must be granted per subject (agent role or project) via the tool permission broker with `scope: {plugin: id}`; enable/disable/uninstall; invalid manifests are reported under `issues` and cannot be installed.
 5. Editor (tabs, syntax highlight, find/replace, line numbers), chat SSE streaming, agent roles, orchestrator waves/retries, proposals with approval-gated apply, approvals lifecycle, memory/code index, workflows, backups (incl. optional AES-256-GCM), MCP (stdio + HTTP, SSRF-guarded), GitHub (reads + approval-gated writes), tools permission broker, security center (audit redaction, diagnostics, global emergency stop), rate limiting + security headers, DB integrity (migrations 001–007), startup crash recovery, local user accounts/bearer sessions/RBAC/project ownership isolation, single-port SPA hosting from the runtime, and live loopback integration tests (real loopback HTTP stubs and a real MCP stdio subprocess).
 
 ## Honest limits on this host
 
-- **Terminal sandbox (bubblewrap) is `BLOCKED ON THIS HOST`.** The kernel rejects user namespaces (`CLONE_NEWUSER` EINVAL) and no `bwrap` is installed, so one-shot sandbox execution and interactive sessions report `BLOCKED ON THIS HOST`. They are implemented and covered by automated tests against a fake sandboxed shell (see `runtime/tests/test_terminal_interactive.py`, `runtime/tests/test_workspace_preview.py` pattern). On a supported Linux host: `sudo apt install bubblewrap` (Debian/Ubuntu) or `sudo dnf install bubblewrap` (Fedora); the capability matrix then flips to `IMPLEMENTED BUT UNVERIFIED` (real PTY path still needs manual verification there).
-- **Playwright browser tests pass in Linux CI but cannot run on this host.** `frontend/e2e/shell.spec.ts` and `frontend/e2e/accounts.spec.ts` (4 tests) plus `frontend/playwright.config.ts` (auto-starts the runtime on 127.0.0.1:8799 with a fresh temporary data/workspace dir, serving the built `frontend/dist` through single-port hosting) passed 4/4 in GitHub Actions run 52069945154 (job `Browser E2E (Playwright Chromium)`, ubuntu-latest, 43 s; HTML report + traces uploaded as `playwright-artifacts`). This Termux/Android host still cannot run them: Playwright aborts with `Unsupported platform: android`. jsdom route smoke tests remain the local frontend coverage. Two genuine bugs were found and fixed through this CI run: the runtime-hosted production build hardcoded `http://127.0.0.1:8765` (now same-origin `/api/v1`, with bearer headers on project/health fetches), and `MarketplacePage` crashed on a malformed catalog payload.
+- **Terminal sandbox (bubblewrap) is `BLOCKED ON THIS HOST` on Termux/Android, but one-shot sandboxed execution is verified with real bubblewrap in Linux CI.** The kernel here rejects user namespaces (`CLONE_NEWUSER` EINVAL) and no `bwrap` is installed, so one-shot and interactive terminal features report `BLOCKED ON THIS HOST` and never fall back to a host shell. In GitHub Actions run 52071859699 (ubuntu-latest, `/usr/bin/bwrap`, `NEXUS_REQUIRE_BWRAP_TESTS=1`), the 6 sandbox tests passed: probe/status availability, project-scoped writes with `/etc/passwd` and `/root` hidden and `/usr` read-only, cleared host environment with `HOME` at the project root, denied network (`ENETUNREACH`) plus PID-namespace isolation (host pytest PID invisible), and 1 s timeout termination. A silent skip fails CI via the requirement gate. Interactive PTY sessions are still covered with a fake sandbox shell locally; run them manually on a supported Linux host (`sudo apt install bubblewrap`).
+- **Playwright browser tests pass in Linux CI but cannot run on this host.** `frontend/e2e/shell.spec.ts` and `frontend/e2e/accounts.spec.ts` (4 tests) plus `frontend/playwright.config.ts` (auto-starts the runtime on 127.0.0.1:8799 with a fresh temporary data/workspace dir, serving the built `frontend/dist` through single-port hosting) passed 4/4 in GitHub Actions run 52071859699 (job `Browser E2E (Playwright Chromium)`, ubuntu-latest, 43 s; HTML report + traces uploaded as `playwright-artifacts`). This Termux/Android host still cannot run them: Playwright aborts with `Unsupported platform: android`. jsdom route smoke tests remain the local frontend coverage. Two genuine bugs were found and fixed through this CI run: the runtime-hosted production build hardcoded `http://127.0.0.1:8765` (now same-origin `/api/v1`, with bearer headers on project/health fetches), and `MarketplacePage` crashed on a malformed catalog payload.
 - **Live third-party calls are unverified.** Provider adapters (Ollama, OpenAI-compatible, Anthropic, Gemini), GitHub API, and real remote MCP servers have no live third-party test evidence. Unit tests use mocked transports; `runtime/tests/test_live_loopback_integration.py` (5 tests) additionally exercises real sockets and a real subprocess on loopback: the OpenAI-compatible adapter against a real 127.0.0.1 HTTP stub (models, connection test, non-streaming + SSE streaming chat, retry/model fallback, unreachable-server reporting), the shipped `plugins/hello-mcp/server.py` as a real MCP stdio subprocess, and an MCP HTTP JSON-RPC stub.
-- **Remote access and local accounts/RBAC are opt-in and tested with simulated remote peers; unverified across two real devices.** Sessions, role gates, and project ownership isolation are covered in `runtime/tests/test_accounts_rbac.py`; use across two real devices remains unverified.
+- **Remote access and local accounts/RBAC are opt-in; verified over a real LAN-IP socket on this host, not yet across two physical devices.** On 2026-12-27 a runtime bound to `0.0.0.0:8788` with remote mode and admin/read tokens passed 22/22 live checks over `http://192.0.0.4:8788`: SPA/CSP without token, `401` without token, admin/read tokens, read-only `POST` `403`, admin creating editor/viewer accounts, editor login + `/me` + project creation while admin-only mutations return `403`, viewer `403` mutation + `404` on another user's project, session revocation yielding `401`, CORS rejecting an unknown origin and allowing the dev origin, and direct loopback staying token-free while a loopback request with `X-Forwarded-For` was denied without a token and allowed with the admin token. Unit tests cover remote-mode loopback with forwarding headers, remote-disabled fail-closed behavior, `NEXUS_DISABLE_LOOPBACK_BYPASS=1`, and IPv4-mapped loopback. Preview loading no longer depends on iframe cookies/headers. Full guide: `docs/REMOTE-ACCESS.md`. Two physical devices remain unverified.
 - **Not implemented (also listed in `GET /api/v1/capabilities` → `not_implemented`):** TLS tunnels/relays, full-disk encryption, automatic (unapproved) commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox, desktop packaging/installers, untrusted extension runtime, computer use.
 
 ## Desktop packaging — evaluation
@@ -46,8 +49,8 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 ### 1. Unit suites (already green)
 
 ```bash
-cd runtime && .venv/bin/python -m pytest -q          # 160 passed
-cd frontend && node node_modules/vitest/vitest.mjs run   # 73 passed
+cd runtime && .venv/bin/python -m pytest -q          # 164 passed + 6 bwrap-skipped here (170/170 in Linux CI)
+cd frontend && node node_modules/vitest/vitest.mjs run   # 74 passed
 cd frontend && node node_modules/typescript/bin/tsc -b
 cd frontend && node node_modules/vite/bin/vite.js build
 ```
@@ -90,16 +93,17 @@ Install bubblewrap, restart the runtime, and check `GET /api/v1/capabilities` �
 
 The default catalog is `<repo>/plugins` (contains `hello-mcp` and `code-reviewer`). Override with `NEXUS_PLUGIN_DIR`. Install via the UI (Marketplace page) or API: `POST /api/v1/marketplace/plugins/{id}/install` with `{"approval_id": "..."}`; create the approval via `POST /api/v1/approvals` with kind `plugin_install`, subject `plugin_id`, payload `{"plugin_id": ..., "version": ...}`.
 
-### 9. Remote access (two real devices)
+### 9. Remote access (LAN / reverse proxy)
 
 ```bash
-NEXUS_REMOTE_ACCESS=1
-NEXUS_ACCESS_TOKEN=$(openssl rand -hex 24)
-NEXUS_READ_TOKEN=$(openssl rand -hex 24)
-NEXUS_HOST=0.0.0.0
+export NEXUS_REMOTE_ACCESS=1
+export NEXUS_ACCESS_TOKEN="$(openssl rand -hex 24)"
+export NEXUS_READ_TOKEN="$(openssl rand -hex 24)"     # optional, GET/HEAD only
+export NEXUS_HOST=0.0.0.0
+nexus-runtime start   # or: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8765
 ```
 
-Set `NEXUS_REMOTE_ACCESS=1`, `NEXUS_ACCESS_TOKEN=$(openssl rand -hex 24)`, `NEXUS_READ_TOKEN=$(openssl rand -hex 24)` (optional), `NEXUS_HOST=0.0.0.0`, then start; a peer sends `Authorization: Bearer <admin token>`.
+Open `http://<LAN_IP>:8765` from the other device and paste the token in Settings → Remote access token (or create an editor/viewer account and sign in). A live LAN-IP verification on this single host passed 22/22 checks on 2026-12-27; two physical devices remain unverified. Loopback requests with forwarding headers are never auto-trusted, and `NEXUS_DISABLE_LOOPBACK_BYPASS=1` forces bearer auth even for direct loopback (recommended behind a same-host reverse proxy). No TLS is built in: use a VPN, SSH tunnel, or HTTPS proxy. Full guide: `docs/REMOTE-ACCESS.md`.
 
 ### 10. Playwright E2E (Linux desktop or CI runner with Chromium)
 
@@ -114,4 +118,4 @@ npm run build
 npm run test:e2e
 ```
 
-`.github/workflows/ci.yml` runs this in the `e2e` job on `ubuntu-latest` and uploads `playwright-report/` + `test-results/` as `playwright-artifacts`. **Verified passing in GitHub Actions run 52069945154 (4/4 tests).** Not runnable on this Termux/Android host (`Unsupported platform: android`).
+`.github/workflows/ci.yml` runs this in the `e2e` job on `ubuntu-latest` and uploads `playwright-report/` + `test-results/` as `playwright-artifacts`. **Verified passing in GitHub Actions run 52071859699 (4/4 tests).** Not runnable on this Termux/Android host (`Unsupported platform: android`).
