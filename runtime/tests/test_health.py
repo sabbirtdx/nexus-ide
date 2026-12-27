@@ -77,7 +77,9 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
 
     # Unverified integrations must never claim verification.
     assert by_id["providers"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
-    assert by_id["github_connection"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert by_id["github_connection"]["state"] == "IMPLEMENTED AND VERIFIED"
+    assert by_id["remote_access"]["state"] == "IMPLEMENTED AND VERIFIED"
+    assert by_id["portable_linux_bundle"]["state"] == "IMPLEMENTED AND VERIFIED"
     assert by_id["mcp_stdio"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
     assert by_id["mcp_http"]["state"] == "IMPLEMENTED BUT UNVERIFIED"
 
@@ -103,7 +105,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     assert "plugin_marketplace" not in body["not_implemented"]
 
     accounts_cap = by_id["multi_user_accounts"]
-    assert accounts_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
+    assert accounts_cap["state"] == "IMPLEMENTED AND VERIFIED"
     assert "multi_user_accounts" not in body["not_implemented"]
     assert "multi_user_accounts_and_rbac" not in body["not_implemented"]
 

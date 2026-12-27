@@ -32,6 +32,22 @@ def host_is_local(host: str) -> bool:
     return address.is_loopback or address.is_private or address.is_link_local
 
 
+def _blocked_reason(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
+    """Return a rejection reason for a literal/resolved address, unwrapping IPv4-mapped IPv6."""
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [address]
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        candidates.append(address.ipv4_mapped)
+    for candidate in candidates:
+        if candidate.is_link_local or any(
+            candidate.version == network.version and candidate in network for network in BLOCKED_NETWORKS
+        ):
+            return "Link-local and metadata addresses are blocked."
+    for candidate in candidates:
+        if candidate.is_unspecified or candidate.is_multicast or candidate.is_reserved:
+            return "This IP address range is not allowed."
+    return None
+
+
 def validate_http_url(url: str, *, purpose: str = "Endpoint") -> str:
     """Validate a configured HTTP endpoint against SSRF and transport rules.
 
@@ -60,20 +76,24 @@ def validate_http_url(url: str, *, purpose: str = "Endpoint") -> str:
     except ValueError:
         literal = None
     if literal is not None:
-        if literal.is_unspecified or literal.is_multicast or literal.is_reserved:
-            raise UnsafeUrlError("This IP address range is not allowed.")
-        if any(literal in network for network in BLOCKED_NETWORKS):
-            raise UnsafeUrlError("Link-local and metadata addresses are blocked.")
+        reason = _blocked_reason(literal)
+        if reason:
+            raise UnsafeUrlError(reason)
     if parsed.scheme == "http" and not host_is_local(host):
         raise UnsafeUrlError(f"HTTPS is required for non-local {purpose.lower()}s.")
-    if parsed.scheme == "https":
+    if parsed.scheme == "https" and not host_is_local(host):
         try:
-            for info in socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM):
+            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        except (socket.gaierror, OSError):
+            infos = []
+        for info in infos:
+            try:
                 resolved = ipaddress.ip_address(info[4][0])
-                if any(resolved in network for network in BLOCKED_NETWORKS):
-                    raise UnsafeUrlError("Hostname resolves to a blocked link-local address.")
-        except socket.gaierror:
-            pass
-        except OSError:
-            pass
+            except ValueError:
+                continue
+            reason = _blocked_reason(resolved)
+            if reason:
+                raise UnsafeUrlError(reason)
+            if not resolved.is_global:
+                raise UnsafeUrlError("Hostname resolves to a non-public address.")
     return cleaned

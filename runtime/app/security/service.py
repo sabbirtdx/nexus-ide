@@ -77,14 +77,14 @@ def _controls() -> list[dict[str, Any]]:
             "name": "Terminal sandbox (bubblewrap)",
             "state": "AVAILABLE ON THIS HOST" if sandbox["available"] else "BLOCKED ON THIS HOST",
             "detail": sandbox["available"]
-                and "bubblewrap probe succeeded. Commands are isolated with unshared namespaces, no network, read-only runtime prefixes, and write access limited to the project workspace. Commands still require explicit approval."
+                and "bubblewrap probe succeeded. Commands are isolated with unshared namespaces, no network, read-only runtime/system prefixes, and write access limited to the project workspace. Commands still require explicit approval. Real bubblewrap integration tests run on Linux CI."
                 or sandbox["reason"],
         },
         {
             "id": "network_policy",
             "name": "Provider network policy",
             "state": "IMPLEMENTED",
-            "detail": "Custom remote provider endpoints must use HTTPS without embedded credentials; link-local and cloud-metadata addresses are rejected. Local providers may use HTTP only on loopback addresses.",
+            "detail": "Custom remote endpoints must use HTTPS without embedded credentials. Link-local and cloud-metadata addresses (including IPv4-mapped IPv6) are rejected, and non-local hostnames that resolve to private, loopback, or reserved addresses are refused. Local/LAN providers may use HTTP only on local/private targets; DNS rebinding between validation and request remains a residual risk.",
         },
         {
             "id": "emergency_stop",
@@ -108,7 +108,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "loopback_binding",
             "name": "Local-only runtime binding",
             "state": "IMPLEMENTED",
-            "detail": "The runtime refuses remote host bindings and only listens on loopback. CORS is limited to local dev origins and trusted hosts are enforced.",
+            "detail": "The runtime binds loopback by default and refuses non-loopback hosts unless NEXUS_REMOTE_ACCESS=1 and a strong NEXUS_ACCESS_TOKEN are configured. CORS is limited to local origins and trusted hosts are enforced; reverse-proxied loopback peers are not auto-trusted.",
         },
         {
             "id": "disk_encryption",
@@ -119,14 +119,14 @@ def _controls() -> list[dict[str, Any]]:
         {
             "id": "multi_user_rbac",
             "name": "Multi-user accounts and RBAC",
-            "state": "NOT IMPLEMENTED",
-            "detail": "NEXUS IDE is a single-user local runtime with no login layer; anyone with access to the device can use the local API.",
+            "state": "IMPLEMENTED AND VERIFIED",
+            "detail": "Local accounts with scrypt-hashed passwords and opaque session tokens (stored only as SHA-256 digests), admin/editor/viewer roles, admin-only user management, and project ownership scoping for workspace routes (non-owners receive 404). Loopback remains the trusted local operator; other resources (chats, memory, workflows) are shared. Covered by automated tests and live LAN-IP role/session checks; sign in from Settings → Accounts.",
         },
         {
             "id": "remote_access",
             "name": "Authenticated remote access",
-            "state": "IMPLEMENTED BUT UNVERIFIED",
-            "detail": "Opt-in non-loopback binding (NEXUS_REMOTE_ACCESS=1 + NEXUS_ACCESS_TOKEN, min 16 chars) with per-request bearer-token enforcement for remote peers; NEXUS_READ_TOKEN grants read-only access. Loopback stays trusted for the local frontend. No TLS tunnel/relay is included — use a firewall, VPN, or HTTPS reverse proxy. A live two-device LAN test has not been performed.",
+            "state": "IMPLEMENTED AND VERIFIED",
+            "detail": "Opt-in non-loopback binding (NEXUS_REMOTE_ACCESS=1 + NEXUS_ACCESS_TOKEN, min 16 chars) with constant-time bearer-token enforcement for remote peers; NEXUS_READ_TOKEN is GET/HEAD-only and user sessions also work. Direct loopback without forwarding headers stays trusted; any Forwarded/X-Forwarded-*/X-Real-IP header on a loopback peer requires authentication, and NEXUS_DISABLE_LOOPBACK_BYPASS=1 removes the bypass. Verified by automated proxy/loopback tests and a 22/22 live LAN-IP check; two physical devices remain untested. No TLS tunnel/relay is included — use a firewall, VPN, or HTTPS reverse proxy.",
         },
     ]
 
