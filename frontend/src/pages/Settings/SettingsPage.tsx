@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, clearAccessToken, createApproval, decideApproval, errorText, getAccessToken, setAccessToken, withQuery } from '../../services/api'
+import { runtimeOriginLabel } from '../../services/runtimeOrigin'
 import type { ApprovalRecord } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { useProviders } from '../../hooks/useProviders'
@@ -519,7 +520,7 @@ export default function SettingsPage({
           <div className="kv-row">
             <span>Runtime connection</span>
             <strong>
-              <StatusBadge status={runtimeState === 'connected' ? 'connected' : runtimeState === 'checking' ? 'checking' : 'offline'} /> http://127.0.0.1:8765
+              <StatusBadge status={runtimeState === 'connected' ? 'connected' : runtimeState === 'checking' ? 'checking' : 'offline'} /> {runtimeOriginLabel()}
             </strong>
           </div>
           <div className="kv-row">

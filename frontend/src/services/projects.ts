@@ -1,3 +1,5 @@
+import { API_BASE, authHeaders } from './api'
+
 export type ProjectRecord = {
   id: string
   name: string
@@ -37,8 +39,6 @@ export type WorkspaceFileContent = {
   encoding: 'utf-8'
 }
 
-const API_BASE_URL = 'http://127.0.0.1:8765/api/v1'
-
 async function readError(response: Response): Promise<string> {
   try {
     const body: unknown = await response.json()
@@ -52,9 +52,9 @@ async function readError(response: Response): Promise<string> {
 }
 
 export async function listProjects(signal?: AbortSignal): Promise<ProjectRecord[]> {
-  const response = await fetch(`${API_BASE_URL}/projects`, {
+  const response = await fetch(`${API_BASE}/projects`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,
@@ -64,9 +64,9 @@ export async function listProjects(signal?: AbortSignal): Promise<ProjectRecord[
 }
 
 export async function getProject(projectId: string, signal?: AbortSignal): Promise<ProjectRecord> {
-  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}`, {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,
@@ -76,9 +76,9 @@ export async function getProject(projectId: string, signal?: AbortSignal): Promi
 }
 
 export async function createProject(input: CreateProjectInput): Promise<ProjectRecord> {
-  const response = await fetch(`${API_BASE_URL}/projects`, {
+  const response = await fetch(`${API_BASE}/projects`, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
     credentials: 'omit',
     body: JSON.stringify(input),
   })
@@ -88,9 +88,9 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectR
 
 export async function listProjectFiles(projectId: string, path = '', signal?: AbortSignal): Promise<WorkspaceListing> {
   const query = path ? `?path=${encodeURIComponent(path)}` : ''
-  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files${query}`, {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/files${query}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,
@@ -101,9 +101,9 @@ export async function listProjectFiles(projectId: string, path = '', signal?: Ab
 
 export async function readProjectFile(projectId: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileContent> {
   const query = new URLSearchParams({ path })
-  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/content?${query.toString()}`, {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/files/content?${query.toString()}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,
@@ -126,9 +126,9 @@ export async function writeProjectFile(
   content: string,
   expectedSha256: string,
 ): Promise<WorkspaceFileWriteResult> {
-  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/content`, {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/files/content`, {
     method: 'PUT',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
     credentials: 'omit',
     body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
   })
@@ -152,9 +152,9 @@ export async function diffProjectFiles(
   signal?: AbortSignal,
 ): Promise<WorkspaceFileDiff> {
   const query = new URLSearchParams({ from_path: fromPath, to_path: toPath })
-  const response = await fetch(`${API_BASE_URL}/projects/${encodeURIComponent(projectId)}/files/diff?${query.toString()}`, {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/files/diff?${query.toString()}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,

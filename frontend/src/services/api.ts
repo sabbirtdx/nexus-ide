@@ -1,6 +1,6 @@
-export const RUNTIME_ORIGIN =
-  (import.meta.env.VITE_NEXUS_RUNTIME_ORIGIN as string | undefined) || 'http://127.0.0.1:8765'
-export const API_BASE = `${RUNTIME_ORIGIN}/api/v1`
+import { API_BASE, RUNTIME_ORIGIN, runtimeOriginLabel } from './runtimeOrigin'
+
+export { API_BASE, RUNTIME_ORIGIN, runtimeOriginLabel }
 
 const TOKEN_STORAGE_KEY = 'nexus_access_token'
 
@@ -27,7 +27,7 @@ export function clearAccessToken(): void {
   setAccessToken('')
 }
 
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const token = getAccessToken()
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
@@ -96,7 +96,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError('Cannot reach the local runtime at 127.0.0.1:8765. Is it running?', 0)
+    throw new ApiError(`Cannot reach the local runtime at ${runtimeOriginLabel()}. Is it running?`, 0)
   }
   if (!response.ok) {
     let payload: unknown = null
@@ -176,7 +176,7 @@ export async function streamChat(
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
-    throw new ApiError('Cannot reach the local runtime at 127.0.0.1:8765. Is it running?', 0)
+    throw new ApiError(`Cannot reach the local runtime at ${runtimeOriginLabel()}. Is it running?`, 0)
   }
   if (!response.ok || !response.body) {
     let payload: unknown = null
@@ -236,7 +236,7 @@ export async function streamTerminalSession(
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
-    throw new ApiError('Cannot reach the local runtime at 127.0.0.1:8765. Is it running?', 0)
+    throw new ApiError(`Cannot reach the local runtime at ${runtimeOriginLabel()}. Is it running?`, 0)
   }
   if (!response.ok || !response.body) {
     let payload: unknown = null

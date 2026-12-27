@@ -148,9 +148,9 @@ const LIMITATIONS: { title: string; body: string }[] = [
 
 const TROUBLESHOOTING: { question: string; answer: string }[] = [
   {
-    question: 'The UI shows “Cannot reach the local runtime at 127.0.0.1:8765”.',
+    question: 'The UI shows “Cannot reach the local runtime at …”.',
     answer:
-      'Start the runtime from the runtime directory: install dependencies once (python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"), then run .venv/bin/nexus-runtime start. Verify with .venv/bin/nexus-runtime status or curl http://127.0.0.1:8765/api/v1/health. The frontend expects the runtime on port 8765 (NEXUS_HOST / NEXUS_PORT; binding outside loopback additionally requires NEXUS_REMOTE_ACCESS=1 and NEXUS_ACCESS_TOKEN, and the frontend origin override VITE_NEXUS_RUNTIME_ORIGIN).',
+      'Start the runtime from the runtime directory: install dependencies once (python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"), then run .venv/bin/nexus-runtime start. Verify with .venv/bin/nexus-runtime status or curl http://127.0.0.1:8765/api/v1/health. When the runtime serves the built frontend (single-port hosting) the page calls its own origin; under the Vite dev server it calls port 8765 on the same host. Set VITE_NEXUS_RUNTIME_ORIGIN at build time to point a separately hosted frontend elsewhere. Binding the runtime outside loopback additionally requires NEXUS_REMOTE_ACCESS=1 and NEXUS_ACCESS_TOKEN.',
   },
   {
     question: 'Why is the Terminal page blocked even though the page loaded?',

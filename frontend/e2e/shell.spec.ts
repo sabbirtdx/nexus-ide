@@ -4,7 +4,7 @@ test.describe('NEXUS IDE single-port runtime shell', () => {
   test('serves the SPA shell and reports a connected local runtime', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('link', { name: 'NEXUS IDE home' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1, name: /Build something/ })).toBeVisible()
     await expect(page.getByText('CONNECTED', { exact: true })).toBeVisible()
   })

@@ -1,3 +1,5 @@
+import { API_BASE, authHeaders } from './api'
+
 export type RuntimeHealthResponse = {
   status: string
   service: string
@@ -5,12 +7,10 @@ export type RuntimeHealthResponse = {
   timestamp: string
 }
 
-const RUNTIME_BASE_URL = 'http://127.0.0.1:8765'
-
 export async function checkRuntimeHealth(signal: AbortSignal): Promise<RuntimeHealthResponse> {
-  const response = await fetch(`${RUNTIME_BASE_URL}/api/v1/health`, {
+  const response = await fetch(`${API_BASE}/health`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
     credentials: 'omit',
     signal,
