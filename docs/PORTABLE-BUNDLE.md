@@ -63,6 +63,7 @@ temporary `NEXUS_DATA_DIR`, waits for `/api/v1/health`, checks the served SPA
   it does not embed a Python interpreter or native webview.
 - Native Tauri/Electron installers (`.deb`, `.AppImage`, Windows, macOS) are
   not built here; the Termux/Android host cannot build Tauri toolchains. That
-  remains an explicit follow-up for a Linux/macOS/Windows build runner.
+  remains an explicit follow-up for a Linux/macOS/Windows build runner; the
+  option evaluation is recorded in `docs/DESKTOP-PACKAGING.md`.
 - The CI smoke test checks loopback health, SPA serving, and API availability;
   it does not claim real-desktop window integration.

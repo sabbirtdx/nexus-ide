@@ -15,7 +15,7 @@
 [![Open Source](https://img.shields.io/badge/PHILOSOPHY-OPEN%20SOURCE-06B6D4?style=for-the-badge)](LICENSE)
 [![Local First](https://img.shields.io/badge/APPROACH-LOCAL--FIRST-F97316?style=for-the-badge)](docs/PROJECT-REPORT.md)
 
-[Master Plan](MASTER-PLAN.md) · [Project Report](docs/PROJECT-REPORT.md) · [Final Status & Live-Testing](docs/FINAL-STATUS.md) · [Termux Startup](docs/TERMUX-STARTUP.md) · [Frontend Starter](frontend/README.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
+[Master Plan](MASTER-PLAN.md) · [Project Report](docs/PROJECT-REPORT.md) · [Final Status & Live-Testing](docs/FINAL-STATUS.md) · [RC Readiness](docs/RC-READINESS.md) · [Integrations](docs/INTEGRATIONS.md) · [Desktop Packaging](docs/DESKTOP-PACKAGING.md) · [Termux Startup](docs/TERMUX-STARTUP.md) · [Frontend Starter](frontend/README.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
 
 **Plan → Coordinate → Build → Test → Review → Improve**
 
@@ -139,7 +139,14 @@ For the detailed architecture, constraints, user journey, roadmap, and security 
 nexus-ide/
 ├── assets/
 ├── docs/
-│   └── PROJECT-REPORT.md
+│   ├── PROJECT-REPORT.md
+│   ├── INTEGRATIONS.md
+│   ├── DESKTOP-PACKAGING.md
+│   ├── FINAL-STATUS.md
+│   ├── RC-READINESS.md
+│   ├── PORTABLE-BUNDLE.md
+│   ├── REMOTE-ACCESS.md
+│   └── SECURITY-AUDIT.md
 ├── frontend/
 │   └── src/
 │       ├── components/
@@ -172,6 +179,7 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–27
 |---|---|
 | Product vision and README | Documented |
 | Architecture report | Documented |
+| Integration usage guide (providers, GitHub, MCP) | Documented in `docs/INTEGRATIONS.md` (live GitHub read verified; other live integrations unverified) |
 | Branding assets | Added |
 | Apache License 2.0 | Added |
 | Monochrome frontend (21 pages, Light/Dark/System) | Implemented; **74 Vitest unit tests pass** (`npm test`); `npm run build` passes (tsc + vite, 2283 modules) |
@@ -182,12 +190,13 @@ Evidence recorded on Android/Termux (Python 3.14.10, Node 24) on 2026-12-25–27
 | Backend test suite | **188 passed + 8 skipped / 33 test modules** on Termux (Linux-only real-bubblewrap tests); **196 passed** in Linux CI with bubblewrap, run 52107020206 (`runtime/.venv/bin/python -m pytest -q`) |
 | Browser E2E (Playwright, Chromium) | **26/26 passed in GitHub Actions run 52107020206** (shell/navigation, accounts/RBAC, all 20 top-level routes, project→workspace→save→preview workflow, mobile drawer; report + traces uploaded as `playwright-artifacts`); not runnable on this Termux/Android host (`Unsupported platform: android`) |
 | Portable Linux bundle | Built and smoke-tested in CI run 52107020206 (clean extraction → first-run venv install → health/SPA/asset/capabilities); artifact `nexus-ide-portable` (`docs/PORTABLE-BUNDLE.md`) |
+| Desktop packaging evaluation | Documented in `docs/DESKTOP-PACKAGING.md` (portable bundle verified; Tauri/Electron native installers not implemented) |
 | Terminal sandbox execution (one-shot + interactive sessions) | `BLOCKED ON THIS HOST` on Termux — no bubblewrap/userns; one-shot and interactive PTY execution are verified with real bubblewrap in Linux CI (8 bwrap tests inside the 196-test run, run 52107020206: 6 one-shot + 2 real PTY); API refuses host fallback by design |
 | Plugin marketplace (local catalog) | Implemented and tested against temporary catalogs; no remote registry, no third-party plugins installed from real sources |
 | GitHub read-only API | **Live-verified 11/11** with a real token (connect/profile, repo list, connection test, masked overview, no token echo/log leak); GitHub write actions remain mock-tested only |
 | Live third-party model providers / remote MCP | Unverified on this host (no Ollama/LM Studio/remote MCP service) — unit tests use mocked transports; real loopback integration tests cover the OpenAI-compatible adapter over a real 127.0.0.1 HTTP stub, the shipped `hello-mcp` stdio subprocess, and an MCP HTTP JSON-RPC stub |
 | Remote access tokens + local user accounts (admin/editor/viewer, sessions, per-owner resource isolation) | Implemented; mocked-peer tests + `scripts/verify-lan.py` **79/79** over a LAN-IP socket on this host and **79/79 in Linux CI run 52107020206** (also runs in the e2e job) + earlier manual boundary run 22/22 + reverse-proxy loopback guard + 8 ownership/security tests (projects, workspace, memory, chats/messages/streams, workflows/runs, approvals/proposals, terminal/orchestrator/agent runs, admin-only surfaces and redaction, usage/budget scoping, migration 008 backfill); two physical devices still unverified |
-| TLS tunnels, cloud deploys, native desktop installers | Not implemented (listed in `not_implemented`); portable Linux bundle implemented and CI-smoke-tested |
+| TLS tunnels, cloud deploys, native desktop installers | Not implemented (listed in `not_implemented`); portable Linux bundle implemented and CI-smoke-tested; native installer evaluation in `docs/DESKTOP-PACKAGING.md` |
 
 ## 🤝 Contributions
 

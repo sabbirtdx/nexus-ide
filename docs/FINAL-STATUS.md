@@ -1,6 +1,6 @@
 # NEXUS IDE — Final Status & Live-Testing Instructions
 
-Evidence recorded on the active branch `local-foundation` (2026-12-25–27). Every claim below is backed by reproducible tests or an explicit "not tested" note.
+Evidence recorded on the active branch `local-foundation` (2026-12-25–27). Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
 
 ## Evidence summary (this host: Android/Termux, Python 3.14, Node 24)
 
@@ -20,7 +20,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 
 ## Implemented (verified by tests, see the milestone commits)
 
-1. **Browser preview (static, sandboxed):** `GET /api/v1/projects/{id}/files/preview/{path}`; text/image suffix maps; size/UTF-8 guards. The code workspace fetches previews with the runtime bearer token and renders HTML in a script-free blob iframe (`sandbox=""` + injected CSP) and SVG as a script-free blob image, so previews work for remote/token-only users; the API endpoint keeps its own strict CSP.
+1. **Browser preview (static, sandboxed):** `GET /api/v1/projects/{project_id}/files/preview/{file_path}`; text/image suffix maps; size/UTF-8 guards. The code workspace fetches previews with the runtime bearer token and renders HTML in a script-free blob iframe (`sandbox=""` + injected CSP) and SVG as a script-free blob image, so previews work for remote/token-only users; the API endpoint keeps its own strict CSP.
 2. **Remote access (opt-in, token-guarded):** non-loopback binding requires `NEXUS_REMOTE_ACCESS=1` + `NEXUS_ACCESS_TOKEN` (min 16 chars); optional `NEXUS_READ_TOKEN` (GET/HEAD only); direct loopback peers exempt; loopback requests carrying proxy forwarding headers are never auto-trusted (treated as remote when enabled, `401` fail-closed when not), and `NEXUS_DISABLE_LOOPBACK_BYPASS=1` forces bearer auth on all loopback requests; IPv4-mapped loopback peers recognized; constant-time token compare; frontend attaches the token to JSON, SSE, health, projects, and preview requests. See `docs/REMOTE-ACCESS.md`.
 3. **Interactive terminal:** one-shot sandboxed commands (approval-gated) plus approval-gated interactive PTY sessions (`terminal_interactive` kind; SSE `output`/`closed` events with 15 s pings; input ≤ 4000 chars, output ≤ 200 KB, idle 600 s, absolute 3600 s, max 4 sessions; shutdown cleanup). One-shot and real interactive PTY execution are verified with real bubblewrap in Linux CI run 52107020206: the 6 one-shot sandbox tests plus 2 real PTY tests (TTY input/output, project-scoped writes, `/etc/passwd`/`/root` hidden, host environment cleared, PID namespace, natural exit + SSE `closed` event, explicit close). The sandbox also binds `/usr`, `/bin`, `/sbin`, `/lib*` read-only plus `/etc/ld.so.cache` so dynamically linked tools run inside.
 4. **Plugin marketplace (local catalog):** `GET /api/v1/marketplace` scans `plugin.json` manifests (default `<repo>/plugins`, override `NEXUS_PLUGIN_DIR`); install consumes a single-use `plugin_install` approval (payload `{plugin_id, version}`); installs register MCP declarations as **disabled** servers (connect/tool calls keep `mcp_connect`/`mcp_tool_call` approvals); declared tool permissions are requests that must be granted per subject (agent role or project) via the tool permission broker with `scope: {plugin: id}`; enable/disable/uninstall; invalid manifests are reported under `issues` and cannot be installed.
@@ -39,7 +39,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 ## Desktop packaging — status
 
 - **Portable Linux bundle implemented and CI-smoke-tested** (`docs/PORTABLE-BUNDLE.md`): `scripts/build-portable-bundle.sh` creates `nexus-ide-portable-<sha>.tar.gz` containing the built `frontend/dist`, runtime source, plugins, `start.sh` launcher, desktop-entry template, and `SHA256SUMS`. The CI `package` job builds it and smoke-tests a clean extraction: first-run `python3 -m venv` + `pip install -e runtime`, start on `127.0.0.1:8795`, then checks `/api/v1/health`, the SPA `index.html`, the hashed JS asset, and `/api/v1/capabilities`; the archive is uploaded as the `nexus-ide-portable` artifact.
-- **Not a native installer:** the target needs Python 3.11+ and first-run pip network access; no embedded interpreter or native webview is shipped. Tauri/Electron `.deb`/`.AppImage`/Windows/macOS installers are not built because this Termux/Android host cannot build Tauri toolchains (webkit2gtk/GTK). That remains an explicit follow-up for a Linux/macOS/Windows desktop build runner.
+- **Not a native installer:** the target needs Python 3.11+ and first-run pip network access; no embedded interpreter or native webview is shipped. Tauri/Electron `.deb`/`.AppImage`/Windows/macOS installers are not built because this Termux/Android host cannot build Tauri toolchains (webkit2gtk/GTK). The option evaluation is recorded in `docs/DESKTOP-PACKAGING.md`; that remains an explicit follow-up for a Linux/macOS/Windows desktop build runner.
 
 ## Full-disk encryption — design status
 
@@ -77,23 +77,23 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 
 ### 4. Live third-party provider (Ollama / LM Studio / OpenAI-compatible)
 
-Providers are configured through the runtime API (`/api/v1/providers/*`), not env vars: create an `openai_compatible` or Ollama provider with a real base URL and model, then start a chat. Verify with `GET /api/v1/models` or a chat message. Requires a running service (e.g. `ollama serve`) and network access to it.
+Providers are configured through the runtime API (`/api/v1/providers/*`), not env vars: update an `openai_compatible` or Ollama provider with a real base URL and model, discover/test it, then start a chat. Verify with `GET /api/v1/providers/{provider_id}` (configured models and last test status) or a chat message. Requires a running service (e.g. `ollama serve`) and network access to it. Step-by-step examples are in `docs/INTEGRATIONS.md`.
 
 ### 5. Live GitHub
 
-Set a personal access token in the credential vault (Security Center → credentials), then use GitHub connection read features and approval-gated writes (create branch, commit file, open PR). Requires a real token and network access.
+Set a personal access token in the credential vault (Security Center → credentials), then use GitHub connection read features and approval-gated writes (create branch, commit file, open PR). Requires a real token and network access. Request examples and approval payloads are in `docs/INTEGRATIONS.md`.
 
 ### 6. Live MCP server
 
-Add an MCP stdio server via `POST /api/v1/mcp/servers` (command + args, e.g. a real MCP server script), then approve `mcp_connect` from the UI (Tools & MCP). Tool calls still require `mcp_tool_call` approvals.
+Add an MCP stdio server via `POST /api/v1/mcp/servers` (command + args, enabled, e.g. a real MCP server script), then approve `mcp_connect` from the UI (Tools & MCP). Tool calls still require `mcp_tool_call` approvals. Request examples are in `docs/INTEGRATIONS.md`.
 
 ### 7. Terminal sandbox on a supported Linux host
 
-Install bubblewrap, restart the runtime, and check `GET /api/v1/capabilities` — the terminal capabilities should move from `BLOCKED ON THIS HOST` to `IMPLEMENTED BUT UNVERIFIED`. Then exercise a command and an interactive session manually.
+Install bubblewrap, restart the runtime, and check `GET /api/v1/capabilities` — the terminal capabilities should move from `BLOCKED ON THIS HOST` to `IMPLEMENTED AND VERIFIED` (the real one-shot and interactive PTY paths are already covered by Linux CI run 52107020206). Then exercise a command and an interactive session manually as an optional smoke check.
 
 ### 8. Plugin marketplace on any host
 
-The default catalog is `<repo>/plugins` (contains `hello-mcp` and `code-reviewer`). Override with `NEXUS_PLUGIN_DIR`. Install via the UI (Marketplace page) or API: `POST /api/v1/marketplace/plugins/{id}/install` with `{"approval_id": "..."}`; create the approval via `POST /api/v1/approvals` with kind `plugin_install`, subject `plugin_id`, payload `{"plugin_id": ..., "version": ...}`.
+The default catalog is `<repo>/plugins` (contains `hello-mcp` and `code-reviewer`). Override with `NEXUS_PLUGIN_DIR`. Install via the UI (Marketplace page) or API: `POST /api/v1/marketplace/plugins/{plugin_id}/install` with `{"approval_id": "..."}`; create the approval via `POST /api/v1/approvals` with kind `plugin_install`, subject `plugin_id`, payload `{"plugin_id": ..., "version": ...}`.
 
 ### 9. Remote access (LAN / reverse proxy)
 

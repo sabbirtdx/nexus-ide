@@ -1,0 +1,71 @@
+# Release Candidate Readiness & Classification Matrix
+
+Evidence date: 2026-12-27. Branch: `local-foundation`. This document classifies
+requirements into verified, implemented-but-unverified, blocked on this host,
+and not implemented. It is the release-gate summary; detailed evidence lives in
+`docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
+
+## Classification vocabulary
+
+- **Verified:** reproducible test or live run recorded with a command/run ID.
+- **Implemented, unverified live:** code and tests exist, but the real external
+  dependency was not exercised here.
+- **Blocked on this host:** the platform cannot run the real path; CI evidence
+  may still exist for the path.
+- **Not implemented:** not claimed and listed in `GET /api/v1/capabilities` →
+  `not_implemented`.
+
+## Classification matrix
+
+| Area | Classification | Evidence | Remaining gate |
+|---|---|---|---|
+| Runtime CLI, loopback boundary, single-port SPA hosting, migrations 001–008, crash recovery | Verified | 196 backend tests in Linux CI run `52107020206`; local 188 passed + 8 platform skips | None for the verified scope |
+| Projects, workspace files, guarded writes, search, import, diff, editor | Verified | Backend tests, Vitest, Playwright workspace authoring/preview flow in CI run `52107020206` | None for the verified scope |
+| Providers, router, budgets, usage accounting | Verified with local loopback stubs; **live external providers implemented, unverified live** | Loopback integration tests; provider config enforced key and fee opt-in; security URL policy | Live Ollama/LM Studio and hosted-provider check on a network-enabled machine |
+| Chats/SSE, agents, orchestrator runs, proposals, approvals, memory, workflows | Verified | Backend tests, Vitest, Playwright route and workspace flows in CI | None for the verified scope |
+| Local accounts, bearer sessions, RBAC, per-owner resource isolation | Verified | 79/79 LAN script checks locally and in CI run `52107020206`; 8 ownership tests; mock-peer tests | Two physical devices unverified |
+| Remote access (token-guarded LAN/reverse proxy) | Verified over a real single-host LAN-IP socket; **two-device path unverified** | 79/79 script locally and in CI over runner LAN address; earlier manual 22/22 run | Run `scripts/verify-lan.py` from a second physical device; TLS proxy/VPN test |
+| Terminal sandbox (one-shot + interactive PTY) | Verified with real bubblewrap in Linux CI; **blocked on this Termux host** | 8/8 bwrap tests inside the 196-test CI run `52107020206` (6 one-shot + 2 real PTY); API refuses host fallback | Optional manual smoke on a Linux host with `bubblewrap`; host support is required |
+| Plugin marketplace | Verified locally against temporary catalogs | Backend tests, frontend tests, plugin install/permission tests | No remote registry or third-party plugin support |
+| MCP stdio and HTTP | Verified with local stdio subprocess + HTTP JSON-RPC stub; **live remote MCP unverified** | Loopback integration tests; SSRF/pinned transport tests | Live MCP server check |
+| GitHub read-only | Verified live (11/11 against api.github.com) | Token supplied only via env, profile/repos/test/masked overview, no token leak | None for read-only |
+| GitHub writes (branch/commit/PR) | Implemented, mock-tested only | Backend tests; approval payload binding; DNS-pinned HTTPS transport | Isolated test repository + explicit approval to run live writes |
+| Security controls (SSRF, DNS pinning, audit redaction, vault, emergency stop, rate limiting, security headers) | Verified | Backend tests; 11 DNS-pinning tests; `docs/SECURITY-AUDIT.md` findings fixed | None open from the recorded audit; verify new findings via standard review |
+| Frontend unit/type/build | Verified | 74 Vitest tests, `tsc -b`, Vite build 2283 modules | None |
+| Browser E2E (Playwright) | Verified in Linux CI; **not runnable on this host** | 26/26 in CI run `52107020206`; specs under `frontend/e2e` | None for CI; local Termux cannot run it |
+| Portable Linux bundle | Verified in Linux CI | Clean extraction, first-run install, health/SPA/assets/capabilities smoke in CI | Target machine needs Python 3.11+ and first-run network |
+| Native desktop packaging (Tauri/Electron) | **Not implemented** | Evaluation only in `docs/DESKTOP-PACKAGING.md` | Decide Python sidecar distribution, signing, update path, build runners |
+| TLS tunnels/relays, full-disk encryption, auto commit/push, cloud deploy, full JS preview, untrusted extension runtime, computer use | **Not implemented** | Listed in `not_implemented` and docs | Product decision/design |
+
+## Release-candidate decision
+
+NEXUS IDE is a **local-foundation release candidate for single-host local use
+and LAN tests behind a trusted network or TLS proxy**. It is not a production
+GA release yet. The following gates remain before a broader RC/GA claim:
+
+1. **Two physical LAN devices:** run `scripts/verify-lan.py` from a second device
+   and record the result.
+2. **Live model provider:** exercise one local model (Ollama/LM Studio) and one
+   hosted provider with real credentials.
+3. **Live remote MCP:** connect one real MCP server over HTTP and one over stdio.
+4. **GitHub writes:** run a branch/commit/PR approval flow against an isolated
+   test repository with explicit approval.
+5. **Native installer decision:** either accept the portable bundle as the
+   release artifact or implement Tauri/Electron after the Python sidecar
+   question is settled.
+6. **Optional terminal smoke:** on a Linux host with bubblewrap, manually
+   exercise one-shot and interactive PTY sessions; CI already verifies the real
+   path.
+
+## Evidence commands
+
+```bash
+cd runtime && .venv/bin/python -m pytest -q                         # local: 188 passed + 8 skipped
+cd frontend && node node_modules/vitest/vitest.mjs run              # 74 passed
+cd frontend && node node_modules/typescript/bin/tsc -b              # clean
+cd frontend && node node_modules/vite/bin/vite.js build             # 2283 modules
+python3 scripts/verify-lan.py --base-url http://<LAN_IP>:8765 --cleanup-users
+```
+
+Windows/macOS native installers are not claimed; the portable bundle is the
+current packaging artifact.
