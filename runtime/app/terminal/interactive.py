@@ -125,7 +125,7 @@ async def _spawn_shell(project_root: str) -> ShellHandle:
 
     def write_fn(data: bytes) -> None:
         try:
-            os.write(transport.fileno(), data)
+            os.write(master_fd, data)
         except (OSError, ValueError) as exc:
             raise SessionError(f"Shell is no longer writable: {exc}") from exc
 
