@@ -229,4 +229,21 @@ describe('MarketplacePage', () => {
     await screen.findByText(/Plugin permission grant revoked/i)
     await within(reportSection).findByText(/NOT GRANTED/i)
   }, 30_000)
+  it('tolerates a malformed catalog payload without crashing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        const path = new URL(raw, 'http://127.0.0.1:8765').pathname.replace('/api/v1', '')
+        if (path === '/marketplace') return Promise.resolve(json({ unexpected: true }))
+        if (path === '/projects' || path === '/agents/roles') return Promise.resolve(json([]))
+        return Promise.resolve(json({ detail: `Unhandled ${path}` }, 404))
+      }),
+    )
+    renderPage()
+    await screen.findByRole('heading', { name: 'Marketplace' })
+    await waitFor(() => expect(screen.getByText(/0 plugins/)).toBeTruthy())
+    expect(screen.getByText('No valid plugin manifests found in the catalog directory.')).toBeTruthy()
+  })
+
 })

@@ -83,8 +83,14 @@ export default function MarketplacePage() {
         api.get<CatalogResponse>('/marketplace'),
         api.get<RoleItem[]>('/agents/roles'),
       ])
-      setCatalog(catalogResult)
-      setRoles(rolesResult)
+      setCatalog({
+        plugin_dir: catalogResult?.plugin_dir ?? '',
+        catalog: Array.isArray(catalogResult?.catalog) ? catalogResult.catalog : [],
+        issues: Array.isArray(catalogResult?.issues) ? catalogResult.issues : [],
+        installed_count: catalogResult?.installed_count ?? 0,
+        trust_note: catalogResult?.trust_note ?? '',
+      })
+      setRoles(Array.isArray(rolesResult) ? rolesResult : [])
     } catch (reason) {
       setError(errorText(reason, 'Could not load the local plugin catalog.'))
     } finally {

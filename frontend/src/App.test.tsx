@@ -149,6 +149,27 @@ const OBJECT_ROUTES: Record<string, unknown> = {
     },
     servers: [],
   },
+  '/api/v1/marketplace': {
+    plugin_dir: '/tmp/plugins',
+    catalog: [],
+    issues: [],
+    installed_count: 0,
+    trust_note: 'Local catalog only: no remote registry.',
+  },
+  '/api/v1/auth/status': {
+    accounts_enabled: false,
+    user_count: 0,
+    roles: ['admin', 'editor', 'viewer'],
+    session_ttl_hours: 12,
+  },
+  '/api/v1/auth/me': {
+    kind: 'local',
+    role: 'admin',
+    user_id: null,
+    username: 'local-user',
+    can_write: true,
+  },
+  '/api/v1/auth/users': [],
   '/api/v1/connections': {
     connections: [{ id: 'github', name: 'GitHub' }],
     github: {

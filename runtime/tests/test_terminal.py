@@ -104,7 +104,8 @@ def test_bwrap_command_is_project_scoped_and_clearens(
     project_root = tmp_path / "workspace"
     project_root.mkdir()
     args = build_bwrap_command(str(project_root), "echo hi")
-    assert args[0] == "bwrap"
+    # On a Linux host with bubblewrap installed the resolved absolute path is used.
+    assert Path(args[0]).name == "bwrap"
     assert "--unshare-all" in args
     assert "--clearenv" in args
     assert str(project_root) in args
