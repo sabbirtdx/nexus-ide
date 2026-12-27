@@ -30,7 +30,7 @@ and not implemented. It is the release-gate summary; detailed evidence lives in
 | MCP stdio and HTTP | Verified with local stdio subprocess + HTTP JSON-RPC stub; **live remote MCP unverified** | Loopback integration tests; SSRF/pinned transport tests | Live MCP server check |
 | GitHub read-only | Verified live (11/11 against api.github.com) | Token supplied only via env, profile/repos/test/masked overview, no token leak | None for read-only |
 | GitHub writes (branch/commit/PR) | Implemented, mock-tested only | Backend tests; approval payload binding; DNS-pinned HTTPS transport | Isolated test repository + explicit approval to run live writes |
-| Security controls (SSRF, DNS pinning, audit redaction, vault, emergency stop, rate limiting, security headers) | Verified | Backend tests; 11 DNS-pinning tests; `docs/SECURITY-AUDIT.md` findings fixed | None open from the recorded audit; verify new findings via standard review |
+| Security controls (SSRF, DNS pinning, audit redaction, vault, emergency stop, rate limiting, security headers) | Verified | Backend tests; 11 DNS-pinning tests; all 7 recorded `docs/SECURITY-AUDIT.md` findings fixed; `npm audit` 0 vulnerabilities; `pip-audit --local` clean | None open from the recorded audit; verify new findings via standard review |
 | Frontend unit/type/build | Verified | 74 Vitest tests, `tsc -b`, Vite build 2283 modules | None |
 | Browser E2E (Playwright) | Verified in Linux CI; **not runnable on this host** | 26/26 in CI run `52107020206`; specs under `frontend/e2e` | None for CI; local Termux cannot run it |
 | Portable Linux bundle | Verified in Linux CI | Clean extraction, first-run install, health/SPA/assets/capabilities smoke in CI | Target machine needs Python 3.11+ and first-run network |

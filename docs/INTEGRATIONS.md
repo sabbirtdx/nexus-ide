@@ -66,7 +66,7 @@ Then create a chat and send a message, which routes through the model router:
 
 ```bash
 CHAT=$(curl -sS -X POST "$BASE/api/v1/chats" -H 'Content-Type: application/json' -d '{"title":"Integrations"}')
-CHAT_ID=$(printf '%s' "$CHAT" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+CHAT_ID=$(printf '%s' "$CHAT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 
 curl -sS -X POST "$BASE/api/v1/chats/$CHAT_ID/messages" \
   -H 'Content-Type: application/json' \
@@ -119,7 +119,7 @@ Create a project if you want project-scoped model requirements:
 
 ```bash
 PROJECT=$(curl -sS -X POST "$BASE/api/v1/projects" -H 'Content-Type: application/json' -d '{"title": "Integrations"}')
-PROJECT_ID=$(printf '%s' "$PROJECT" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+PROJECT_ID=$(printf '%s' "$PROJECT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 ```
 
 Create a chat, then send a message without `provider_id` to let the router choose
