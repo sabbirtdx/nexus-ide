@@ -126,7 +126,7 @@ def test_real_bwrap_denies_network_and_isolates_pid_namespace(
         "    s.connect(('1.1.1.1', 80))\n"
         "    print('NETWORK_OPEN')\n"
         "except OSError as exc:\n"
-        '    print("NETWORK_BLOCKED", exc.errno)"'
+        "    print('NETWORK_BLOCKED', exc.errno)\""
     )
     command = f"echo pid=$$; {network_probe}"
     run = _execute(client, project, command)
