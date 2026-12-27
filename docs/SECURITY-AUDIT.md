@@ -12,6 +12,7 @@ manifests on branch `local-foundation`.
 | 2 | Truth drift in Security Center / capability matrix | `multi_user_rbac` still reported "NOT IMPLEMENTED" (single-user, no login layer), `remote_access` reported "IMPLEMENTED BUT UNVERIFIED", `github_connection` was "UNVERIFIED", and loopback/network-policy text predated the remote-access and RBAC work. | Fixed in `runtime/app/security/service.py` and `runtime/app/api/routes.py`: RBAC is `IMPLEMENTED AND VERIFIED`, remote access is `IMPLEMENTED AND VERIFIED` with proxy-loopback details and live LAN-IP evidence, GitHub read connection is `IMPLEMENTED AND VERIFIED` with writes still mock-tested only, loopback/network/preview/terminal text matches current behavior, and the portable Linux bundle is listed as a verified runtime capability (native installers remain not implemented). Tests updated in `test_health.py` and `test_security_stop.py`. |
 | 3 | Reproducible frontend builds | `frontend/package.json` requested core dependencies as `"latest"` and CI ran `npm install`, so fresh runners could silently pick new major versions. | Dependencies pinned to the exact lockfile versions (React 19.3.1, Vite 8.4.6, TypeScript 7.1.2, etc.), `package-lock.json` refreshed, and all CI jobs now use `npm ci`. |
 | 4 | Dependency vulnerabilities | Needed a fresh advisory check. | `npm audit --omit=dev --audit-level=high` and full `npm audit --audit-level=moderate` both reported 0 vulnerabilities (after retrying with IPv4-first DNS on Termux). `pip-audit --local` inside `runtime/.venv` reported "No known vulnerabilities found" (the local `nexus-ide-runtime` package itself is not on PyPI and was skipped). |
+| 5 | DNS rebinding in outbound HTTP (`runtime/app/core/netguard.py`, `runtime/app/providers/http.py`) | Configured URLs were validated before the HTTP client resolved the hostname again, so a hostile DNS answer could change between validation and connection; provider, MCP, and GitHub clients all shared this gap. | Fixed: `resolve_pinned_target()` re-resolves and validates every address at request time; `PinnedNetworkTransport` (now the default in `build_http_client()`) rewrites the URL host to a validated IP literal from that same answer, preserves the original `Host` header and TLS SNI/hostname via `sni_hostname`, falls back only across validated addresses, and callers keep redirects disabled. Test transport overrides still bypass pinning only in tests. Covered by 11 tests in `runtime/tests/test_dns_pinning.py` (pin/Host/SNI, default-port Host, 6 blocked rebound destinations, multi-address fallback, real TLS handshake with hostname verification, and real certificate-hostname mismatch rejection). |
 
 ## Controls reviewed and confirmed
 
@@ -26,6 +27,14 @@ manifests on branch `local-foundation`.
   strong token; forwarded/proxied loopback requests are no longer auto-trusted;
   `NEXUS_DISABLE_LOOPBACK_BYPASS=1` removes the bypass; validated by tests and
   a 22/22 live LAN-IP run (see [REMOTE-ACCESS.md](REMOTE-ACCESS.md)).
+- **Outbound HTTP / SSRF:** every provider, MCP, and GitHub request goes
+  through `PinnedNetworkTransport`: the hostname is resolved and every answer
+  validated immediately before connecting, the socket connects only to a
+  validated IP literal, the original hostname is kept for `Host` and TLS
+  SNI/certificate verification, and redirects are disabled. `validate_http_url`
+  rejects non-HTTP schemes, embedded credentials, fragments, blocked hostnames,
+  link-local/metadata/reserved addresses (including IPv4-mapped IPv6), private
+  or loopback DNS answers for non-local HTTPS hosts, and plain HTTP off-local.
 - **Workspace safety:** path resolution, symlink rejection, SHA-256 write
   preconditions, and approval-gated rename/delete/import are covered by
   workspace tests; previews are fetched with auth and rendered script-free
@@ -48,10 +57,6 @@ manifests on branch `local-foundation`.
 
 ## Residual risks and explicit limits
 
-- **DNS rebinding (SSRF):** URLs are validated before the HTTP client resolves
-  the hostname again; a hostile DNS server could change the answer between
-  validation and request. Pinning resolved IPs in the HTTP transport is not
-  implemented; operators should only configure endpoints they trust.
 - **Shared resources:** project ownership is enforced for projects and
   workspace routes, but chats, memory, and workflows remain shared among
   authenticated accounts on the same runtime.
