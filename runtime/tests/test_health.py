@@ -97,7 +97,7 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     if interactive_cap["state"] == "BLOCKED ON THIS HOST":
         assert "terminal_interactive_shell" in body["blocked"]
     else:
-        assert interactive_cap["state"] == "IMPLEMENTED BUT UNVERIFIED"
+        assert interactive_cap["state"] == "IMPLEMENTED AND VERIFIED"
     assert "terminal_interactive_shell" not in body["not_implemented"]
 
     marketplace_cap = by_id["plugin_marketplace"]

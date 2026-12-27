@@ -7,9 +7,10 @@ On hosts without bubblewrap every create attempt fails with
 ``SandboxUnavailableError``; there is no host fallback by design.
 
 The PTY-backed spawn path can only run where bubblewrap works. Automated tests
-drive the full session lifecycle against a fake shell so the state machine,
-streaming, input, limits, and approval gates are verified everywhere; the real
-bwrap PTY path remains unverified on hosts where the sandbox is blocked.
+drive the full session lifecycle against a fake shell everywhere so the state
+machine, streaming, input, limits, and approval gates are covered on all hosts,
+and real bubblewrap PTY integration tests run in Linux CI where user namespaces
+are available. On hosts where the sandbox is blocked, every session is refused.
 """
 
 from __future__ import annotations

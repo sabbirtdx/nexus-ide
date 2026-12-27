@@ -7,15 +7,18 @@ instead of pretending the sandbox was exercised.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.terminal.interactive import build_interactive_approval_payload
 from app.terminal.service import build_approval_payload, detect_sandbox
 
 from .conftest import approve, create_project
@@ -154,3 +157,136 @@ def test_real_bwrap_timeout_kills_command(client: TestClient) -> None:
     assert "never-reached" not in run["stdout"]
     assert run["duration_ms"] < 15000
     assert "exceeded" in run["error"]
+
+
+def _open_interactive_session(client: TestClient, project_id: str) -> str:
+    payload = build_interactive_approval_payload(project_id)
+    approval_id = approve(client, "terminal_interactive", project_id, payload)
+    created = client.post(
+        "/api/v1/terminal/sessions",
+        json={"project_id": project_id, "approval_id": approval_id},
+    )
+    assert created.status_code == 200, created.text
+    return created.json()["id"]
+
+
+def _normalized(text: str) -> str:
+    return text.replace("\r", "")
+
+
+def _poll_session(
+    client: TestClient,
+    session_id: str,
+    predicate: Any,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    last: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/v1/terminal/sessions/{session_id}")
+        assert response.status_code == 200, response.text
+        last = response.json()
+        if predicate(last):
+            return last
+        time.sleep(0.05)
+    raise AssertionError(f"session {session_id} did not reach expected state: {last}")
+
+
+@requires_bwrap
+def test_real_bwrap_interactive_pty_lifecycle_isolation_and_cleanup(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("NEXUS_HOST_SECRET_FOR_PTY", "must-not-leak")
+    project = create_project(client)
+    session_id = _open_interactive_session(client, project["id"])
+    try:
+        command = (
+            "printf 'P%s\\n' 'TY_READY'; "
+            "test -t 0 && printf 'PTY%s\\n' '_TTY_YES' || printf 'PTY%s\\n' '_TTY_NO'; "
+            "printf 'HOME%s=%s\\n' '' \"$HOME\"; "
+            "printf 'TERM%s=%s\\n' '' \"$TERM\"; "
+            "printf 'SECRET%s=%s\\n' '' \"${NEXUS_HOST_SECRET_FOR_PTY:-unset}\"; "
+            "test -e /etc/passwd && printf 'HOST%s=%s\\n' '_ETC' 'visible' || "
+            "printf 'HOST%s=%s\\n' '_ETC' 'hidden'; "
+            "test -e /root && printf 'HOST%s=%s\\n' '_ROOT' 'visible' || "
+            "printf 'HOST%s=%s\\n' '_ROOT' 'hidden'; "
+            "printf 'PID%s=%s\\n' '' \"$$\"; "
+            "echo pty-write-ok > pty-output.txt; "
+            "printf 'P%s\\n' 'TY_DONE'\n"
+        )
+        sent = client.post(
+            f"/api/v1/terminal/sessions/{session_id}/input",
+            json={"data": command},
+        )
+        assert sent.status_code == 200, sent.text
+        detail = _poll_session(
+            client,
+            session_id,
+            lambda session: "PTY_DONE" in _normalized(session.get("output", "")),
+        )
+        output = _normalized(detail.get("output", ""))
+        assert "PTY_READY" in output
+        assert "PTY_TTY_YES" in output
+        assert "SECRET=unset" in output
+        assert "must-not-leak" not in output
+        assert "TERM=dumb" in output
+        assert "HOST_ETC=hidden" in output
+        assert "HOST_ROOT=hidden" in output
+        home_line = next(line for line in output.splitlines() if line.startswith("HOME="))
+        assert home_line.removeprefix("HOME=").startswith(str(tmp_path / "workspaces"))
+        pid_line = next(line for line in output.splitlines() if line.startswith("PID="))
+        pid = int(pid_line.removeprefix("PID="))
+        assert 1 <= pid <= 3, output
+        assert detail["closed"] is False
+        written = list((tmp_path / "workspaces").rglob("pty-output.txt"))
+        assert len(written) == 1
+        assert written[0].read_text() == "pty-write-ok\n"
+    finally:
+        closed = client.delete(f"/api/v1/terminal/sessions/{session_id}")
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["closed"] is True
+    assert closed.json()["exit_reason"] == "closed"
+
+
+@requires_bwrap
+def test_real_bwrap_interactive_pty_natural_exit_and_sse_close(
+    client: TestClient,
+) -> None:
+    project = create_project(client)
+    session_id = _open_interactive_session(client, project["id"])
+    try:
+        sent = client.post(
+            f"/api/v1/terminal/sessions/{session_id}/input",
+            json={"data": "printf 'P%s\\n' 'TY_EXIT_OK'; exit\n"},
+        )
+        assert sent.status_code == 200, sent.text
+        final = _poll_session(client, session_id, lambda session: bool(session.get("closed")))
+        assert final["closed"] is True
+        assert final["exit_reason"] == "exited"
+        assert "PTY_EXIT_OK" in _normalized(final.get("output", ""))
+
+        events: list[dict[str, Any]] = []
+        with client.stream(
+            "GET", f"/api/v1/terminal/sessions/{session_id}/stream"
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            for line in response.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                event = json.loads(line[6:])
+                events.append(event)
+                if event.get("type") == "closed":
+                    break
+        output_text = "".join(
+            event.get("text", "") for event in events if event.get("type") == "output"
+        )
+        assert "PTY_EXIT_OK" in _normalized(output_text)
+        closed_events = [event for event in events if event.get("type") == "closed"]
+        assert len(closed_events) == 1
+        assert closed_events[0]["reason"] == "exited"
+    finally:
+        cleanup = client.delete(f"/api/v1/terminal/sessions/{session_id}")
+        assert cleanup.status_code == 200, cleanup.text

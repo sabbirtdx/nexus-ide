@@ -126,7 +126,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "remote_access",
             "name": "Authenticated remote access",
             "state": "IMPLEMENTED AND VERIFIED",
-            "detail": "Opt-in non-loopback binding (NEXUS_REMOTE_ACCESS=1 + NEXUS_ACCESS_TOKEN, min 16 chars) with constant-time bearer-token enforcement for remote peers; NEXUS_READ_TOKEN is GET/HEAD-only and user sessions also work. Direct loopback without forwarding headers stays trusted; any Forwarded/X-Forwarded-*/X-Real-IP header on a loopback peer requires authentication, and NEXUS_DISABLE_LOOPBACK_BYPASS=1 removes the bypass. Verified by automated proxy/loopback tests and a 22/22 live LAN-IP check; two physical devices remain untested. No TLS tunnel/relay is included — use a firewall, VPN, or HTTPS reverse proxy.",
+            "detail": "Opt-in non-loopback binding (NEXUS_REMOTE_ACCESS=1 + NEXUS_ACCESS_TOKEN, min 16 chars) with constant-time bearer-token enforcement for remote peers; NEXUS_READ_TOKEN is GET/HEAD-only and user sessions also work. Direct loopback without forwarding headers stays trusted; any Forwarded/X-Forwarded-*/X-Real-IP header on a loopback peer requires authentication, and NEXUS_DISABLE_LOOPBACK_BYPASS=1 removes the bypass. Verified by automated proxy/loopback tests, a 79/79 live LAN-IP check via scripts/verify-lan.py, and the same script over a runner LAN address in Linux CI; two physical devices remain untested. No TLS tunnel/relay is included — use a firewall, VPN, or HTTPS reverse proxy.",
         },
     ]
 
