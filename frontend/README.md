@@ -38,7 +38,7 @@ npm run build
 npm run test:e2e
 ```
 
-`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52102028896 (26/26 tests): shell/navigation/theme, accounts/RBAC, all 20 top-level routes, a real project→workspace→New file→edit→Save→blob iframe preview workflow, and mobile drawer navigation at 390×844.
+`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52105001128 (26/26 tests): shell/navigation/theme, accounts/RBAC, all 20 top-level routes, a real project→workspace→New file→edit→Save→blob iframe preview workflow, and mobile drawer navigation at 390×844. The same `e2e` job runs `scripts/verify-lan.py` against a remote-mode runtime over the runner's LAN address (79/79 checks in run 52105001128).
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 

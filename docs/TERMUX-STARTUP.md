@@ -96,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 188 pass + 6 bwrap-skipped on this host (194/194 in Linux CI, run 52102028896), 33 modules
+# Backend: 188 pass + 6 bwrap-skipped on this host (194/194 in Linux CI, run 52105001128), 33 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 74 tests, 10 files (includes route smoke for every top-level page)
@@ -118,7 +118,11 @@ another device, do **not** expose Vite or raw uvicorn directly without authentic
   Loopback requests carrying proxy forwarding headers are never auto-trusted;
   behind a same-host reverse proxy also set `NEXUS_DISABLE_LOOPBACK_BYPASS=1` so
   every request needs a token. No TLS is built in — see `docs/REMOTE-ACCESS.md`
-  for LAN steps, reverse-proxy examples, and verified evidence.
+  for LAN steps, reverse-proxy examples, and verified evidence. From a second
+  device, run `python3 scripts/verify-lan.py --base-url http://<LAN_IP>:8765
+  --cleanup-users` (standard library only) for 79 remote boundary/RBAC/ownership
+  checks; it passed 79/79 on a LAN-IP socket here and in Linux CI run
+  52105001128. Use disposable data/workspace dirs for the test run.
 - **SSH reverse tunnel** through a server you control, e.g.
   `ssh -N -R 8080:127.0.0.1:5173 user@your-server` (then browse
   `http://127.0.0.1:8080` on that server; put HTTPS + auth in front of it).
@@ -148,9 +152,10 @@ No public URL is created or assumed by these instructions.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
   specs + config are committed (`frontend/e2e`, 26 tests: shell, accounts/RBAC,
   all 20 routes, workspace authoring/preview flow, mobile drawer) and pass in the
-  GitHub Actions `e2e` job on `ubuntu-latest` (run 52102028896), but cannot be
-  executed on this host. Local route/page coverage is done by Vitest + jsdom
-  smoke tests and live API checks.
+  GitHub Actions `e2e` job on `ubuntu-latest` (run 52105001128), but cannot be
+  executed on this host. The same job runs `scripts/verify-lan.py` over the
+  runner's LAN address (79/79). Local route/page coverage is done by Vitest +
+  jsdom smoke tests and live API checks.
 - Live third-party model providers and remote MCP servers are configured in the
   UI but were only verified with mocked transports/loopback stubs here (no
   Ollama/LM Studio/remote MCP service on this host); GitHub read-only passed live

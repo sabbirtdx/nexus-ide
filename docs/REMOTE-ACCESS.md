@@ -2,9 +2,11 @@
 
 Status: remote access is **opt-in and token-guarded**. The security matrix was
 verified live on 2026-12-27 over a real non-loopback LAN socket on a single
-Android/Termux host (`192.0.0.4:8788`, 22/22 checks passed; see
-`docs/FINAL-STATUS.md`). A test across **two physical devices** has not been
-performed, and the runtime **does not terminate TLS**.
+Android/Termux host (`192.0.0.4:8788`): 22/22 manual boundary checks and 79/79
+automated checks via `scripts/verify-lan.py` (the same script passed 79/79 in
+Linux CI run 52105001128; see `docs/FINAL-STATUS.md`). A test across **two
+physical devices** has not been performed, and the runtime **does not terminate
+TLS**.
 
 ## What is enforced
 
@@ -88,16 +90,54 @@ curl -s -H "Authorization: Bearer $NEXUS_READ_TOKEN" -X POST \
   -H 'Content-Type: application/json' -d '{"name":"blocked"}' http://<LAN_IP>:8765/api/v1/projects   # 403
 ```
 
+### Automated LAN verification script (from a second device)
+
+`scripts/verify-lan.py` is a standard-library-only Python 3 script (nothing to
+`pip install`) that drives the whole remote boundary from another machine. Copy
+the repository (or at least the script) to the second device, export the same
+tokens used by the runtime, and run:
+
+```bash
+export NEXUS_ACCESS_TOKEN='<same admin token as the runtime>'
+export NEXUS_READ_TOKEN='<same read token as the runtime>'   # if configured
+python3 scripts/verify-lan.py --base-url http://<LAN_IP>:8765 --cleanup-users
+```
+
+It runs **79 checks** and exits non-zero on the first failure. Coverage includes
+unauthenticated `401`, public auth status, SPA shell and CSP, security headers,
+admin bearer and `X-Nexus-Token`, read-token read/write limits, CORS
+rejection/allowance, temporary editor/viewer account creation and login,
+admin-only gates (users, MCP, backups, security, GitHub requirements, router
+settings, marketplace install, usage budgets, tool permissions), provider and
+GitHub metadata redaction, owner-scoped project/workspace/memory/chat/workflow/
+approval/usage/budget access, foreign-resource `404`/no-op deletion, and admin
+session revocation plus re-login.
+
+Options: `--admin-token` / `--read-token` instead of env vars, `--skip-spa` when
+no built frontend is served, `--cors-origin http://<LAN_IP>:5173` to match a
+remote Vite dev origin, `--keep-budgets` to keep temporary budgets, and
+`--cleanup-users` to delete the temporary accounts. Projects, workspace files,
+chats, workflows, and approvals created by the checks remain, so run it against
+a **disposable runtime** (fresh `NEXUS_DATA_DIR` and `NEXUS_WORKSPACE_ROOT`).
+
+For a real two-device test: start the remote runtime on this host with fresh data
+directories, allow TCP 8765 on the trusted LAN, run the script from the second
+device, then open `http://<LAN_IP>:8765` in that device's browser and sign in.
+Record the script's summary plus the device names, OS versions, and browser
+versions. The CI `e2e` job also runs this script over the runner's LAN address
+against the built single-port SPA (79/79 in run 52105001128).
+
 Firewalls: allow TCP 8765 only on trusted networks (Wi-Fi LAN or VPN). Termux
 does not need root for ports above 1024. Android may show a battery/data warning
 for background listeners.
 
 ## Verified evidence (2026-12-27)
 
-A second runtime instance was started with `NEXUS_REMOTE_ACCESS=1`,
-`NEXUS_HOST=0.0.0.0`, port `8788`, fresh data/workspace directories, and both
-tokens, then exercised over `http://192.0.0.4:8788` (real non-loopback peer)
-with 22/22 checks passing:
+All runs used fresh data/workspace directories on this host.
+
+**Manual boundary run (22/22).** A runtime instance configured with
+`NEXUS_REMOTE_ACCESS=1`, `NEXUS_HOST=0.0.0.0`, port `8788`, and both tokens was
+exercised over `http://192.0.0.4:8788` (real non-loopback peer):
 
 - SPA shell `200` with CSP; `/api/v1/auth/status` `200`; other APIs `401`
   without a token; `200` with admin or read tokens; read token `POST` `403`.
@@ -109,18 +149,29 @@ with 22/22 checks passing:
   `Access-Control-Allow-Origin`) and allowed the configured dev origin.
 - On the same instance, direct loopback stayed token-free while loopback with
   `X-Forwarded-For` was denied without a token and allowed with the admin token.
-- Backend unit tests cover forwarded-header loopback requests with remote mode
-  on/off, `NEXUS_DISABLE_LOOPBACK_BYPASS=1`, and IPv4-mapped loopback peers.
-- Resource-level ownership enforcement behind these role gates is covered by
-  the 8-test `runtime/tests/test_resource_ownership.py` suite (projects,
-  workspace, memory, chats/messages/streams, workflows/runs, proposals,
-  approvals, terminal and orchestrator records, usage/budgets, admin-only
-  surfaces, provider/GitHub metadata redaction, and migration 008 backfill);
-  the live LAN run above focused on tokens, sessions, RBAC, project creation,
-  and HTTP boundary behavior.
+
+**Automated script run (79/79).** `scripts/verify-lan.py` was run from this host
+against the LAN address `http://192.0.0.4:8788` and passed all 79 checks:
+SPA/CSP, security headers, unauthenticated `401`, admin bearer and
+`X-Nexus-Token`, read-only token limits, CORS reject/allow, temporary
+editor/viewer account creation and login, admin-only gates, metadata
+redaction, owner-scoped projects/workspace/memory/chats/messages/workflows/
+approvals/usage/budgets, foreign-resource `404`/no-op deletion, and session
+revocation plus re-login. The CI `e2e` job runs the same script over the
+runner's LAN address against the built single-port SPA; it passed **79/79 in
+GitHub Actions run 52105001128** (all four CI jobs succeeded).
+
+Backend unit tests cover forwarded-header loopback requests with remote mode
+on/off, `NEXUS_DISABLE_LOOPBACK_BYPASS=1`, and IPv4-mapped loopback peers. The
+resource-level ownership enforcement behind the role gates is covered by the
+8-test `runtime/tests/test_resource_ownership.py` suite (projects, workspace,
+memory, chats/messages/streams, workflows/runs, proposals, approvals, terminal
+and orchestrator records, usage/budgets, admin-only surfaces, redaction, and
+migration 008 backfill).
 
 Still unverified: two physical devices, phone hotspot/client isolation quirks,
-and any public-internet exposure.
+and any public-internet exposure. Run `scripts/verify-lan.py` from the second
+device and record its output plus the device and browser details.
 
 ## Reverse proxy / HTTPS deployments
 
@@ -191,8 +242,8 @@ has no authentication of its own; never expose Vite beyond a trusted network.
 
 ## Limitations
 
-- Two physical devices have not been tested; run the smoke checks above before
-  relying on it.
+- Two physical devices have not been tested; run `scripts/verify-lan.py` and
+  the smoke checks above from the second device before relying on it.
 - No built-in TLS, relay, or tunnel (`tls_tunnels_and_relay` is not
   implemented).
 - Tokens are long-lived bearer secrets: rotate by changing the environment and
