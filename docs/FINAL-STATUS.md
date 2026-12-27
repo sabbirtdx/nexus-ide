@@ -7,10 +7,10 @@ Evidence recorded on the active branch `local-foundation` (2026-12-25–26). Eve
 | Suite | Result | Command |
 |---|---|---|
 | Backend pytest | **160 passed / 29 test modules** | `cd runtime && .venv/bin/python -m pytest -q` |
-| Frontend Vitest | **72 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
+| Frontend Vitest | **73 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
 | TypeScript | clean | `cd frontend && node node_modules/typescript/bin/tsc -b` |
-| Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2282 modules) |
-| Browser E2E (Playwright) | 4 specs committed; not run here | `cd frontend && npm run test:e2e` (fails on this host: `Unsupported platform: android`; runs in the CI `e2e` job) |
+| Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2283 modules) |
+| Browser E2E (Playwright) | **4/4 passed in GitHub Actions run 52069945154** | CI `e2e` job (ubuntu-latest, Chromium, report/screenshots/traces uploaded as `playwright-artifacts`); not runnable on this host (`Unsupported platform: android`) |
 
 Route smoke tests render the top-level routes against a mocked API (jsdom); they are unit-level, not real-browser tests.
 
@@ -25,7 +25,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 ## Honest limits on this host
 
 - **Terminal sandbox (bubblewrap) is `BLOCKED ON THIS HOST`.** The kernel rejects user namespaces (`CLONE_NEWUSER` EINVAL) and no `bwrap` is installed, so one-shot sandbox execution and interactive sessions report `BLOCKED ON THIS HOST`. They are implemented and covered by automated tests against a fake sandboxed shell (see `runtime/tests/test_terminal_interactive.py`, `runtime/tests/test_workspace_preview.py` pattern). On a supported Linux host: `sudo apt install bubblewrap` (Debian/Ubuntu) or `sudo dnf install bubblewrap` (Fedora); the capability matrix then flips to `IMPLEMENTED BUT UNVERIFIED` (real PTY path still needs manual verification there).
-- **Playwright browser tests are committed but were not run here.** `frontend/e2e/shell.spec.ts` and `frontend/e2e/accounts.spec.ts` (4 tests) plus `frontend/playwright.config.ts` (auto-starts the runtime on 127.0.0.1:8799 with a fresh temporary data/workspace dir, serving the built `frontend/dist` through single-port hosting) are wired into the GitHub Actions `e2e` job (ubuntu-latest, Chromium). This Termux/Android host cannot run them: Playwright aborts with `Unsupported platform: android`, so only TypeScript syntax was checked here. jsdom route smoke tests remain the local frontend coverage.
+- **Playwright browser tests pass in Linux CI but cannot run on this host.** `frontend/e2e/shell.spec.ts` and `frontend/e2e/accounts.spec.ts` (4 tests) plus `frontend/playwright.config.ts` (auto-starts the runtime on 127.0.0.1:8799 with a fresh temporary data/workspace dir, serving the built `frontend/dist` through single-port hosting) passed 4/4 in GitHub Actions run 52069945154 (job `Browser E2E (Playwright Chromium)`, ubuntu-latest, 43 s; HTML report + traces uploaded as `playwright-artifacts`). This Termux/Android host still cannot run them: Playwright aborts with `Unsupported platform: android`. jsdom route smoke tests remain the local frontend coverage. Two genuine bugs were found and fixed through this CI run: the runtime-hosted production build hardcoded `http://127.0.0.1:8765` (now same-origin `/api/v1`, with bearer headers on project/health fetches), and `MarketplacePage` crashed on a malformed catalog payload.
 - **Live third-party calls are unverified.** Provider adapters (Ollama, OpenAI-compatible, Anthropic, Gemini), GitHub API, and real remote MCP servers have no live third-party test evidence. Unit tests use mocked transports; `runtime/tests/test_live_loopback_integration.py` (5 tests) additionally exercises real sockets and a real subprocess on loopback: the OpenAI-compatible adapter against a real 127.0.0.1 HTTP stub (models, connection test, non-streaming + SSE streaming chat, retry/model fallback, unreachable-server reporting), the shipped `plugins/hello-mcp/server.py` as a real MCP stdio subprocess, and an MCP HTTP JSON-RPC stub.
 - **Remote access and local accounts/RBAC are opt-in and tested with simulated remote peers; unverified across two real devices.** Sessions, role gates, and project ownership isolation are covered in `runtime/tests/test_accounts_rbac.py`; use across two real devices remains unverified.
 - **Not implemented (also listed in `GET /api/v1/capabilities` → `not_implemented`):** TLS tunnels/relays, full-disk encryption, automatic (unapproved) commit/push, auto-deploy to any cloud, full JavaScript/dev-server browser preview sandbox, desktop packaging/installers, untrusted extension runtime, computer use.
@@ -47,7 +47,7 @@ Route smoke tests render the top-level routes against a mocked API (jsdom); they
 
 ```bash
 cd runtime && .venv/bin/python -m pytest -q          # 160 passed
-cd frontend && node node_modules/vitest/vitest.mjs run   # 72 passed
+cd frontend && node node_modules/vitest/vitest.mjs run   # 73 passed
 cd frontend && node node_modules/typescript/bin/tsc -b
 cd frontend && node node_modules/vite/bin/vite.js build
 ```
@@ -114,4 +114,4 @@ npm run build
 npm run test:e2e
 ```
 
-`.github/workflows/ci.yml` runs this in the `e2e` job on `ubuntu-latest`. **Not runnable on this Termux/Android host** (`Unsupported platform: android`); the specs have not been executed by the developer here — run them on a supported Linux host or CI before relying on them.
+`.github/workflows/ci.yml` runs this in the `e2e` job on `ubuntu-latest` and uploads `playwright-report/` + `test-results/` as `playwright-artifacts`. **Verified passing in GitHub Actions run 52069945154 (4/4 tests).** Not runnable on this Termux/Android host (`Unsupported platform: android`).

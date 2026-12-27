@@ -48,7 +48,7 @@ No mandatory cloud backend, cloud database, or cloud project storage. Hosted AI 
 - Runtime: Python + FastAPI. **Adopted.**
 - Database: SQLite (migrations 001–007, FTS5 memory). **Adopted.**
 - Local model adapters: Ollama and OpenAI-compatible local endpoints. **Implemented; live local inference not yet exercised on this host.**
-- Tests: pytest for the runtime (**160 passing**) and Vitest + Testing Library for the frontend (**72 passing**, `npm test`), plus `tsc -b` + `vite build` production build. Playwright browser E2E specs live in `frontend/e2e` (4 tests, wired into the GitHub Actions `e2e` job on ubuntu-latest); they cannot run on this Termux/Android host and were not executed here.
+- Tests: pytest for the runtime (**160 passing**) and Vitest + Testing Library for the frontend (**73 passing**, `npm test`), plus `tsc -b` + `vite build` production build. Playwright browser E2E specs live in `frontend/e2e` (4 tests, wired into the GitHub Actions `e2e` job on ubuntu-latest) and passed 4/4 in GitHub Actions run 52069945154; they cannot run on this Termux/Android host (`Unsupported platform: android`).
 - Desktop packaging: evaluate Tauri after runtime boundaries are stable. **Not implemented.**
 - Android: browser/Termux compatibility first. **Runtime and build verified on Termux; real-device lifecycle testing still pending.**
 
