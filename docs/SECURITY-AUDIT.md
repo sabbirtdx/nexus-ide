@@ -13,7 +13,8 @@ manifests on branch `local-foundation`.
 | 3 | Reproducible frontend builds | `frontend/package.json` requested core dependencies as `"latest"` and CI ran `npm install`, so fresh runners could silently pick new major versions. | Dependencies pinned to the exact lockfile versions (React 19.3.1, Vite 8.4.6, TypeScript 7.1.2, etc.), `package-lock.json` refreshed, and all CI jobs now use `npm ci`. |
 | 4 | Dependency vulnerabilities | Needed a fresh advisory check. | `npm audit --omit=dev --audit-level=high` and full `npm audit --audit-level=moderate` both reported 0 vulnerabilities (after retrying with IPv4-first DNS on Termux). `pip-audit --local` inside `runtime/.venv` reported "No known vulnerabilities found" (the local `nexus-ide-runtime` package itself is not on PyPI and was skipped). |
 | 5 | DNS rebinding in outbound HTTP (`runtime/app/core/netguard.py`, `runtime/app/providers/http.py`) | Configured URLs were validated before the HTTP client resolved the hostname again, so a hostile DNS answer could change between validation and connection; provider, MCP, and GitHub clients all shared this gap. | Fixed: `resolve_pinned_target()` re-resolves and validates every address at request time; `PinnedNetworkTransport` (now the default in `build_http_client()`) rewrites the URL host to a validated IP literal from that same answer, preserves the original `Host` header and TLS SNI/hostname via `sni_hostname`, falls back only across validated addresses, and callers keep redirects disabled. Test transport overrides still bypass pinning only in tests. Covered by 11 tests in `runtime/tests/test_dns_pinning.py` (pin/Host/SNI, default-port Host, 6 blocked rebound destinations, multi-address fallback, real TLS handshake with hostname verification, and real certificate-hostname mismatch rejection). |
-| 6 | Multi-user resource ownership and admin-only surfaces | Ownership gates covered projects and workspace routes, but chats/messages/streams, memory, workflows/schedules/runs, approvals, proposals, terminal runs/sessions, orchestrator/agent runs, usage summaries/budget lists, and several global configuration mutations were not consistently owner-scoped; admin-only enforcement stopped at user management and a few mutations, and non-admin overviews exposed provider key hints and GitHub metadata. | Fixed: request principals propagate through a `ContextVar` (`runtime/app/auth/principal.py`); migration `008_ownership.sql` adds `owner_id` columns/indexes to chats, workflows, and approvals and backfills from linked project/proposal/run/chat records; services enforce owner scope or derive access through `get_project()` (foreign IDs return not-found/404); linked/background cleanup uses explicit scoped helpers; terminal internal watchdog/shutdown paths bypass scope only internally. Admin-only middleware now covers users, GitHub, MCP, backups, and security for every method, plus mutations for providers, marketplace, router settings, tool permissions, and usage budgets; non-admin provider key hints and GitHub metadata are redacted; usage summaries and budget lists are scoped to the owner's projects (global budgets remain admin-managed), and router model preview validates project ownership. Covered by 8 tests in `runtime/tests/test_resource_ownership.py` (cross-user projects/workspace/memory, chats/messages/streams, workflow definitions/runs, approvals/proposals, terminal/orchestrator records, admin-only + redaction, usage/budget scoping and global configuration gates, and raw-SQL migration backfill). Full suite: 188 passed + 6 skipped on Termux, 194 passed in Linux CI run 52105001128. Capability matrix text updated to match. |
+| 6 | Multi-user resource ownership and admin-only surfaces | Ownership gates covered projects and workspace routes, but chats/messages/streams, memory, workflows/schedules/runs, approvals, proposals, terminal runs/sessions, orchestrator/agent runs, usage summaries/budget lists, and several global configuration mutations were not consistently owner-scoped; admin-only enforcement stopped at user management and a few mutations, and non-admin overviews exposed provider key hints and GitHub metadata. | Fixed: request principals propagate through a `ContextVar` (`runtime/app/auth/principal.py`); migration `008_ownership.sql` adds `owner_id` columns/indexes to chats, workflows, and approvals and backfills from linked project/proposal/run/chat records; services enforce owner scope or derive access through `get_project()` (foreign IDs return not-found/404); linked/background cleanup uses explicit scoped helpers; terminal internal watchdog/shutdown paths bypass scope only internally. Admin-only middleware now covers users, GitHub, MCP, backups, and security for every method, plus mutations for providers, marketplace, router settings, tool permissions, and usage budgets; non-admin provider key hints and GitHub metadata are redacted; usage summaries and budget lists are scoped to the owner's projects (global budgets remain admin-managed), and router model preview validates project ownership. Covered by 8 tests in `runtime/tests/test_resource_ownership.py` (cross-user projects/workspace/memory, chats/messages/streams, workflow definitions/runs, approvals/proposals, terminal/orchestrator records, admin-only + redaction, usage/budget scoping and global configuration gates, and raw-SQL migration backfill). Full suite: 188 passed + 8 skipped on Termux, 196 passed in Linux CI run 52107020206. Capability matrix text updated to match. |
+| 7 | Interactive PTY input on Python 3.12 (`runtime/app/terminal/interactive.py`) | The new real-bwrap interactive PTY integration tests failed in Linux CI because `send_input` wrote through `transport.fileno()`, which asyncio's `_UnixReadPipeTransport` does not expose on Python 3.12 (`AttributeError`). Fake-shell tests could not catch this because they bypass `_write_fn`. | Fixed: `_write_fn` now writes to the retained PTY master file descriptor from `os.openpty()`, still translating `OSError`/`ValueError` into `SessionError`. Covered by 2 real bwrap PTY integration tests (TTY input/output, project-scoped write, hidden `/etc/passwd` and `/root`, cleared host environment, PID namespace, natural exit + SSE closed event, explicit close) plus fake-shell state-machine tests. The real tests now pass in Linux CI run 52107020206 (8/8 bwrap tests inside 196 passed); capability matrix text updated to mark interactive shell `IMPLEMENTED AND VERIFIED` when bubblewrap is available. |
 
 ## Controls reviewed and confirmed
 
@@ -33,7 +34,7 @@ manifests on branch `local-foundation`.
   strong token; forwarded/proxied loopback requests are no longer auto-trusted;
   `NEXUS_DISABLE_LOOPBACK_BYPASS=1` removes the bypass; validated by tests and
   a 79/79 live LAN-IP run via `scripts/verify-lan.py` (also 79/79 in Linux CI
-  run 52105001128) plus an earlier 22/22 manual boundary run (see
+  run 52107020206) plus an earlier 22/22 manual boundary run (see
   [REMOTE-ACCESS.md](REMOTE-ACCESS.md)).
 - **Outbound HTTP / SSRF:** every provider, MCP, and GitHub request goes
   through `PinnedNetworkTransport`: the hostname is resolved and every answer
@@ -48,9 +49,12 @@ manifests on branch `local-foundation`.
   workspace tests; previews are fetched with auth and rendered script-free
   from blob URLs with injected CSP.
 - **Terminal and tools:** explicit single-use approvals bound to kind/subject/
-  payload; real bubblewrap one-shot isolation verified on Linux CI (network
-  denial, PID isolation, project-scoped writes, timeouts); host shell fallback
-  intentionally absent.
+  payload; real bubblewrap one-shot and interactive PTY isolation verified on
+  Linux CI (network denial, PID isolation, project-scoped writes, host
+  path/environment hiding, timeouts, PTY I/O, natural exit + SSE close,
+  explicit close); host shell fallback intentionally absent. Interactive shell
+  capability is reported as `BLOCKED ON THIS HOST` when bubblewrap is absent
+  and `IMPLEMENTED AND VERIFIED` when the sandbox probe succeeds.
 - **Secrets:** tracked-file scan found no real credentials (only a UI
   placeholder and redaction regexes); the vault key is created with `0600`
   permissions and AES-256-GCM encryption; admin API responses return masked
@@ -85,9 +89,10 @@ manifests on branch `local-foundation`.
   HTTPS reverse proxy. Full disk encryption is still not implemented.
 - **Unverified external integrations:** GitHub writes are mock-tested only;
   third-party MCP servers, Ollama/LM Studio, and hosted model providers were
-  not available on this host. Remote interactive shell over real bwrap PTYs and
-  a two-physical-device LAN run remain unverified (the 79-check LAN script
-  passed on a LAN-IP socket and in Linux CI against the runner's LAN address).
+  not available on this host. Real interactive bwrap PTY sessions are covered
+  by Linux CI integration tests; a two-physical-device LAN run remains
+  unverified (the 79-check LAN script passed on a LAN-IP socket and in Linux CI
+  against the runner's LAN address).
 - **Packaging:** the portable bundle is not a native installer and requires
   Python 3.11+ plus first-run pip network access; native Tauri/desktop
   installers are not built.

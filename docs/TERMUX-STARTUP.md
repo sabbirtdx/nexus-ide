@@ -96,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 188 pass + 6 bwrap-skipped on this host (194/194 in Linux CI, run 52105001128), 33 modules
+# Backend: 188 pass + 8 bwrap-skipped on this host (196/196 in Linux CI, run 52107020206), 33 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 74 tests, 10 files (includes route smoke for every top-level page)
@@ -122,7 +122,7 @@ another device, do **not** expose Vite or raw uvicorn directly without authentic
   device, run `python3 scripts/verify-lan.py --base-url http://<LAN_IP>:8765
   --cleanup-users` (standard library only) for 79 remote boundary/RBAC/ownership
   checks; it passed 79/79 on a LAN-IP socket here and in Linux CI run
-  52105001128. Use disposable data/workspace dirs for the test run.
+  52107020206. Use disposable data/workspace dirs for the test run.
 - **SSH reverse tunnel** through a server you control, e.g.
   `ssh -N -R 8080:127.0.0.1:5173 user@your-server` (then browse
   `http://127.0.0.1:8080` on that server; put HTTPS + auth in front of it).
@@ -146,13 +146,16 @@ No public URL is created or assumed by these instructions.
 
 ## 10. Environment limits on this host (honest)
 
-- Interactive terminal sandbox: **BLOCKED ON THIS HOST** (kernel refuses user
-  namespaces on this Android kernel; `bubblewrap` cannot run). The page works,
-  but real sandboxed commands need a supported Linux host.
+- Terminal sandbox (one-shot + interactive PTY): **BLOCKED ON THIS HOST**
+  (kernel refuses user namespaces on this Android kernel; `bubblewrap` cannot
+  run). The page works, but real sandboxed commands need a supported Linux host.
+  Linux CI run 52107020206 verifies 8 real bubblewrap tests (6 one-shot + 2
+  real interactive PTY sessions, including PTY I/O, host isolation, natural
+  exit + SSE close, and explicit close) inside the 196-test suite.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
   specs + config are committed (`frontend/e2e`, 26 tests: shell, accounts/RBAC,
   all 20 routes, workspace authoring/preview flow, mobile drawer) and pass in the
-  GitHub Actions `e2e` job on `ubuntu-latest` (run 52105001128), but cannot be
+  GitHub Actions `e2e` job on `ubuntu-latest` (run 52107020206), but cannot be
   executed on this host. The same job runs `scripts/verify-lan.py` over the
   runner's LAN address (79/79). Local route/page coverage is done by Vitest +
   jsdom smoke tests and live API checks.

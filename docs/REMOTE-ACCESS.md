@@ -4,7 +4,7 @@ Status: remote access is **opt-in and token-guarded**. The security matrix was
 verified live on 2026-12-27 over a real non-loopback LAN socket on a single
 Android/Termux host (`192.0.0.4:8788`): 22/22 manual boundary checks and 79/79
 automated checks via `scripts/verify-lan.py` (the same script passed 79/79 in
-Linux CI run 52105001128; see `docs/FINAL-STATUS.md`). A test across **two
+Linux CI run 52107020206; see `docs/FINAL-STATUS.md`). A test across **two
 physical devices** has not been performed, and the runtime **does not terminate
 TLS**.
 
@@ -125,7 +125,7 @@ directories, allow TCP 8765 on the trusted LAN, run the script from the second
 device, then open `http://<LAN_IP>:8765` in that device's browser and sign in.
 Record the script's summary plus the device names, OS versions, and browser
 versions. The CI `e2e` job also runs this script over the runner's LAN address
-against the built single-port SPA (79/79 in run 52105001128).
+against the built single-port SPA (79/79 in run 52107020206).
 
 Firewalls: allow TCP 8765 only on trusted networks (Wi-Fi LAN or VPN). Termux
 does not need root for ports above 1024. Android may show a battery/data warning
@@ -159,7 +159,7 @@ redaction, owner-scoped projects/workspace/memory/chats/messages/workflows/
 approvals/usage/budgets, foreign-resource `404`/no-op deletion, and session
 revocation plus re-login. The CI `e2e` job runs the same script over the
 runner's LAN address against the built single-port SPA; it passed **79/79 in
-GitHub Actions run 52105001128** (all four CI jobs succeeded).
+GitHub Actions run 52107020206** (all four CI jobs succeeded).
 
 Backend unit tests cover forwarded-header loopback requests with remote mode
 on/off, `NEXUS_DISABLE_LOOPBACK_BYPASS=1`, and IPv4-mapped loopback peers. The
