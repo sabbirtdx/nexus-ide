@@ -105,3 +105,64 @@ jobs:
             frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  package:
+    name: Portable Linux bundle
+    runs-on: ubuntu-latest
+    needs: [frontend, runtime]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build frontend
+        working-directory: frontend
+        run: npm install --no-audit --no-fund && npm run build
+      - name: Build portable bundle
+        run: bash scripts/build-portable-bundle.sh
+      - name: Smoke test portable bundle
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          tar -xzf dist-portable/nexus-ide-portable-*.tar.gz -C "$TMP"
+          BUNDLE="$TMP/nexus-ide"
+          export NEXUS_DATA_DIR="$TMP/data"
+          export NEXUS_WORKSPACE_ROOT="$TMP/workspaces"
+          "$BUNDLE/start.sh" --no-browser --port 8795 > "$TMP/bundle.log" 2>&1 &
+          PID=$!
+          READY=0
+          for _ in $(seq 1 150); do
+            if curl -fsS -m 2 http://127.0.0.1:8795/api/v1/health >/dev/null 2>&1; then READY=1; break; fi
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$READY" != "1" ]; then
+            echo "Portable bundle failed to become healthy" >&2
+            cat "$TMP/bundle.log" >&2 || true
+            kill "$PID" 2>/dev/null || true
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8795/api/v1/health
+          echo
+          INDEX="$(mktemp)"
+          curl -fsS http://127.0.0.1:8795/ > "$INDEX"
+          grep -q '<div id="root"></div>' "$INDEX"
+          ASSET="$(grep -o '/assets/index-[^"]*\.js' "$INDEX" | head -1)"
+          curl -fsS "http://127.0.0.1:8795${ASSET}" >/dev/null
+          curl -fsS http://127.0.0.1:8795/api/v1/capabilities >/dev/null
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
+          echo "Portable bundle smoke test passed"
+      - name: Upload portable bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ide-portable
+          path: dist-portable/nexus-ide-portable-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

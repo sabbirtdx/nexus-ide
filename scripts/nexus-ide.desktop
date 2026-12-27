@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NEXUS IDE
+Comment=Local-first AI development workspace
+Exec=sh -c 'cd "$(dirname "$1")" && exec ./start.sh' dummy %k
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;IDE;
+StartupNotify=true

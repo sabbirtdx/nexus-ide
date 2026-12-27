@@ -5,3 +5,6 @@
 # Playwright artifacts
 frontend/test-results/
 frontend/playwright-report/
+
+# Local portable bundle output
+dist-portable/
