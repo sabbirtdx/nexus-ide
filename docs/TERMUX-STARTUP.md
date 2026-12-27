@@ -96,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 164 pass + 6 bwrap-skipped on this host (170/170 in Linux CI), 30 modules
+# Backend: 169 pass + 6 bwrap-skipped on this host (175/175 in Linux CI), 31 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 74 tests, 10 files (includes route smoke for every top-level page)
@@ -146,8 +146,12 @@ No public URL is created or assumed by these instructions.
   namespaces on this Android kernel; `bubblewrap` cannot run). The page works,
   but real sandboxed commands need a supported Linux host.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
-  specs + config are committed (`frontend/e2e`, 4 tests) and pass in the GitHub
-  Actions `e2e` job on `ubuntu-latest` (run 52071859699), but cannot be executed on this host.
-  Local route/page coverage is done by Vitest + jsdom smoke tests and live API checks.
-- Live third-party integrations (hosted model providers, GitHub, remote MCP
-  servers) are configured in the UI but were only verified with mocked tests.
+  specs + config are committed (`frontend/e2e`, 26 tests: shell, accounts/RBAC,
+  all 20 routes, workspace authoring/preview flow, mobile drawer) and pass in the
+  GitHub Actions `e2e` job on `ubuntu-latest` (run 52077295857), but cannot be
+  executed on this host. Local route/page coverage is done by Vitest + jsdom
+  smoke tests and live API checks.
+- Live third-party model providers and remote MCP servers are configured in the
+  UI but were only verified with mocked transports/loopback stubs here (no
+  Ollama/LM Studio/remote MCP service on this host); GitHub read-only passed live
+  checks (11/11) and GitHub writes remain mock-tested only.

@@ -28,7 +28,7 @@ npm run build
 
 The API origin is same-origin (`/api/v1`) in production builds, so the runtime-hosted single-port app (and an HTTPS reverse proxy in front of it) works on any host/port; under the Vite dev server it defaults to port 8765 on the same host, overridable with `VITE_NEXUS_RUNTIME_ORIGIN`.
 
-Playwright browser E2E specs live in `e2e/` (`shell.spec.ts`, `accounts.spec.ts` — 4 tests) with `playwright.config.ts`, which starts the real runtime on `127.0.0.1:8799` against a fresh temporary data/workspace dir and serves the built `dist/` over the runtime's single-port hosting. Run them on a supported Linux desktop/CI runner (not Termux/Android, where Playwright aborts with `Unsupported platform: android`):
+Playwright browser E2E specs live in `e2e/` (`shell.spec.ts`, `accounts.spec.ts`, `routes.spec.ts`, `workspace-flow.spec.ts`, `mobile.spec.ts` — 26 tests) with `playwright.config.ts`, which starts the real runtime on `127.0.0.1:8799` against a fresh temporary data/workspace dir and serves the built `dist/` over the runtime's single-port hosting. Run them on a supported Linux desktop/CI runner (not Termux/Android, where Playwright aborts with `Unsupported platform: android`):
 
 ```bash
 cd ../runtime && python3 -m pip install -e ".[dev]" && cd ../frontend
@@ -38,7 +38,7 @@ npm run build
 npm run test:e2e
 ```
 
-`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52071859699 (4/4 tests).
+`.github/workflows/ci.yml` runs the same flow in its `e2e` job on `ubuntu-latest` and uploads the HTML report, traces, and failure screenshots as `playwright-artifacts`. Verified passing in GitHub Actions run 52077295857 (26/26 tests, 15.1 s): shell/navigation/theme, accounts/RBAC, all 20 top-level routes, a real project→workspace→New file→edit→Save→blob iframe preview workflow, and mobile drawer navigation at 390×844.
 
 The development server binds to loopback by default. Use `npm run dev:network` only when you intentionally need LAN access and understand the exposure.
 
