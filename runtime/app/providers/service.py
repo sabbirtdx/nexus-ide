@@ -6,6 +6,7 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
+from app.auth.principal import can_view_secret_metadata
 from app.core.audit import record_audit
 from app.core.netguard import UnsafeUrlError, host_is_local as _host_is_local, validate_http_url
 from app.core.utils import json_dumps, json_loads, redact_text, utc_now
@@ -110,7 +111,13 @@ def requires_paid_opt_in(spec: ProviderSpec, config: dict[str, Any]) -> bool:
     return classification in PAID_OPT_IN_CLASSIFICATIONS
 
 
-def _public_provider(spec: ProviderSpec, config: dict[str, Any], credential_hint: str | None) -> dict[str, Any]:
+def _public_provider(
+    spec: ProviderSpec,
+    config: dict[str, Any],
+    credential_hint: str | None,
+    *,
+    expose_key_hint: bool = True,
+) -> dict[str, Any]:
     classification = effective_classification(spec, config)
     base_url = _effective_base_url(spec, config)
     has_key = credential_hint is not None
@@ -141,7 +148,7 @@ def _public_provider(spec: ProviderSpec, config: dict[str, Any], credential_hint
         "requires_api_key": requires_key,
         "requires_paid_opt_in": needs_opt_in,
         "has_api_key": has_key,
-        "key_hint": credential_hint or "",
+        "key_hint": (credential_hint or "") if expose_key_hint else "",
         "configured": not reasons,
         "reasons": reasons,
         "config": {
@@ -171,11 +178,14 @@ def list_providers() -> list[dict[str, Any]]:
                 "SELECT name, key_hint FROM credentials WHERE kind = 'provider'"
             ).fetchall()
         }
+    expose_hints = can_view_secret_metadata()
     providers = []
     for provider_id in PROVIDER_ORDER:
         spec = PROVIDER_SPECS[provider_id]
         config = _load_config(provider_id)
-        providers.append(_public_provider(spec, config, hints.get(provider_id)))
+        providers.append(
+            _public_provider(spec, config, hints.get(provider_id), expose_key_hint=expose_hints)
+        )
     return providers
 
 
@@ -189,7 +199,12 @@ def get_provider(provider_id: str) -> dict[str, Any]:
             "SELECT key_hint FROM credentials WHERE kind = 'provider' AND name = ?",
             (provider_id,),
         ).fetchone()
-    return _public_provider(spec, config, row["key_hint"] if row else None)
+    return _public_provider(
+        spec,
+        config,
+        row["key_hint"] if row else None,
+        expose_key_hint=can_view_secret_metadata(),
+    )
 
 
 def configure_provider(provider_id: str, update: dict[str, Any]) -> dict[str, Any]:

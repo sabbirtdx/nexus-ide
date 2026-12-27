@@ -41,7 +41,8 @@ type GithubState = {
   requires_network: boolean
   read_only: boolean
   write_actions?: string[]
-  requirements: { kind: string; subject_id: string; payload: Record<string, unknown> }
+  requirements: { kind: string; subject_id: string; payload: Record<string, unknown> } | null
+  managed_by_admin?: boolean
 }
 
 type ConnectionsOverview = {
@@ -164,14 +165,19 @@ export default function ConnectionsPage() {
 
   async function requestDisconnect() {
     if (!overview) return
+    const requirements = overview.github.requirements
+    if (!requirements) {
+      setError('GitHub connection is managed by an administrator.')
+      return
+    }
     setBusy('request-disconnect')
     setError('')
     setNotice('')
     try {
       const approval = await createApproval(
-        overview.github.requirements.kind,
-        overview.github.requirements.subject_id,
-        overview.github.requirements.payload,
+        requirements.kind,
+        requirements.subject_id,
+        requirements.payload,
         'Disconnect GitHub and delete its stored token.',
       )
       setPendingApproval(approval)
@@ -204,6 +210,7 @@ export default function ConnectionsPage() {
   }
 
   const github = overview?.github
+  const githubManagedByAdmin = Boolean(github?.managed_by_admin)
   const catalog = (overview?.connections ?? []).filter(item => item.id !== 'github')
 
   async function buildWritePayload(): Promise<{ payload: Record<string, unknown>; fields: Record<string, string> }> {
@@ -317,14 +324,19 @@ export default function ConnectionsPage() {
             title="GitHub"
             description="Validate a personal access token, view your profile, and list repositories. Repository writes (create branch, commit file, open pull request) each require a fresh explicit approval bound to the exact payload."
             actions={
-              github?.connected ? (
+              github?.connected && !githubManagedByAdmin ? (
                 <button className="ghost-button small-button" onClick={() => void testConnection()} disabled={Boolean(busy)}>
                   {busy === 'test' ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />} Test token
                 </button>
               ) : undefined
             }
           >
-            {github?.connected ? (
+            {githubManagedByAdmin ? (
+              <div className="notice notice-info" role="status">
+                <ShieldCheck size={15} />
+                <span>GitHub connection is managed by an administrator on this runtime. Sign in with an admin account to connect, test, or disconnect GitHub.</span>
+              </div>
+            ) : github?.connected ? (
               <div className="connection-connected">
                 <div className="connection-status-card">
                   <div className="connection-status-head">
@@ -438,7 +450,7 @@ export default function ConnectionsPage() {
                 </div>
               </form>
             )}
-            {github && (
+            {github?.requirements && (
               <p className="field-hint">
                 Disconnect approval requirement: kind <span className="mono">{github.requirements.kind}</span>, subject{' '}
                 <span className="mono">{github.requirements.subject_id}</span>, payload{' '}
@@ -447,7 +459,7 @@ export default function ConnectionsPage() {
             )}
           </Section>
 
-          {github?.connected && (
+          {github?.connected && !githubManagedByAdmin && (
             <Section
               title="Repository writes (approval-gated)"
               description="Every write is a two-step action: create a github_write approval bound to the exact payload, approve it (here or in Security Center), then execute once. Nothing is committed or pushed automatically."

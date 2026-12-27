@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 
 from app.approvals.service import ApprovalError, consume_approval
+from app.auth.principal import can_view_secret_metadata
 from app.core.audit import record_audit
 from app.core.settings import get_setting, set_setting
 from app.core.utils import redact_text, truncate, utc_now
@@ -67,6 +68,7 @@ def github_requirements() -> dict[str, object]:
 
 def connections_overview() -> dict[str, object]:
     hint = _github_hint()
+    privileged = can_view_secret_metadata()
     state = get_setting(STATE_KEY, {}) or {}
     catalog: list[dict[str, object]] = [
         {
@@ -79,7 +81,7 @@ def connections_overview() -> dict[str, object]:
                 "create branch, commit a file, open a pull request. Nothing runs without a fresh approval."
             ),
             "requires_key": True,
-            "connected": hint is not None,
+            "connected": hint is not None if privileged else False,
         },
         {
             "id": "local_workspace",
@@ -93,17 +95,19 @@ def connections_overview() -> dict[str, object]:
     ]
     for item in UNIMPLEMENTED_CONNECTIONS:
         catalog.append({**item, "state": "NOT IMPLEMENTED", "requires_key": True, "connected": False})
+    github_state: dict[str, object] = {
+        "connected": hint is not None if privileged else False,
+        "key_hint": (hint or "") if privileged else "",
+        "last_test": state.get("last_test") if privileged else None,
+        "requires_network": True,
+        "read_only": False,
+        "write_actions": ["create_branch", "commit_file", "create_pull_request"] if privileged else [],
+        "requirements": github_requirements() if privileged else None,
+        "managed_by_admin": not privileged,
+    }
     return {
         "connections": catalog,
-        "github": {
-            "connected": hint is not None,
-            "key_hint": hint or "",
-            "last_test": state.get("last_test"),
-            "requires_network": True,
-            "read_only": False,
-            "write_actions": ["create_branch", "commit_file", "create_pull_request"],
-            "requirements": github_requirements(),
-        },
+        "github": github_state,
         "notes": [
             "GitHub supports read browsing plus approval-gated repository writes (create branch, commit file, open pull request).",
             "Every write requires a fresh 'github_write' approval bound to the exact action payload; nothing pushes or commits automatically.",

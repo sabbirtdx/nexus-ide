@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from app.agents.roles import AGENT_ROLES
+from app.auth.principal import acting_user_id, owner_allowed, owner_scope_id
 from app.agents.runner import AgentExecutionError, run_agent_task
 from app.approvals.service import ApprovalError, consume_approval, create_approval, get_approval
 from app.core.audit import record_audit
@@ -170,6 +171,7 @@ def _workflow_from_row(row: Any, *, include_steps: bool = True) -> dict[str, Any
     workflow: dict[str, Any] = {
         "id": row["id"],
         "project_id": row["project_id"],
+        "owner_id": row["owner_id"],
         "name": row["name"],
         "description": row["description"],
         "step_count": len(json_loads(row["steps_json"], [])),
@@ -202,21 +204,34 @@ def _run_from_row(row: Any) -> dict[str, Any]:
 
 def list_workflows(project_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 200))
+    clauses: list[str] = []
+    params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("owner_id = ?")
+        params.append(scope)
+    if project_id:
+        clauses.append("project_id = ?")
+        params.append(project_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection() as connection:
-        if project_id:
-            rows = connection.execute(
-                "SELECT * FROM workflows WHERE project_id = ? ORDER BY updated_at DESC LIMIT ?", (project_id, limit)
-            ).fetchall()
-        else:
-            rows = connection.execute("SELECT * FROM workflows ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+        rows = connection.execute(
+            f"SELECT * FROM workflows {where} ORDER BY updated_at DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
     return [_workflow_from_row(row) for row in rows]
+
+
+def _require_workflow_row(connection: Any, workflow_id: str) -> Any:
+    row = connection.execute("SELECT * FROM workflows WHERE id = ?", (workflow_id,)).fetchone()
+    if row is None or not owner_allowed(row["owner_id"]):
+        raise WorkflowNotFoundError("Workflow not found.")
+    return row
 
 
 def get_workflow(workflow_id: str) -> dict[str, Any]:
     with get_connection() as connection:
-        row = connection.execute("SELECT * FROM workflows WHERE id = ?", (workflow_id,)).fetchone()
-    if row is None:
-        raise WorkflowNotFoundError("Workflow not found.")
+        row = _require_workflow_row(connection, workflow_id)
     return _workflow_from_row(row)
 
 
@@ -231,11 +246,14 @@ def create_workflow(
     clean_name = " ".join(name.split())[:120]
     if not clean_name:
         raise WorkflowValidationError("Workflow name is required.")
+    owner_id: str | None = None
     if project_id:
         try:
-            get_project(project_id)
+            owner_id = get_project(project_id)["owner_id"]
         except ProjectNotFoundError as exc:
             raise WorkflowValidationError(str(exc)) from exc
+    else:
+        owner_id = acting_user_id()
     normalized_steps = _normalize_steps(steps, project_id)
     normalized_schedule = _normalize_schedule(schedule)
     workflow_id = new_id()
@@ -243,12 +261,13 @@ def create_workflow(
     with get_connection() as connection:
         connection.execute(
             """
-            INSERT INTO workflows (id, project_id, name, description, steps_json, schedule_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO workflows (id, project_id, owner_id, name, description, steps_json, schedule_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 workflow_id,
                 project_id,
+                owner_id,
                 clean_name,
                 description.strip()[:2000],
                 json_dumps(normalized_steps),
@@ -266,6 +285,7 @@ def update_workflow(workflow_id: str, updates: dict[str, Any]) -> dict[str, Any]
     name = current["name"]
     description = current["description"]
     project_id = current["project_id"]
+    owner_id = current.get("owner_id")
     steps = current["steps"]
     schedule = current["schedule"]
     if "name" in updates and updates["name"] is not None:
@@ -278,7 +298,7 @@ def update_workflow(workflow_id: str, updates: dict[str, Any]) -> dict[str, Any]
         project_id = updates["project_id"]
         if project_id:
             try:
-                get_project(project_id)
+                owner_id = get_project(project_id)["owner_id"]
             except ProjectNotFoundError as exc:
                 raise WorkflowValidationError(str(exc)) from exc
     if "steps" in updates and updates["steps"] is not None:
@@ -291,10 +311,10 @@ def update_workflow(workflow_id: str, updates: dict[str, Any]) -> dict[str, Any]
     with get_connection() as connection:
         connection.execute(
             """
-            UPDATE workflows SET project_id = ?, name = ?, description = ?, steps_json = ?, schedule_json = ?, updated_at = ?
+            UPDATE workflows SET project_id = ?, owner_id = ?, name = ?, description = ?, steps_json = ?, schedule_json = ?, updated_at = ?
             WHERE id = ?
             """,
-            (project_id, name, description, json_dumps(steps), json_dumps(schedule), now, workflow_id),
+            (project_id, owner_id, name, description, json_dumps(steps), json_dumps(schedule), now, workflow_id),
         )
         record_audit(connection, "workflow.update", workflow_id, f"name={name}")
     return get_workflow(workflow_id)
@@ -302,6 +322,9 @@ def update_workflow(workflow_id: str, updates: dict[str, Any]) -> dict[str, Any]
 
 def delete_workflow(workflow_id: str) -> bool:
     with get_connection() as connection:
+        row = connection.execute("SELECT owner_id FROM workflows WHERE id = ?", (workflow_id,)).fetchone()
+        if row is None or not owner_allowed(row["owner_id"]):
+            return False
         active = connection.execute(
             "SELECT COUNT(*) AS count FROM workflow_runs WHERE workflow_id = ? AND status IN ('queued', 'running', 'awaiting_approval')",
             (workflow_id,),
@@ -324,29 +347,51 @@ def list_workflow_runs(
     limit = max(1, min(limit, 100))
     clauses: list[str] = []
     params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("w.owner_id = ?")
+        params.append(scope)
     if workflow_id:
-        clauses.append("workflow_id = ?")
+        clauses.append("r.workflow_id = ?")
         params.append(workflow_id)
     if project_id:
-        clauses.append("project_id = ?")
+        clauses.append("r.project_id = ?")
         params.append(project_id)
     if status:
-        clauses.append("status = ?")
+        clauses.append("r.status = ?")
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection() as connection:
         rows = connection.execute(
-            f"SELECT * FROM workflow_runs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            f"""
+            SELECT r.* FROM workflow_runs r
+            JOIN workflows w ON w.id = r.workflow_id
+            {where}
+            ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?
+            """,
             (*params, limit),
         ).fetchall()
     return [_run_from_row(row) for row in rows]
 
 
+def _require_workflow_run_row(connection: Any, run_id: str) -> Any:
+    row = connection.execute(
+        """
+        SELECT r.*, w.owner_id AS workflow_owner_id
+        FROM workflow_runs r
+        JOIN workflows w ON w.id = r.workflow_id
+        WHERE r.id = ?
+        """,
+        (run_id,),
+    ).fetchone()
+    if row is None or not owner_allowed(row["workflow_owner_id"]):
+        raise WorkflowNotFoundError("Workflow run not found.")
+    return row
+
+
 def get_workflow_run(run_id: str) -> dict[str, Any]:
     with get_connection() as connection:
-        row = connection.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
-        if row is None:
-            raise WorkflowNotFoundError("Workflow run not found.")
+        row = _require_workflow_run_row(connection, run_id)
         run = _run_from_row(row)
         workflow_row = connection.execute("SELECT id, name, steps_json FROM workflows WHERE id = ?", (run["workflow_id"],)).fetchone()
     if workflow_row is not None:
@@ -1037,9 +1082,7 @@ def _handle_cancellation(run_id: str) -> None:
 
 async def cancel_workflow_run(run_id: str) -> dict[str, Any]:
     with get_connection() as connection:
-        row = connection.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
-    if row is None:
-        raise WorkflowNotFoundError("Workflow run not found.")
+        row = _require_workflow_run_row(connection, run_id)
     if row["status"] in FINAL_STATUSES:
         return get_workflow_run(run_id)
     task = _active.get(run_id)
@@ -1053,12 +1096,18 @@ async def cancel_workflow_run(run_id: str) -> dict[str, Any]:
     return get_workflow_run(run_id)
 
 
-async def process_pending_workflow_approvals() -> int:
+async def process_pending_workflow_approvals(run_id: str | None = None) -> int:
     """Resume workflow runs whose gate/command approvals were decided externally."""
     with get_connection() as connection:
-        rows = connection.execute(
-            "SELECT id FROM workflow_runs WHERE status = 'awaiting_approval'"
-        ).fetchall()
+        if run_id:
+            rows = connection.execute(
+                "SELECT id FROM workflow_runs WHERE status = 'awaiting_approval' AND id = ?",
+                (run_id,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT id FROM workflow_runs WHERE status = 'awaiting_approval'"
+            ).fetchall()
     resumed = 0
     for row in rows:
         run_id = row["id"]

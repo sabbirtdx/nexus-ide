@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.approvals.service import ApprovalError, consume_approval
+from app.auth.principal import owner_scope_id
 from app.core.audit import record_audit
 from app.core.utils import new_id, truncate, utc_now
 from app.database.connection import get_connection
@@ -267,16 +268,26 @@ def _run_from_row(row: Any) -> dict[str, Any]:
 
 def list_terminal_runs(project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
+    clauses: list[str] = []
+    params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("p.owner_id = ?")
+        params.append(scope)
+    if project_id:
+        clauses.append("terminal_runs.project_id = ?")
+        params.append(project_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection() as connection:
-        if project_id:
-            rows = connection.execute(
-                "SELECT * FROM terminal_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?",
-                (project_id, limit),
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                "SELECT * FROM terminal_runs ORDER BY created_at DESC LIMIT ?", (limit,)
-            ).fetchall()
+        rows = connection.execute(
+            f"""
+            SELECT terminal_runs.* FROM terminal_runs
+            JOIN projects p ON p.id = terminal_runs.project_id
+            {where}
+            ORDER BY terminal_runs.created_at DESC LIMIT ?
+            """,
+            (*params, limit),
+        ).fetchall()
     return [_run_from_row(row) for row in rows]
 
 
@@ -285,6 +296,10 @@ def get_terminal_run(run_id: str) -> dict[str, Any]:
         row = connection.execute("SELECT * FROM terminal_runs WHERE id = ?", (run_id,)).fetchone()
     if row is None:
         raise TerminalError("Terminal run not found.")
+    try:
+        get_project(row["project_id"])
+    except ProjectNotFoundError as exc:
+        raise TerminalError("Terminal run not found.") from exc
     return _run_from_row(row)
 
 

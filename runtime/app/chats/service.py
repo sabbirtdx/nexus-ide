@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, AsyncIterator
 
+from app.auth.principal import acting_user_id, owner_allowed, owner_scope_id
 from app.core.audit import record_audit
 from app.core.utils import json_dumps, json_loads, new_id, truncate, utc_now
 from app.database.connection import get_connection
@@ -31,6 +32,7 @@ def _chat_from_row(row: Any) -> dict[str, Any]:
     return {
         "id": row["id"],
         "project_id": row["project_id"],
+        "owner_id": row["owner_id"],
         "title": row["title"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -54,21 +56,24 @@ def _message_from_row(row: Any) -> dict[str, Any]:
 
 def _require_chat(connection: Any, chat_id: str) -> Any:
     row = connection.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
-    if row is None:
+    if row is None or not owner_allowed(row["owner_id"]):
         raise ChatNotFoundError(chat_id)
     return row
 
 
 def create_chat(project_id: str | None = None, title: str | None = None) -> dict[str, Any]:
+    owner_id: str | None = None
     if project_id:
-        get_project(project_id)
+        owner_id = get_project(project_id)["owner_id"]
+    else:
+        owner_id = acting_user_id()
     chat_id = new_id()
     now = utc_now()
     clean_title = (title or "").strip()[:MAX_CHAT_TITLE] or "New chat"
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO chats (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (chat_id, project_id, clean_title, now, now),
+            "INSERT INTO chats (id, project_id, owner_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (chat_id, project_id, owner_id, clean_title, now, now),
         )
         record_audit(connection, "chat.create", chat_id, f"project={project_id or 'none'}")
         row = connection.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
@@ -83,6 +88,10 @@ def list_chats(
     limit = max(1, min(limit, 200))
     clauses: list[str] = []
     params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("c.owner_id = ?")
+        params.append(scope)
     if project_id:
         clauses.append("c.project_id = ?")
         params.append(project_id)
@@ -143,6 +152,9 @@ def update_chat_title(chat_id: str, title: str) -> dict[str, Any]:
 
 def delete_chat(chat_id: str) -> bool:
     with get_connection() as connection:
+        row = connection.execute("SELECT owner_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if row is None or not owner_allowed(row["owner_id"]):
+            return False
         cursor = connection.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
         if cursor.rowcount:
             record_audit(connection, "chat.delete", chat_id, "")

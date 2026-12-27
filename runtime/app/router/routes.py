@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from app.projects.service import ProjectNotFoundError, get_project
 from app.router.schemas import RouterSelectRequest, RouterSettingsUpdate
 from app.router.service import RouterError, get_settings, select_model, update_settings
 
@@ -27,6 +28,11 @@ async def write_router_settings(payload: RouterSettingsUpdate) -> dict[str, Any]
 
 @router.post("/select")
 async def preview_model_selection(payload: RouterSelectRequest) -> dict[str, Any]:
+    if payload.project_id:
+        try:
+            get_project(payload.project_id)
+        except ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Project not found.") from exc
     return select_model(
         task_type=payload.task_type,
         project_id=payload.project_id,

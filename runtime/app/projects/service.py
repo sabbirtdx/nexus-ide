@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.auth.principal import acting_user_id, owner_allowed, owner_scope_id
 from app.database.connection import get_connection, get_workspace_root
 
 
@@ -31,6 +32,8 @@ def _project_from_row(row: sqlite3.Row) -> dict[str, str]:
 
 
 def create_project(name: str, description: str, owner_id: str | None = None) -> dict[str, object]:
+    if owner_id is None:
+        owner_id = acting_user_id()
     project_id = str(uuid.uuid4())
     workspace_root = get_workspace_root().expanduser().resolve()
     workspace_root.mkdir(parents=True, exist_ok=True)
@@ -68,6 +71,9 @@ def create_project(name: str, description: str, owner_id: str | None = None) -> 
 
 
 def list_projects(owner_id: str | None = None) -> list[dict[str, object]]:
+    scope = owner_scope_id()
+    if scope is not None:
+        owner_id = scope
     with get_connection() as connection:
         if owner_id is None:
             rows = connection.execute(
@@ -95,6 +101,6 @@ def get_project(project_id: str) -> dict[str, str]:
         row = connection.execute(
             "SELECT * FROM projects WHERE id = ?", (project_id,)
         ).fetchone()
-        if row is None:
+        if row is None or not owner_allowed(row["owner_id"]):
             raise ProjectNotFoundError(project_id)
         return _project_from_row(row)

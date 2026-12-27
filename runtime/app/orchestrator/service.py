@@ -8,6 +8,8 @@ import os
 from typing import Any
 
 from app.agents.runner import AgentExecutionError, run_agent_task
+from app.auth.principal import owner_scope_id
+from app.chats.service import ChatNotFoundError, get_chat
 from app.providers.errors import ProviderError
 from app.core.audit import record_audit
 from app.core.settings import get_setting
@@ -55,6 +57,17 @@ class RunValidationError(OrchestratorError):
 
 class TooManyRunsError(OrchestratorError):
     """Raised when too many runs are active at once."""
+
+
+def _require_project_scope(project_id: str | None, message: str = "Run not found.") -> None:
+    if owner_scope_id() is None:
+        return
+    if not project_id:
+        raise RunNotFoundError(message)
+    try:
+        get_project(project_id)
+    except ProjectNotFoundError as exc:
+        raise RunNotFoundError(message) from exc
 
 
 def _run_from_row(row: Any) -> dict[str, Any]:
@@ -151,11 +164,12 @@ def create_run(project_id: str, goal: str, mode: str = MODE_FULL, *, chat_id: st
     now = utc_now()
     key_to_id = {planned.key: new_id() for planned in plan}
     title = _title_from_goal(clean_goal)
+    if chat_id:
+        try:
+            get_chat(chat_id)
+        except ChatNotFoundError:
+            chat_id = None
     with get_connection() as connection:
-        if chat_id:
-            exists = connection.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone()
-            if exists is None:
-                chat_id = None
         connection.execute(
             """
             INSERT INTO task_runs (id, project_id, chat_id, goal, title, status, summary, report_json, error, created_at, updated_at)
@@ -663,6 +677,7 @@ def get_run(run_id: str, *, include_events: bool = True) -> dict[str, Any]:
         row = connection.execute("SELECT * FROM task_runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             raise RunNotFoundError("Run not found.")
+        _require_project_scope(row["project_id"])
         run = _run_from_row(row)
         task_rows = connection.execute("SELECT * FROM tasks WHERE run_id = ? ORDER BY seq", (run_id,)).fetchall()
         run["tasks"] = [_task_from_row(task_row) for task_row in task_rows]
@@ -694,16 +709,25 @@ def list_runs(
     limit = max(1, min(limit, 100))
     clauses: list[str] = []
     params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("p.owner_id = ?")
+        params.append(scope)
     if project_id:
-        clauses.append("project_id = ?")
+        clauses.append("task_runs.project_id = ?")
         params.append(project_id)
     if status:
-        clauses.append("status = ?")
+        clauses.append("task_runs.status = ?")
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection() as connection:
         rows = connection.execute(
-            f"SELECT * FROM task_runs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            f"""
+            SELECT task_runs.* FROM task_runs
+            JOIN projects p ON p.id = task_runs.project_id
+            {where}
+            ORDER BY task_runs.created_at DESC, task_runs.rowid DESC LIMIT ?
+            """,
             (*params, limit),
         ).fetchall()
     return [_run_from_row(row) for row in rows]
@@ -714,6 +738,7 @@ async def cancel_run(run_id: str) -> dict[str, Any]:
         row = connection.execute("SELECT * FROM task_runs WHERE id = ?", (run_id,)).fetchone()
     if row is None:
         raise RunNotFoundError("Run not found.")
+    _require_project_scope(row["project_id"])
     if row["status"] in FINAL_RUN_STATUSES:
         return get_run(run_id)
     _cancel_requested.add(run_id)
@@ -816,8 +841,12 @@ def recover_stale_runs() -> int:
 
 def delete_run(run_id: str) -> bool:
     with get_connection() as connection:
-        row = connection.execute("SELECT status FROM task_runs WHERE id = ?", (run_id,)).fetchone()
+        row = connection.execute("SELECT status, project_id FROM task_runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
+            return False
+        try:
+            _require_project_scope(row["project_id"])
+        except RunNotFoundError:
             return False
         if row["status"] not in FINAL_RUN_STATUSES:
             raise OrchestratorError("Cancel the run before deleting its history.")
@@ -828,9 +857,18 @@ def delete_run(run_id: str) -> bool:
 
 def get_task(task_id: str) -> dict[str, Any]:
     with get_connection() as connection:
-        row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = connection.execute(
+            """
+            SELECT t.*, r.project_id AS run_project_id
+            FROM tasks t
+            JOIN task_runs r ON r.id = t.run_id
+            WHERE t.id = ?
+            """,
+            (task_id,),
+        ).fetchone()
         if row is None:
             raise RunNotFoundError("Task not found.")
+        _require_project_scope(row["run_project_id"], "Task not found.")
         task = _task_from_row(row)
         agents = connection.execute(
             "SELECT id, role, provider_id, model, status, error, created_at, finished_at FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC",
@@ -842,38 +880,79 @@ def get_task(task_id: str) -> dict[str, Any]:
 
 def list_agent_runs(project_id: str | None = None, limit: int = 50, role: str | None = None) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
-    clauses: list[str] = ["status = 'completed'"]
+    clauses: list[str] = ["agent_runs.status = 'completed'"]
     params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("p.owner_id = ?")
+        params.append(scope)
     if project_id:
-        clauses.append("project_id = ?")
+        clauses.append("agent_runs.project_id = ?")
         params.append(project_id)
     if role:
-        clauses.append("role = ?")
+        clauses.append("agent_runs.role = ?")
         params.append(role)
     with get_connection() as connection:
         rows = connection.execute(
-            f"SELECT * FROM agent_runs WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?",
+            f"""
+            SELECT agent_runs.* FROM agent_runs
+            LEFT JOIN projects p ON p.id = agent_runs.project_id
+            WHERE {' AND '.join(clauses)}
+            ORDER BY agent_runs.created_at DESC LIMIT ?
+            """,
             (*params, limit),
         ).fetchall()
-    return [
-        {
-            "id": row["id"],
-            "run_id": row["run_id"],
-            "task_id": row["task_id"],
-            "workflow_run_id": row["workflow_run_id"],
-            "project_id": row["project_id"],
-            "role": row["role"],
-            "provider_id": row["provider_id"],
-            "model": row["model"],
-            "status": row["status"],
-            "error": row["error"],
-            "output": json_loads(row["output_json"], {}),
-            "created_at": row["created_at"],
-            "started_at": row["started_at"],
-            "finished_at": row["finished_at"],
-        }
-        for row in rows
-    ]
+    return [_agent_run_from_row(row) for row in rows]
+
+
+def _agent_run_from_row(row: Any, *, include_contract: bool = False) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "id": row["id"],
+        "run_id": row["run_id"],
+        "task_id": row["task_id"],
+        "workflow_run_id": row["workflow_run_id"],
+        "project_id": row["project_id"],
+        "role": row["role"],
+        "provider_id": row["provider_id"],
+        "model": row["model"],
+        "status": row["status"],
+        "error": row["error"],
+        "output": json_loads(row["output_json"], {}),
+        "created_at": row["created_at"],
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
+    if include_contract:
+        record["contract"] = json_loads(row["contract_json"], {})
+    return record
+
+
+def get_agent_run(agent_run_id: str) -> dict[str, Any]:
+    clauses = ["agent_runs.id = ?"]
+    params: list[Any] = [agent_run_id]
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("p.owner_id = ?")
+        params.append(scope)
+    with get_connection() as connection:
+        row = connection.execute(
+            f"""
+            SELECT agent_runs.* FROM agent_runs
+            LEFT JOIN projects p ON p.id = agent_runs.project_id
+            WHERE {' AND '.join(clauses)}
+            """,
+            params,
+        ).fetchone()
+    if row is None:
+        raise RunNotFoundError("Agent run not found.")
+    if scope is not None:
+        if not row["project_id"]:
+            raise RunNotFoundError("Agent run not found.")
+        try:
+            get_project(row["project_id"])
+        except ProjectNotFoundError as exc:
+            raise RunNotFoundError("Agent run not found.") from exc
+    return _agent_run_from_row(row, include_contract=True)
 
 
 async def wait_for_run(run_id: str, timeout: float = 60.0) -> dict[str, Any]:

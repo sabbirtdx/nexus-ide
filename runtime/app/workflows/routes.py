@@ -136,7 +136,7 @@ async def workflow_run_cancel(run_id: str) -> dict[str, Any]:
 async def workflow_run_resume(run_id: str, payload: WorkflowResumeRequest) -> dict[str, Any]:
     try:
         get_workflow_run(run_id)
-        await process_pending_workflow_approvals()
+        await process_pending_workflow_approvals(run_id)
         return get_workflow_run(run_id)
     except WorkflowError as exc:
         raise _workflow_http(exc) from exc

@@ -12,7 +12,7 @@ from typing import Any
 from app.core.audit import record_audit
 from app.core.utils import json_dumps, json_loads, new_id, utc_now
 from app.database.connection import get_connection
-from app.projects.service import get_project
+from app.projects.service import ProjectNotFoundError, get_project
 from app.workspace.service import (
     InvalidWorkspacePathError,
     WorkspaceEntryNotFoundError,
@@ -138,6 +138,10 @@ def get_memory(entry_id: str) -> dict[str, Any]:
         row = connection.execute("SELECT * FROM memory_entries WHERE id = ?", (entry_id,)).fetchone()
     if row is None:
         raise MemoryError_("Memory entry not found.")
+    try:
+        get_project(row["project_id"])
+    except ProjectNotFoundError as exc:
+        raise MemoryError_("Memory entry not found.") from exc
     return _entry_from_row(row)
 
 
@@ -182,6 +186,10 @@ def delete_memory(entry_id: str) -> bool:
         row = connection.execute("SELECT project_id FROM memory_entries WHERE id = ?", (entry_id,)).fetchone()
         if row is None:
             return False
+        try:
+            get_project(row["project_id"])
+        except ProjectNotFoundError:
+            return False
         connection.execute("DELETE FROM memory_fts WHERE entry_id = ?", (entry_id,))
         connection.execute("DELETE FROM memory_entries WHERE id = ?", (entry_id,))
         record_audit(connection, "memory.delete", entry_id, f"project={row['project_id']}")
@@ -189,6 +197,7 @@ def delete_memory(entry_id: str) -> bool:
 
 
 def list_memory(project_id: str, kind: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    get_project(project_id)
     limit = max(1, min(limit, 500))
     with get_connection() as connection:
         if kind:
@@ -205,6 +214,7 @@ def list_memory(project_id: str, kind: str | None = None, limit: int = 200) -> l
 
 
 def search_memory(project_id: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
+    get_project(project_id)
     limit = max(1, min(limit, 100))
     tokens = _tokenize(query)
     if not tokens:
@@ -267,6 +277,7 @@ def export_project_memory(project_id: str) -> dict[str, Any]:
 
 
 def delete_project_memory(project_id: str) -> int:
+    get_project(project_id)
     with get_connection() as connection:
         connection.execute("DELETE FROM memory_fts WHERE project_id = ?", (project_id,))
         cursor = connection.execute("DELETE FROM memory_entries WHERE project_id = ?", (project_id,))
@@ -454,6 +465,7 @@ def index_status(project_id: str) -> dict[str, Any]:
 
 
 def search_code(project_id: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
+    get_project(project_id)
     limit = max(1, min(limit, 100))
     tokens = _tokenize(query)
     if not tokens:
@@ -486,6 +498,7 @@ def search_code(project_id: str, query: str, limit: int = 20) -> list[dict[str, 
 
 
 def clear_code_index(project_id: str) -> dict[str, int]:
+    get_project(project_id)
     with get_connection() as connection:
         rows = connection.execute(
             "SELECT id FROM code_chunks WHERE project_id = ?", (project_id,)

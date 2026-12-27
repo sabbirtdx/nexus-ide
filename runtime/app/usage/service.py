@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.auth.principal import owner_scope_id
 from app.core.utils import json_loads, utc_now
 from app.database.connection import get_connection
+from app.projects.service import get_project
 
 BUDGET_SCOPES = {"global", "project", "task"}
 
@@ -121,10 +123,29 @@ def get_budget(scope: str, scope_id: str) -> dict[str, Any] | None:
 
 
 def list_budgets() -> list[dict[str, Any]]:
+    scope = owner_scope_id()
     with get_connection() as connection:
-        rows = connection.execute(
-            "SELECT * FROM budgets ORDER BY scope, scope_id"
-        ).fetchall()
+        if scope is None:
+            rows = connection.execute(
+                "SELECT * FROM budgets ORDER BY scope, scope_id"
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT * FROM budgets
+                WHERE scope = 'global'
+                   OR (scope = 'project' AND scope_id IN (
+                       SELECT id FROM projects WHERE owner_id = ?
+                   ))
+                   OR (scope = 'task' AND scope_id IN (
+                       SELECT task_runs.id FROM task_runs
+                       JOIN projects ON projects.id = task_runs.project_id
+                       WHERE projects.owner_id = ?
+                   ))
+                ORDER BY scope, scope_id
+                """,
+                (scope, scope),
+            ).fetchall()
     budgets = [
         {
             "scope": row["scope"],
@@ -249,8 +270,17 @@ def check_budget(project_id: str | None = None, task_id: str | None = None) -> d
 
 
 def summarize_usage(project_id: str | None = None) -> dict[str, Any]:
-    where = " WHERE project_id = ?" if project_id else ""
-    params: tuple[Any, ...] = (project_id,) if project_id else ()
+    scope = owner_scope_id()
+    if project_id:
+        get_project(project_id)
+        where = " WHERE project_id = ?"
+        params: tuple[Any, ...] = (project_id,)
+    elif scope is not None:
+        where = " WHERE project_id IN (SELECT id FROM projects WHERE owner_id = ?)"
+        params = (scope,)
+    else:
+        where = ""
+        params = ()
     with get_connection() as connection:
         totals = connection.execute(
             f"""

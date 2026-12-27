@@ -10,7 +10,14 @@ import re
 import time
 from collections import deque
 
-from app.auth.principal import LOCAL_ADMIN, SERVICE_ADMIN, SERVICE_READ, Principal
+from app.auth.principal import (
+    LOCAL_ADMIN,
+    SERVICE_ADMIN,
+    SERVICE_READ,
+    Principal,
+    reset_current_principal,
+    set_current_principal,
+)
 from app.auth.service import resolve_session
 from app.core.config import access_token, loopback_bypass_disabled, read_token, token_enforcement_active
 
@@ -117,16 +124,22 @@ _PUBLIC_AUTH_ROUTES = frozenset({("POST", "/api/v1/auth/login"), ("GET", "/api/v
 _PROJECT_PATH_RE = re.compile(
     r"^/api/v1/projects/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/|$)"
 )
-# User-management endpoints are admin-only.
-_ADMIN_ONLY_PREFIXES = ("/api/v1/auth/users",)
+# System administration, secrets-adjacent integrations, backups, audit logs, and
+# user management are admin-only for every method.
+_ADMIN_ONLY_PREFIXES = (
+    "/api/v1/auth/users",
+    "/api/v1/connections/github",
+    "/api/v1/mcp",
+    "/api/v1/backups",
+    "/api/v1/security",
+)
 # (path prefix, mutating methods) allowed only for the admin role.
 _ADMIN_ONLY_MUTATIONS = (
     ("/api/v1/providers", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
-    ("/api/v1/backups", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
-    ("/api/v1/connections/github/connect", frozenset({"POST"})),
-    ("/api/v1/connections/github", frozenset({"DELETE"})),
-    ("/api/v1/security/stop-all", frozenset({"POST"})),
-    ("/api/v1/security/resume-all", frozenset({"POST"})),
+    ("/api/v1/marketplace", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
+    ("/api/v1/router/settings", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
+    ("/api/v1/tools/permissions", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
+    ("/api/v1/usage/budgets", frozenset({"POST", "PUT", "PATCH", "DELETE"})),
 )
 
 
@@ -141,7 +154,7 @@ def _matches_prefix(path: str, prefix: str) -> bool:
 def authorize_request(principal: Principal, method: str, path: str) -> tuple[int, str] | None:
     """Role-based method/path gate for authenticated session and token principals."""
     if any(_matches_prefix(path, prefix) for prefix in _ADMIN_ONLY_PREFIXES) and principal.role != "admin":
-        return (403, "Admin role required for user management.")
+        return (403, "Admin role required for this operation.")
     if method in {"GET", "HEAD", "OPTIONS"}:
         return None
     if principal.role == "viewer":
@@ -182,11 +195,20 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
     (service admin), NEXUS_READ_TOKEN (service read-only: GET/HEAD only), or a
     user session token from POST /api/v1/auth/login. Session roles are enforced
     by role/path rules (viewer read-only; editor blocked from user, provider,
-    backup, GitHub-credential, and emergency-stop mutations; admin everything),
-    and non-admin sessions can only reach projects they own. Enforcement reads
+    backup, GitHub/MCP/audit/security, and emergency-stop operations; admin
+    everything), and non-admin sessions can only reach resources they own.
+    Enforcement reads
     the environment per request so operators and tests can configure it without
     a restart, and secrets are compared in constant time.
     """
+
+    async def _call_with_principal(self, request: Request, call_next, principal: Principal) -> Response:
+        request.state.principal = principal
+        token = set_current_principal(principal)
+        try:
+            return await call_next(request)
+        finally:
+            reset_current_principal(token)
 
     async def dispatch(self, request: Request, call_next) -> Response:
         if request.method == "OPTIONS":
@@ -196,8 +218,7 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         peer = request.client.host if request.client else ""
         if _peer_is_loopback(peer) and not _has_forwarded_headers(request) and not loopback_bypass_disabled():
-            request.state.principal = LOCAL_ADMIN
-            return await call_next(request)
+            return await self._call_with_principal(request, call_next, LOCAL_ADMIN)
         if not token_enforcement_active():
             if _peer_is_loopback(peer):
                 return JSONResponse(
@@ -211,8 +232,7 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
                     status_code=401,
                     headers={"WWW-Authenticate": 'Bearer realm="nexus"'},
                 )
-            request.state.principal = LOCAL_ADMIN
-            return await call_next(request)
+            return await self._call_with_principal(request, call_next, LOCAL_ADMIN)
 
         admin = access_token()
         read_only = read_token()
@@ -256,8 +276,7 @@ class AccessTokenMiddleware(BaseHTTPMiddleware):
         if _project_access_denied(principal, path):
             # 404 (not 403) so other users' project ids are not confirmed.
             return JSONResponse({"detail": "Project not found."}, status_code=404)
-        request.state.principal = principal
-        return await call_next(request)
+        return await self._call_with_principal(request, call_next, principal)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

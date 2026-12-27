@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.approvals.service import ApprovalError, consume_approval
+from app.auth.principal import owner_scope_id
 from app.core.audit import record_audit
 from app.core.utils import new_id, utc_now
 from app.database.connection import get_connection
@@ -219,6 +220,10 @@ def _require_session(session_id: str) -> InteractiveSession:
     session = _sessions.get(session_id)
     if session is None:
         raise SessionNotFoundError("Interactive session not found.")
+    try:
+        get_project(session.project_id)
+    except ProjectNotFoundError as exc:
+        raise SessionNotFoundError("Interactive session not found.") from exc
     return session
 
 
@@ -239,10 +244,10 @@ async def _watchdog(session: InteractiveSession) -> None:
             await asyncio.sleep(15)
             now = time.monotonic()
             if now - session.started_monotonic > MAX_SESSION_SECONDS:
-                await close_session(session.id, reason="max_duration")
+                await close_session(session.id, reason="max_duration", internal=True)
                 return
             if now - session.last_activity > IDLE_TIMEOUT_SECONDS:
-                await close_session(session.id, reason="idle_timeout")
+                await close_session(session.id, reason="idle_timeout", internal=True)
                 return
     except asyncio.CancelledError:
         pass
@@ -312,7 +317,17 @@ async def create_session(project_id: str, approval_id: str | None = None) -> dic
 
 def list_sessions(project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
-    sessions = [session for session in _sessions.values() if project_id is None or session.project_id == project_id]
+    scoped = owner_scope_id() is not None
+    sessions: list[InteractiveSession] = []
+    for session in _sessions.values():
+        if project_id is not None and session.project_id != project_id:
+            continue
+        if scoped:
+            try:
+                get_project(session.project_id)
+            except ProjectNotFoundError:
+                continue
+        sessions.append(session)
     sessions.sort(key=lambda item: item.created_at, reverse=True)
     return [session.summary() for session in sessions[:limit]]
 
@@ -334,8 +349,8 @@ async def send_input(session_id: str, data: str) -> dict[str, Any]:
     return session.summary()
 
 
-async def close_session(session_id: str, *, reason: str = "closed") -> dict[str, Any]:
-    session = _require_session(session_id)
+async def close_session(session_id: str, *, reason: str = "closed", internal: bool = False) -> dict[str, Any]:
+    session = _session_for_internal(session_id) if internal else _require_session(session_id)
     if not session.closed:
         session.close_reason = reason
         with get_connection() as connection:
@@ -357,13 +372,20 @@ async def close_session(session_id: str, *, reason: str = "closed") -> dict[str,
     return session.summary()
 
 
+def _session_for_internal(session_id: str) -> InteractiveSession:
+    session = _sessions.get(session_id)
+    if session is None:
+        raise SessionNotFoundError("Interactive session not found.")
+    return session
+
+
 async def close_all_sessions() -> int:
     """Force-close every open session (global stop / shutdown)."""
     closed = 0
     for session_id in list(_sessions):
         session = _sessions[session_id]
         if not session.closed:
-            await close_session(session_id, reason="shutdown")
+            await close_session(session_id, reason="shutdown", internal=True)
             closed += 1
     return closed
 

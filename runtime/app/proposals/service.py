@@ -6,6 +6,7 @@ import difflib
 from typing import Any
 
 from app.approvals.service import ApprovalError, consume_approval
+from app.auth.principal import owner_scope_id
 from app.core.audit import record_audit
 from app.core.utils import new_id, utc_now
 from app.database.connection import get_connection
@@ -71,6 +72,10 @@ def get_proposal(proposal_id: str, *, include_content: bool = True) -> dict[str,
         row = connection.execute("SELECT * FROM proposals WHERE id = ?", (proposal_id,)).fetchone()
         if row is None:
             raise ProposalNotFoundError(proposal_id)
+        try:
+            get_project(row["project_id"])
+        except ProjectNotFoundError as exc:
+            raise ProposalNotFoundError(proposal_id) from exc
         change_rows = connection.execute(
             "SELECT * FROM proposal_changes WHERE proposal_id = ? ORDER BY path", (proposal_id,)
         ).fetchall()
@@ -90,20 +95,30 @@ def list_proposals(
     limit = max(1, min(limit, 200))
     clauses: list[str] = []
     params: list[Any] = []
+    scope = owner_scope_id()
+    if scope is not None:
+        clauses.append("p.owner_id = ?")
+        params.append(scope)
     if project_id:
-        clauses.append("project_id = ?")
+        clauses.append("pr.project_id = ?")
         params.append(project_id)
     if status:
-        clauses.append("status = ?")
+        clauses.append("pr.status = ?")
         params.append(status)
     if run_id:
-        clauses.append("run_id = ?")
+        clauses.append("pr.run_id = ?")
         params.append(run_id)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     params.append(limit)
     with get_connection() as connection:
         rows = connection.execute(
-            f"SELECT * FROM proposals{where} ORDER BY created_at DESC, rowid DESC LIMIT ?", params
+            f"""
+            SELECT pr.* FROM proposals pr
+            JOIN projects p ON p.id = pr.project_id
+            {where}
+            ORDER BY pr.created_at DESC, pr.rowid DESC LIMIT ?
+            """,
+            params,
         ).fetchall()
         results: list[dict[str, Any]] = []
         for row in rows:
@@ -212,6 +227,10 @@ def reject_proposal(proposal_id: str) -> dict[str, Any]:
         row = connection.execute("SELECT * FROM proposals WHERE id = ?", (proposal_id,)).fetchone()
         if row is None:
             raise ProposalNotFoundError(proposal_id)
+        try:
+            get_project(row["project_id"])
+        except ProjectNotFoundError as exc:
+            raise ProposalNotFoundError(proposal_id) from exc
         if row["status"] in {"applied", "partially_applied"}:
             raise ProposalError("Applied proposals cannot be rejected.")
         connection.execute(

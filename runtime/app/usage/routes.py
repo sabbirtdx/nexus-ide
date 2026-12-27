@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.projects.service import ProjectNotFoundError, get_project
 from app.usage.schemas import BudgetUpdate
 from app.usage.service import (
     check_budget,
@@ -22,7 +23,10 @@ router = APIRouter(prefix="/api/v1/usage", tags=["usage"])
 async def usage_overview(
     project_id: str | None = Query(default=None, max_length=80),
 ) -> dict[str, Any]:
-    return summarize_usage(project_id)
+    try:
+        return summarize_usage(project_id)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @router.get("/budgets")
@@ -51,4 +55,16 @@ async def budget_status(
     project_id: str | None = Query(default=None, max_length=80),
     task_id: str | None = Query(default=None, max_length=80),
 ) -> dict[str, Any]:
+    try:
+        if project_id:
+            get_project(project_id)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    if task_id:
+        from app.orchestrator.service import RunNotFoundError, get_task
+
+        try:
+            get_task(task_id)
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Task not found.") from exc
     return check_budget(project_id, task_id)
