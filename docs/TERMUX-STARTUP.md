@@ -96,7 +96,7 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
 ## 7. Test commands
 
 ```bash
-# Backend: 180 pass + 6 bwrap-skipped on this host (186/186 in Linux CI), 32 modules
+# Backend: 188 pass + 6 bwrap-skipped on this host (194/194 in Linux CI, run 52102028896), 33 modules
 cd /data/data/com.termux/files/home/nexus-ide/runtime && .venv/bin/python -m pytest -q
 
 # Frontend: 74 tests, 10 files (includes route smoke for every top-level page)
@@ -148,7 +148,7 @@ No public URL is created or assumed by these instructions.
 - Playwright browser E2E: not runnable here (`Unsupported platform: android`);
   specs + config are committed (`frontend/e2e`, 26 tests: shell, accounts/RBAC,
   all 20 routes, workspace authoring/preview flow, mobile drawer) and pass in the
-  GitHub Actions `e2e` job on `ubuntu-latest` (run 52090726803), but cannot be
+  GitHub Actions `e2e` job on `ubuntu-latest` (run 52102028896), but cannot be
   executed on this host. Local route/page coverage is done by Vitest + jsdom
   smoke tests and live API checks.
 - Live third-party model providers and remote MCP servers are configured in the

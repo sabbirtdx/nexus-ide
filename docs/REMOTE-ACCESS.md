@@ -41,7 +41,11 @@ performed, and the runtime **does not terminate TLS**.
   via `POST /api/v1/auth/users` with the admin token, then sign in through the
   UI or `POST /api/v1/auth/login`. Session tokens are opaque, stored hashed,
   expire after `NEXUS_SESSION_TTL_HOURS` (default 12), can be revoked, and are
-  subject to role gates and project ownership isolation.
+  subject to role gates and per-owner resource isolation (projects, workspace,
+  chats/messages/streams, memory, workflows, proposals, approvals,
+  terminal/orchestrator/agent runs, usage and budgets), with admin-only
+  users/GitHub/MCP/backups/security endpoints and global configuration
+  mutations; foreign resources return not-found/404.
 - **CORS and security headers.** `NEXUS_CORS_ORIGINS` defaults to
   `http://127.0.0.1:5173,http://localhost:5173`; unknown origins are rejected
   and credentials are not allowed. The single-port build is same-origin and
@@ -107,6 +111,13 @@ with 22/22 checks passing:
   `X-Forwarded-For` was denied without a token and allowed with the admin token.
 - Backend unit tests cover forwarded-header loopback requests with remote mode
   on/off, `NEXUS_DISABLE_LOOPBACK_BYPASS=1`, and IPv4-mapped loopback peers.
+- Resource-level ownership enforcement behind these role gates is covered by
+  the 8-test `runtime/tests/test_resource_ownership.py` suite (projects,
+  workspace, memory, chats/messages/streams, workflows/runs, proposals,
+  approvals, terminal and orchestrator records, usage/budgets, admin-only
+  surfaces, provider/GitHub metadata redaction, and migration 008 backfill);
+  the live LAN run above focused on tokens, sessions, RBAC, project creation,
+  and HTTP boundary behavior.
 
 Still unverified: two physical devices, phone hotspot/client isolation quirks,
 and any public-internet exposure.

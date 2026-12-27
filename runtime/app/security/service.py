@@ -120,7 +120,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "multi_user_rbac",
             "name": "Multi-user accounts and RBAC",
             "state": "IMPLEMENTED AND VERIFIED",
-            "detail": "Local accounts with scrypt-hashed passwords and opaque session tokens (stored only as SHA-256 digests), admin/editor/viewer roles, admin-only user management, and project ownership scoping for workspace routes (non-owners receive 404). Loopback remains the trusted local operator; other resources (chats, memory, workflows) are shared. Covered by automated tests and live LAN-IP role/session checks; sign in from Settings → Accounts.",
+            "detail": "Local accounts with scrypt-hashed passwords and opaque session tokens (stored only as SHA-256 digests), admin/editor/viewer roles, admin-only user management plus GitHub/MCP/backups/security endpoints and global configuration mutations, and per-owner resource scoping for projects/workspace, chats/messages/streams, memory, workflows/runs, proposals, approvals, terminal/orchestrator/agent runs, and usage/budgets (non-owners receive 404/not-found; legacy unowned rows remain admin/local-only). Provider key hints and GitHub connection metadata are redacted for non-admin sessions. Loopback remains the trusted local operator. Covered by automated tests including cross-user isolation and live LAN-IP role/session checks; sign in from Settings → Accounts.",
         },
         {
             "id": "remote_access",
