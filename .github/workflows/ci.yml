@@ -45,6 +45,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify local launcher scripts
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash -n scripts/start-local.sh scripts/stop-local.sh scripts/test-local-process.sh
+          bash scripts/test-local-process.sh
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
