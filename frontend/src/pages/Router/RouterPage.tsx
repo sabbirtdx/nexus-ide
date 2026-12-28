@@ -129,6 +129,12 @@ export default function RouterPage() {
 
   async function testSelection(event: FormEvent) {
     event.preventDefault()
+    const contextTokens = Number(requiredContext)
+    if (!Number.isSafeInteger(contextTokens) || contextTokens < 0 || contextTokens > 10_000_000) {
+      setTestError('Required context must be a whole number between 0 and 10,000,000 tokens.')
+      setResult(null)
+      return
+    }
     setTesting(true)
     setTestError('')
     setResult(null)
@@ -136,7 +142,7 @@ export default function RouterPage() {
       const data = await api.post<SelectResponse>('/router/select', {
         task_type: taskType,
         project_id: projectId || null,
-        required_context: Math.max(0, Number(requiredContext) || 0),
+        required_context: contextTokens,
         requires_tools: requiresTools,
         manual_provider: manualProvider.trim() || null,
         manual_model: manualModel.trim() || null,
@@ -250,7 +256,8 @@ export default function RouterPage() {
               className="input"
               type="number"
               min={0}
-              step={1000}
+              max={10000000}
+              step={1}
               value={requiredContext}
               onChange={event => setRequiredContext(event.target.value)}
             />
