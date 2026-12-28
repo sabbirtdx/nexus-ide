@@ -502,8 +502,7 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
     workspace_base = get_workspace_root().expanduser().resolve()
     data_base = get_data_dir().expanduser().resolve()
     if any(
-        candidate == boundary or candidate in boundary.parents or boundary in candidate.parents
-        for candidate in (source, workspace_base, data_base)
+        source == boundary or source in boundary.parents or boundary in source.parents
         for boundary in (workspace_base, data_base)
     ):
         raise InvalidWorkspacePathError("Import source cannot overlap NEXUS data or workspace directories.")
