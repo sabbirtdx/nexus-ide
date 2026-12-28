@@ -491,30 +491,67 @@ def search_code(project_id: str, query: str, limit: int = 20) -> list[dict[str, 
     tokens = _tokenize(query)
     if not tokens:
         return []
-    try:
-        with get_connection() as connection:
-            rows = connection.execute(
-                """
-                SELECT c.path, c.start_line, c.end_line, c.content, bm25(code_fts) AS rank
-                FROM code_fts
-                JOIN code_chunks c ON c.id = code_fts.rowid
-                WHERE code_fts.project_id = ? AND code_fts MATCH ?
-                ORDER BY rank
-                LIMIT ?
-                """,
-                (project_id, _fts_query(query), limit),
-            ).fetchall()
-    except sqlite3.Error:
-        return []
+
+    rows = []
+    if all(token.isascii() for token in tokens):
+        try:
+            with get_connection() as connection:
+                rows = connection.execute(
+                    """
+                    SELECT c.path, c.start_line, c.end_line, c.content, bm25(code_fts) AS rank
+                    FROM code_fts
+                    JOIN code_chunks c ON c.id = code_fts.rowid
+                    WHERE code_fts.project_id = ? AND code_fts MATCH ?
+                    ORDER BY rank
+                    LIMIT ?
+                    """,
+                    (project_id, _fts_query(query), limit),
+                ).fetchall()
+        except sqlite3.Error:
+            rows = []
+        if rows:
+            return [
+                {
+                    "path": row["path"],
+                    "start_line": row["start_line"],
+                    "end_line": row["end_line"],
+                    "content": row["content"][:1200],
+                    "score": round(float(row["rank"]), 4),
+                }
+                for row in rows
+            ]
+
+    # Use Unicode-aware substring matching when FTS tokenization is unsuitable
+    # (including Bengali combining marks), and as a resilient FTS fallback.
+    clauses = " OR ".join(
+        "(LOWER(path) LIKE ? ESCAPE '\\\\' OR LOWER(content) LIKE ? ESCAPE '\\\\')"
+        for _ in tokens
+    )
+    params: list[Any] = [project_id]
+    for token in tokens:
+        pattern = _like_pattern(token)
+        params.extend([pattern, pattern])
+    params.append(limit)
+    with get_connection() as connection:
+        fallback_rows = connection.execute(
+            f"""
+            SELECT path, start_line, end_line, content
+            FROM code_chunks
+            WHERE project_id = ? AND ({clauses})
+            ORDER BY path, start_line
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
     return [
         {
             "path": row["path"],
             "start_line": row["start_line"],
             "end_line": row["end_line"],
             "content": row["content"][:1200],
-            "score": round(float(row["rank"]), 4),
+            "score": 0.0,
         }
-        for row in rows
+        for row in fallback_rows
     ]
 
 
