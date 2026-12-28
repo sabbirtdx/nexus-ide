@@ -22,7 +22,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     # its own dedicated tests with an explicitly configured low limit.
     monkeypatch.setenv("NEXUS_RATE_LIMIT_PER_MINUTE", "0")
     set_transport_override(None)
-    with TestClient(app, headers={"host": "127.0.0.1"}) as test_client:
+    with TestClient(app, headers={"host": "127.0.0.1"}, client=("127.0.0.1", 50000)) as test_client:
         yield test_client
     set_transport_override(None)
 
