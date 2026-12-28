@@ -127,3 +127,43 @@ def test_import_skips_files_that_already_exist(client: TestClient, tmp_path: Pat
         params={"path": "hello.py"},
     )
     assert content.json()["content"] == "print('original')\n"
+
+
+def test_imported_files_use_private_permissions_on_posix(client: TestClient, tmp_path: Path) -> None:
+    import os
+    import stat
+
+    if os.name == "nt":
+        return
+
+    project = create_project(client, "Private Import Project")
+    source = tmp_path / "private-source"
+    source.mkdir()
+    (source / "private.txt").write_text("private content", encoding="utf-8")
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(source)},
+    )
+    assert response.status_code == 200, response.text
+    imported = tmp_path / "workspaces" / project["id"] / "private.txt"
+    assert stat.S_IMODE(imported.stat().st_mode) == 0o600
+
+
+def test_import_rejects_symlink_source_directory(client: TestClient, tmp_path: Path) -> None:
+    import pytest
+
+    project = create_project(client, "Symlink Import Project")
+    source = tmp_path / "actual-source"
+    source.mkdir()
+    link = tmp_path / "source-link"
+    try:
+        link.symlink_to(source, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are not available in this environment.")
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(link)},
+    )
+    assert response.status_code == 400
