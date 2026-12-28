@@ -189,6 +189,10 @@ export default function UsagePage() {
       setBudgetError(scope === 'project' ? 'Choose a project for this budget.' : 'Enter a task id for this budget.')
       return
     }
+    if (effectiveScopeId.length > 120) {
+      setBudgetError('Budget scope identifier must be 120 characters or fewer.')
+      return
+    }
     const usdText = limitUsd.trim()
     const tokensText = limitTokens.trim()
     const usd = usdText === '' ? null : Number(usdText)
@@ -197,12 +201,12 @@ export default function UsagePage() {
       setBudgetError('Provide a USD limit, a token limit, or both.')
       return
     }
-    if (usd !== null && (Number.isNaN(usd) || usd < 0)) {
-      setBudgetError('USD limit must be a non-negative number.')
+    if (usd !== null && (!Number.isFinite(usd) || usd < 0 || usd > 1_000_000)) {
+      setBudgetError('USD limit must be between 0 and 1,000,000.')
       return
     }
-    if (tokens !== null && (!Number.isInteger(tokens) || tokens < 0)) {
-      setBudgetError('Token limit must be a non-negative whole number.')
+    if (tokens !== null && (!Number.isSafeInteger(tokens) || tokens < 0 || tokens > 10_000_000_000)) {
+      setBudgetError('Token limit must be a whole number between 0 and 10,000,000,000.')
       return
     }
     setBudgetBusy('save')
@@ -473,6 +477,7 @@ export default function UsagePage() {
                     value={scopeId}
                     onChange={event => setScopeId(event.target.value)}
                     placeholder="Task or run id used as usage reference"
+                    maxLength={120}
                   />
                 </label>
               )}
@@ -483,6 +488,7 @@ export default function UsagePage() {
                   type="number"
                   min="0"
                   step="0.01"
+                  max="1000000"
                   value={limitUsd}
                   onChange={event => setLimitUsd(event.target.value)}
                   placeholder="e.g. 5.00"
@@ -494,6 +500,7 @@ export default function UsagePage() {
                   className="input"
                   type="number"
                   min="0"
+                  max="10000000000"
                   step="1"
                   value={limitTokens}
                   onChange={event => setLimitTokens(event.target.value)}
