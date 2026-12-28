@@ -17,6 +17,7 @@ from app.workspace.secure_fs import (
     UnsafeFilesystemPath, FileConflict, read_file as secure_read_file,
     atomic_write as secure_atomic_write, delete_file as secure_delete_file,
     rename_file as secure_rename_file, parent_handle as secure_parent_handle,
+    directory_handle as secure_directory_handle,
 )
 
 MAX_DIRECTORY_ENTRIES = 250
@@ -132,58 +133,47 @@ def _resolve_relative(root: Path, relative_path: str, *, allow_root: bool = Fals
 
 def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
     root = _project_root(project_id)
-    directory = _resolve_relative(root, relative_path, allow_root=True)
-    if not directory.is_dir():
-        raise WorkspaceEntryNotFoundError("Requested workspace path is not a directory.")
-
+    parts = _relative_parts(relative_path)
     entries = []
     truncated = False
-    with os.scandir(directory) as iterator:
-        for entry in iterator:
-            if entry.name.casefold() in IGNORED_NAMES or entry.name.casefold().startswith((".env", ".nexus-write-")):
-                continue
-            if entry.is_symlink():
-                continue
-
-            path = Path(entry.path)
-            stat = entry.stat(follow_symlinks=False)
-            if entry.is_dir(follow_symlinks=False):
-                kind = "directory"
-                size_bytes = None
-            elif entry.is_file(follow_symlinks=False):
-                kind = "file"
-                size_bytes = stat.st_size
-            else:
-                continue
-
-            if len(entries) >= MAX_DIRECTORY_ENTRIES:
-                truncated = True
-                break
-
-            relative_entry = path.relative_to(root).as_posix()
-            entries.append({
-                "name": entry.name,
-                "path": relative_entry,
-                "kind": kind,
-                "size_bytes": size_bytes,
-                "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
-            })
-
+    try:
+        with secure_directory_handle(root, parts) as (fd, directory):
+            iterator = os.scandir(fd if fd is not None else directory)
+            with iterator:
+                for entry in iterator:
+                    if entry.name.casefold() in IGNORED_NAMES or entry.name.casefold().startswith((".env", ".nexus-write-")):
+                        continue
+                    if entry.is_symlink():
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    if entry.is_dir(follow_symlinks=False):
+                        kind, size_bytes = "directory", None
+                    elif entry.is_file(follow_symlinks=False):
+                        kind, size_bytes = "file", info.st_size
+                    else:
+                        continue
+                    if len(entries) >= MAX_DIRECTORY_ENTRIES:
+                        truncated = True
+                        break
+                    relative_entry = PurePosixPath(*parts, entry.name).as_posix()
+                    entries.append({
+                        "name": entry.name, "path": relative_entry, "kind": kind,
+                        "size_bytes": size_bytes,
+                        "modified_at": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(),
+                    })
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Requested workspace directory was not found.") from exc
     entries.sort(key=lambda item: (item["kind"] != "directory", item["name"].casefold()))
+    normalized = "/".join(parts)
     return {
         "project_id": project_id,
-        "current_path": relative_path.replace("\\", "/").strip("/"),
-        "parent_path": (
-            PurePosixPath(relative_path.replace("\\", "/")).parent.as_posix()
-            if relative_path and PurePosixPath(relative_path.replace("\\", "/")).parent.as_posix() != "."
-            else None
-        ),
+        "current_path": normalized,
+        "parent_path": PurePosixPath(normalized).parent.as_posix() if normalized and PurePosixPath(normalized).parent.as_posix() != "." else None,
         "entries": entries,
         "truncated": truncated,
     }
-
-
-
 def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
     root = _project_root(project_id)
     parts = _relative_parts(relative_path)
