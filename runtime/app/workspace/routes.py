@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from uuid import UUID
+import ipaddress
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from app.core.config import settings
@@ -181,7 +182,15 @@ async def create_project_directory(
 async def import_project_files(
     project_id: UUID,
     payload: WorkspaceImportRequest,
+    request: Request,
 ) -> dict:
+    peer = request.client.host if request.client else ""
+    try:
+        is_loopback = ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        is_loopback = False
+    if not is_loopback:
+        raise HTTPException(status_code=403, detail="Workspace import is available only to the local runtime client.")
     try:
         return import_workspace_directory(str(project_id), payload.source_path)
     except (
