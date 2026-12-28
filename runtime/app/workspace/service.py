@@ -20,6 +20,8 @@ from app.workspace.secure_fs import (
 
 MAX_DIRECTORY_ENTRIES = 250
 MAX_TEXT_FILE_BYTES = 1_048_576
+MAX_IMPORT_FILES = 1_000
+MAX_IMPORT_TOTAL_BYTES = 50 * 1_048_576
 IGNORED_NAMES = {
     ".git",
     ".ssh",
@@ -483,92 +485,83 @@ def diff_workspace_files(project_id: str, from_path: str, to_path: str) -> dict:
     }
 
 
-def import_workspace_directory(project_id: str, source_path: str) -> dict:
-    """Copy importable text files from a local directory into the project workspace."""
-    source = Path(source_path).expanduser()
-    if source.is_symlink() or not source.is_dir():
-        raise InvalidWorkspacePathError("Import source must be an existing, non-symlink directory.")
 
+def import_workspace_directory(project_id: str, source_path: str) -> dict:
+    """Copy a bounded set of importable text files into the project workspace."""
+    source_input = Path(source_path).expanduser()
+    if source_input.is_symlink() or not source_input.is_dir():
+        raise InvalidWorkspacePathError("Import source must be an existing, non-symlink directory.")
+    absolute_source = Path(os.path.abspath(source_input))
+    cursor = Path(absolute_source.anchor)
+    for component in absolute_source.parts[1:]:
+        cursor = cursor / component
+        if cursor.is_symlink():
+            raise InvalidWorkspacePathError("Import source path cannot contain symbolic links.")
+    source = absolute_source.resolve(strict=True)
     root = _project_root(project_id)
+    if source == root or root in source.parents or source in root.parents:
+        raise InvalidWorkspacePathError("Import source cannot overlap a project workspace.")
     imported = 0
     skipped: list[str] = []
-
+    total_bytes = 0
+    visited_files = 0
     for current, directory_names, file_names in os.walk(source, followlinks=False):
         directory_names[:] = sorted(
-            name for name in directory_names if not name.casefold() in IGNORED_NAMES
+            name for name in directory_names
+            if name.casefold() not in IGNORED_NAMES
+            and not name.casefold().startswith((".env", ".nexus-write-"))
+            and not (Path(current) / name).is_symlink()
         )
         for name in sorted(file_names):
             path = Path(current) / name
             if path.is_symlink() or path.suffix.lower() not in IMPORTABLE_SUFFIXES:
                 continue
-            if path.stat().st_size > MAX_TEXT_FILE_BYTES:
-                continue
+            visited_files += 1
+            if visited_files > MAX_IMPORT_FILES:
+                raise WorkspaceFileTooLargeError(f"Import exceeds the {MAX_IMPORT_FILES}-file limit.")
             try:
+                info = path.stat(follow_symlinks=False)
+                if not path.is_file() or info.st_size > MAX_TEXT_FILE_BYTES:
+                    skipped.append(path.relative_to(source).as_posix())
+                    continue
+                if total_bytes + info.st_size > MAX_IMPORT_TOTAL_BYTES:
+                    raise WorkspaceFileTooLargeError(f"Import exceeds the {MAX_IMPORT_TOTAL_BYTES}-byte total limit.")
                 data = _read_bounded_bytes(path, MAX_TEXT_FILE_BYTES)
                 data.decode("utf-8")
-            except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError):
+            except (OSError, UnicodeDecodeError) as exc:
+                skipped.append(path.relative_to(source).as_posix())
                 continue
             relative = path.relative_to(source)
             parts = _relative_parts(relative.as_posix())
             if not parts:
                 continue
-            parent = _ensure_parent_directory(root, parts[:-1], create=True)
-            target = parent / parts[-1]
-            if target.is_symlink() or target.exists():
-                skipped.append("/".join(parts))
-                continue
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            if hasattr(os, "O_NOFOLLOW"):
-                flags |= os.O_NOFOLLOW
             try:
-                descriptor = os.open(target, flags, 0o600)
+                with secure_parent_handle(root, parts, create=True) as (fd, filename, parent):
+                    if fd is None:
+                        target = parent / filename
+                        if target.is_symlink() or target.exists():
+                            skipped.append("/".join(parts))
+                            continue
+                        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                    else:
+                        try:
+                            descriptor = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+                        except FileExistsError:
+                            skipped.append("/".join(parts))
+                            continue
+                    with os.fdopen(descriptor, "wb") as handle:
+                        handle.write(data)
+                        handle.flush()
+                        os.fsync(handle.fileno())
             except FileExistsError:
                 skipped.append("/".join(parts))
                 continue
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
+            except UnsafeFilesystemPath as exc:
+                raise InvalidWorkspacePathError(str(exc)) from exc
             imported += 1
-
-    return {
-        "project_id": project_id,
-        "source_path": str(source),
-        "imported": imported,
-        "skipped": skipped,
-    }
-
-
-PREVIEW_TEXT_TYPES = {
-    ".html": "text/html; charset=utf-8",
-    ".htm": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".mjs": "text/javascript; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".svg": "image/svg+xml; charset=utf-8",
-    ".xml": "application/xml; charset=utf-8",
-    ".txt": "text/plain; charset=utf-8",
-    ".md": "text/markdown; charset=utf-8",
-    ".csv": "text/csv; charset=utf-8",
-}
-PREVIEW_IMAGE_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".ico": "image/x-icon",
-    ".bmp": "image/bmp",
-}
-PREVIEW_DOCUMENT_TYPES = {
-    "text/html; charset=utf-8",
-    "image/svg+xml; charset=utf-8",
-    "application/xml; charset=utf-8",
-}
-MAX_PREVIEW_IMAGE_BYTES = 2_097_152
-
-
+            total_bytes += len(data)
+    return {"project_id": project_id, "source_path": str(source), "imported": imported,
+            "skipped": skipped, "total_bytes": total_bytes}
 def preview_workspace_file(project_id: str, file_path: str) -> dict:
     """Read a workspace file for browser preview with a strict content type."""
     root = _project_root(project_id)
