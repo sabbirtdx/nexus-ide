@@ -28,6 +28,21 @@ process_group_id() {
   ps -o pgid= -p "$1" 2>/dev/null | tr -d '[:space:]'
 }
 
+process_is_running() {
+  local pid="$1" stat rest state
+  kill -0 "$pid" 2>/dev/null || return 1
+  if [ -r "/proc/$pid/stat" ]; then
+    stat="$(cat "/proc/$pid/stat" 2>/dev/null || true)"
+    rest="${stat##*) }"
+    state="${rest%% *}"
+    [ "$state" != "Z" ] || return 1
+  else
+    state="$(ps -p "$pid" -o stat= 2>/dev/null | tr -d '[:space:]')"
+    case "$state" in Z*) return 1;; esac
+  fi
+  return 0
+}
+
 stop_pid_file() {
   local pid_file="$1" pid expected_start expected_group actual_start actual_group
   [ -f "$pid_file" ] || return 0
@@ -41,7 +56,7 @@ stop_pid_file() {
     echo "ERROR: legacy or incomplete PID record at $pid_file cannot be safely signaled." >&2
     return 1
   fi
-  if ! kill -0 "$pid" 2>/dev/null; then
+  if ! process_is_running "$pid"; then
     rm -f "$pid_file"
     return 0
   fi
@@ -61,7 +76,7 @@ stop_pid_file() {
     return 1
   }
   for _ in $(seq 1 40); do
-    if ! kill -0 "$pid" 2>/dev/null; then
+    if ! process_is_running "$pid"; then
       rm -f "$pid_file"
       return 0
     fi
