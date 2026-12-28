@@ -106,13 +106,11 @@ def _read_pid_record() -> dict[str, object] | None:
     try:
         value = json.loads(raw)
     except json.JSONDecodeError:
-        # Older releases wrote a bare integer. Keep reading it, but never signal
-        # a live legacy PID because it has no process identity marker.
-        try:
-            pid = int(raw)
-        except ValueError:
-            return None
-        return {"pid": pid, "process_start": None, "legacy": True}
+        value = None
+    # Older releases wrote a bare integer. Keep reading it, but never signal
+    # a live legacy PID because it has no process identity marker.
+    if isinstance(value, int) and not isinstance(value, bool):
+        return {"pid": value, "process_start": None, "legacy": True}
     if not isinstance(value, dict):
         return None
     pid = value.get("pid")

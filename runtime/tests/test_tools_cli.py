@@ -305,3 +305,17 @@ def test_cli_stop_removes_reused_pid_record_without_signaling(monkeypatch, tmp_p
     assert code == 0
     assert not pid_path.exists()
     assert "No process was signaled" in capsys.readouterr().out
+
+
+def test_legacy_pid_file_is_loaded_as_unverified(monkeypatch, tmp_path: Path) -> None:
+    from app import cli
+
+    pid_path = tmp_path / "nexus.pid"
+    pid_path.write_text("4321", encoding="utf-8")
+    monkeypatch.setattr(cli, "_pid_file", lambda: pid_path)
+    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
+
+    record = cli._read_pid_record()
+
+    assert record == {"pid": 4321, "process_start": None, "legacy": True}
+    assert cli._pid_record_state(record) == "unverified"
