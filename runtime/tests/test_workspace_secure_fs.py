@@ -79,3 +79,26 @@ def test_rename_never_overwrites_existing_destination(tmp_path: Path) -> None:
         rename_file(root, ["source.txt"], ["destination.txt"], hashlib.sha256(b"source").hexdigest())
     assert (root / "source.txt").read_text(encoding="utf-8") == "source"
     assert (root / "destination.txt").read_text(encoding="utf-8") == "destination"
+
+
+def test_concurrent_writes_with_same_version_allow_only_one_winner(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    initial = b"version zero"
+    (root / "shared.txt").write_bytes(initial)
+    expected = hashlib.sha256(initial).hexdigest()
+
+    def update(value: bytes):
+        try:
+            return atomic_write(root, ["shared.txt"], value, expected)
+        except FileConflict:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(update, [b"version one", b"version two"]))
+
+    assert sum(result == "conflict" for result in results) == 1
+    assert sum(isinstance(result, tuple) for result in results) == 1
+    assert (root / "shared.txt").read_bytes() in {b"version one", b"version two"}
