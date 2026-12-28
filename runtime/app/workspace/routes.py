@@ -270,6 +270,7 @@ async def rename_project_file(
         ProjectNotFoundError,
         WorkspaceEntryNotFoundError,
         InvalidWorkspacePathError,
+        WorkspaceFileTooLargeError,
         WorkspaceConflictError,
         ApprovalError,
     ) as exc:
