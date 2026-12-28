@@ -279,3 +279,32 @@ def test_global_stop_blocks_session_creation(
         assert "emergency stop" in blocked.json()["detail"].lower()
     finally:
         set_setting("system.global_stop", False)
+
+
+def test_close_all_sessions_continues_after_one_session_fails(monkeypatch, caplog) -> None:
+    from types import SimpleNamespace
+    import asyncio
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        interactive,
+        "_sessions",
+        {
+            "broken": SimpleNamespace(closed=False),
+            "healthy": SimpleNamespace(closed=False),
+        },
+    )
+
+    async def close_one(session_id: str, *, reason: str, internal: bool):
+        calls.append(session_id)
+        if session_id == "broken":
+            raise RuntimeError("simulated PTY close failure")
+        return {"id": session_id, "closed": True}
+
+    monkeypatch.setattr(interactive, "close_session", close_one)
+
+    closed = asyncio.run(interactive.close_all_sessions())
+
+    assert calls == ["broken", "healthy"]
+    assert closed == 1
+    assert "failed to close during runtime shutdown" in caplog.text
