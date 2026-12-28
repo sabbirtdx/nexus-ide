@@ -308,3 +308,24 @@ def test_close_all_sessions_continues_after_one_session_fails(monkeypatch, caplo
     assert calls == ["broken", "healthy"]
     assert closed == 1
     assert "failed to close during runtime shutdown" in caplog.text
+
+
+def test_spawn_shell_closes_pty_descriptors_when_process_creation_fails(
+    monkeypatch, tmp_path
+) -> None:
+    import os
+
+    master_fd, slave_fd = os.pipe()
+
+    def fail_spawn(*args, **kwargs):
+        raise OSError("simulated subprocess creation failure")
+
+    monkeypatch.setattr(interactive.os, "openpty", lambda: (master_fd, slave_fd))
+    monkeypatch.setattr(interactive.asyncio, "create_subprocess_exec", fail_spawn)
+
+    with pytest.raises(OSError, match="simulated subprocess creation failure"):
+        asyncio.run(interactive._spawn_shell(str(tmp_path)))
+
+    for descriptor in (master_fd, slave_fd):
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
