@@ -148,3 +148,32 @@ def test_manual_selection_never_falls_back(client: TestClient) -> None:
     fetched = client.get(f"/api/v1/chats/{chat_id}")
     assistants = [m for m in fetched.json()["messages"] if m["role"] == "assistant"]
     assert assistants[-1]["status"] == "error"
+
+
+def test_stream_fallback_respects_project_budget(client: TestClient, monkeypatch) -> None:
+    configure_mock_provider(client, model="mock-model", priority=100)
+    _configure_ollama(client)
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path.endswith("/api/chat"):
+            return httpx.Response(503, json={"error": "ollama unavailable"})
+        return httpx.Response(200, json=openai_chat_response("should not be called"))
+
+    set_mock(handler)
+    monkeypatch.setattr(
+        "app.providers.runtime.check_budget",
+        lambda project_id, task_id=None: {"allowed": False, "reason": "Project budget exhausted."},
+    )
+
+    chat = client.post("/api/v1/chats", json={})
+    chat_id = chat.json()["id"]
+    streamed = client.post(
+        f"/api/v1/chats/{chat_id}/messages/stream",
+        json={"content": "budget guard"},
+    )
+    assert streamed.status_code == 200, streamed.text
+    assert '"code":"budget"' in streamed.text
+    assert "Project budget exhausted." in streamed.text
+    assert requests == ["/api/chat"]
