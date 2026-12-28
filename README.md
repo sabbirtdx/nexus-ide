@@ -36,7 +36,7 @@ Use a current Termux build and run these commands:
 
 ```bash
 pkg update -y
-pkg install -y git python nodejs-lts curl util-linux procps coreutils clang rust openssl libffi
+pkg install -y git python nodejs-lts curl util-linux procps coreutils gawk sed clang rust openssl libffi
 git clone https://github.com/sabbirtdx/NEXUS-IDE.git
 cd NEXUS-IDE
 python -m venv runtime/.venv

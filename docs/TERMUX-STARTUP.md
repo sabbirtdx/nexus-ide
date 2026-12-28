@@ -14,7 +14,7 @@ Install the packages:
 
 ```bash
 pkg update -y
-pkg install -y git python nodejs-lts curl util-linux procps coreutils clang rust openssl libffi
+pkg install -y git python nodejs-lts curl util-linux procps coreutils gawk sed clang rust openssl libffi
 ```
 
 Check the installed versions before continuing:
