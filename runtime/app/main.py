@@ -52,7 +52,8 @@ from app.workspace.routes import router as workspace_router
 
 logger = logging.getLogger(__name__)
 SHUTDOWN_TIMEOUT_SECONDS = 20.0
-SHUTDOWN_STEP_TIMEOUT_SECONDS = 5.0
+SHUTDOWN_STEP_TIMEOUT_SECONDS = 3.0
+BACKGROUND_SHUTDOWN_TIMEOUT_SECONDS = 2.0
 
 
 def _consume_shutdown_task(task: asyncio.Task[object]) -> None:
@@ -137,7 +138,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         for task in background:
             task.cancel()
         if background:
-            remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+            remaining = min(
+                BACKGROUND_SHUTDOWN_TIMEOUT_SECONDS,
+                max(0.0, deadline - asyncio.get_running_loop().time()),
+            )
             done, pending = await asyncio.wait(background, timeout=remaining)
             for task in done:
                 if not task.cancelled():
