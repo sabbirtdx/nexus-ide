@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import os
 import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -22,6 +23,8 @@ MAX_DIRECTORY_ENTRIES = 250
 MAX_TEXT_FILE_BYTES = 1_048_576
 MAX_IMPORT_FILES = 1_000
 MAX_IMPORT_TOTAL_BYTES = 50 * 1_048_576
+MAX_IMPORT_ENTRIES = 5_000
+MAX_IMPORT_SECONDS = 15.0
 IGNORED_NAMES = {
     ".git",
     ".ssh",
@@ -360,9 +363,7 @@ def search_workspace_files(
                     truncated = True
                     break
             try:
-                if path.stat().st_size > max_file_bytes:
-                    continue
-                content = _read_bounded_bytes(path, max_file_bytes).decode("utf-8")
+                content = secure_read_file(root, _relative_parts(relative), max_file_bytes).decode("utf-8")
             except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError):
                 continue
             if "\x00" in content:
@@ -505,7 +506,12 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
     skipped: list[str] = []
     total_bytes = 0
     visited_files = 0
+    visited_entries = 0
+    started_at = time.monotonic()
     for current, directory_names, file_names in os.walk(source, followlinks=False):
+        visited_entries += len(directory_names) + len(file_names)
+        if visited_entries > MAX_IMPORT_ENTRIES or time.monotonic() - started_at > MAX_IMPORT_SECONDS:
+            raise WorkspaceFileTooLargeError("Import exceeded its entry-count or time limit.")
         directory_names[:] = sorted(
             name for name in directory_names
             if name.casefold() not in IGNORED_NAMES
@@ -528,7 +534,11 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
                     raise WorkspaceFileTooLargeError(f"Import exceeds the {MAX_IMPORT_TOTAL_BYTES}-byte total limit.")
                 data = _read_bounded_bytes(path, MAX_TEXT_FILE_BYTES)
                 data.decode("utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
+                if total_bytes + len(data) > MAX_IMPORT_TOTAL_BYTES:
+                    raise WorkspaceFileTooLargeError(f"Import exceeds the {MAX_IMPORT_TOTAL_BYTES}-byte total limit.")
+            except WorkspaceFileTooLargeError:
+                raise
+            except (OSError, UnicodeDecodeError):
                 skipped.append(path.relative_to(source).as_posix())
                 continue
             relative = path.relative_to(source)
