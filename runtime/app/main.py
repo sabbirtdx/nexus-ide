@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -50,6 +51,53 @@ from app.workspace.routes import router as workspace_router
 
 
 logger = logging.getLogger(__name__)
+SHUTDOWN_TIMEOUT_SECONDS = 20.0
+
+
+def _consume_shutdown_task(task: asyncio.Task[object]) -> None:
+    """Retrieve late task exceptions so timed-out cleanup does not warn at loop close."""
+    with suppress(asyncio.CancelledError, Exception):
+        task.exception()
+
+
+async def _wait_for_shutdown_task(
+    task: asyncio.Task[object], *, label: str, deadline: float
+) -> None:
+    remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+    if remaining <= 0:
+        task.cancel()
+        task.add_done_callback(_consume_shutdown_task)
+        logger.warning("Runtime %s skipped: shutdown deadline reached.", label)
+        return
+    done, pending = await asyncio.wait({task}, timeout=remaining)
+    if pending:
+        task.cancel()
+        task.add_done_callback(_consume_shutdown_task)
+        logger.warning("Runtime %s exceeded the shutdown deadline; cancellation requested.", label)
+        return
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        logger.debug("Runtime %s was cancelled during shutdown.", label)
+    except Exception:
+        logger.exception("Runtime %s failed during shutdown.", label)
+
+
+async def _run_shutdown_cleanup(label: str, cleanup: object, deadline: float) -> None:
+    """Run one cleanup step without letting it consume the remaining shutdown indefinitely."""
+    if deadline <= asyncio.get_running_loop().time():
+        logger.warning("Runtime %s skipped: shutdown deadline reached.", label)
+        return
+    try:
+        if inspect.iscoroutinefunction(cleanup):
+            awaitable = cleanup()
+        else:
+            awaitable = asyncio.to_thread(cleanup)
+        task = asyncio.create_task(awaitable, name=f"nexus-shutdown-{label.replace(' ', '-')}")
+    except Exception:
+        logger.exception("Runtime %s could not start during shutdown.", label)
+        return
+    await _wait_for_shutdown_task(task, label=label, deadline=deadline)
 
 
 @asynccontextmanager
@@ -79,31 +127,33 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        deadline = asyncio.get_running_loop().time() + SHUTDOWN_TIMEOUT_SECONDS
         stop_event.set()
         for task in background:
             task.cancel()
-        with suppress(Exception):
-            await asyncio.gather(*background, return_exceptions=True)
-        # Keep shutdown best-effort: one failing subsystem must not prevent the
-        # remaining services from releasing processes, sessions, and run state.
+        if background:
+            remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+            done, pending = await asyncio.wait(background, timeout=remaining)
+            for task in done:
+                if not task.cancelled():
+                    try:
+                        task.result()
+                    except Exception:
+                        logger.exception("Runtime background task failed during shutdown.")
+            for task in pending:
+                task.add_done_callback(_consume_shutdown_task)
+                logger.warning("Runtime background task %s did not stop before the shutdown deadline.", task.get_name())
+
+        # A single deadline bounds the complete shutdown. Each subsystem is
+        # isolated so a failure or timeout cannot prevent later cleanup steps.
         for label, cleanup in (
             ("chat stream cleanup", cancel_all_chat_streams),
             ("terminal process cleanup", terminate_active_terminals),
-        ):
-            try:
-                cleanup()
-            except Exception:
-                logger.exception("Runtime %s failed during shutdown.", label)
-
-        for label, cleanup in (
             ("interactive terminal session cleanup", close_all_sessions),
             ("agent run cancellation", cancel_all_runs),
             ("workflow run cancellation", cancel_all_workflow_runs),
         ):
-            try:
-                await cleanup()
-            except Exception:
-                logger.exception("Runtime %s failed during shutdown.", label)
+            await _run_shutdown_cleanup(label, cleanup, deadline)
 
 
 app = FastAPI(
