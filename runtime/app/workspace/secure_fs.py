@@ -202,7 +202,13 @@ def rename_file(root: Path, source_parts: list[str], destination_parts: list[str
                     raise FileConflict("Destination already exists.")
                 except FileNotFoundError:
                     pass
-                os.rename(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd)
+                # link() is atomic and fails if the destination appeared after
+                # the existence check; plain rename() could overwrite it.
+                try:
+                    os.link(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+                except FileExistsError as exc:
+                    raise FileConflict("Destination already exists.") from exc
+                os.unlink(src_name, dir_fd=src_fd)
                 os.fsync(src_fd)
                 if src_fd != dst_fd: os.fsync(dst_fd)
     return digest
