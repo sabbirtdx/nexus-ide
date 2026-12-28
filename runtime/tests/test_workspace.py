@@ -136,3 +136,15 @@ def test_project_root_symlink_is_rejected(client: TestClient, tmp_path: Path) ->
     response = client.get(f"/api/v1/projects/{project['id']}/files")
     assert response.status_code == 400
     assert "symbolic link" in response.json()["detail"].lower()
+
+
+def test_workspace_bounded_reader_rejects_files_over_limit(tmp_path: Path) -> None:
+    from app.workspace.service import (
+        WorkspaceFileTooLargeError,
+        _read_bounded_bytes,
+    )
+
+    target = tmp_path / "oversized.txt"
+    target.write_bytes(b"x" * 100)
+    with pytest.raises(WorkspaceFileTooLargeError):
+        _read_bounded_bytes(target, 10)
