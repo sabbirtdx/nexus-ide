@@ -101,7 +101,11 @@ export default function ModelsPage() {
 
   async function saveProvider(provider: ProviderRecord, override?: Partial<ProviderDraft>) {
     const draft = { ...drafts[provider.id], ...override }
-    if (!draft) return
+    const priority = Number(draft.priority)
+    if (!Number.isInteger(priority) || priority < 1 || priority > 1000) {
+      setErrorFor(provider.id, 'Priority must be a whole number between 1 and 1000.')
+      return
+    }
     setBusyFor(provider.id, 'save')
     setErrorFor(provider.id, '')
     setNotice('')
@@ -110,7 +114,7 @@ export default function ModelsPage() {
         enabled: draft.enabled,
         default_model: draft.default_model.trim(),
         paid_opt_in: draft.paid_opt_in,
-        priority: Number(draft.priority) || 100,
+        priority,
       }
       if (!provider.config.fixed_base_url) payload.base_url = draft.base_url.trim()
       if (draft.api_key.trim()) payload.api_key = draft.api_key.trim()
@@ -381,6 +385,8 @@ export default function ModelsPage() {
                           type="number"
                           min={1}
                           max={1000}
+                          step={1}
+                          required
                           value={draft.priority}
                           onChange={event => patchDraft(provider.id, { priority: event.target.value })}
                         />
