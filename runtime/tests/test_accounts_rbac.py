@@ -339,3 +339,48 @@ def test_last_admin_protection_and_delete_rules(monkeypatch, tmp_path: Path) -> 
         assert local.delete("/api/v1/auth/users/does-not-exist").status_code == 404
         assert local.patch("/api/v1/auth/users/does-not-exist", json={"disabled": True}).status_code == 404
         assert local.post("/api/v1/auth/users/does-not-exist/revoke-sessions").status_code == 404
+
+
+def test_session_last_seen_writes_are_throttled(monkeypatch, tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.auth.service import resolve_session
+
+    _env(monkeypatch, tmp_path)
+    with _remote_cm() as remote:
+        local = _local_client()
+        _create_user(local, "admin1", "admin")
+        _create_user(local, "editor1", "editor")
+        token = _login(remote, "editor1")["token"]
+        fixed_now = datetime.now(timezone.utc)
+
+        monkeypatch.setattr("app.auth.service._utc_now", lambda: fixed_now)
+        recent = (fixed_now - timedelta(seconds=30)).isoformat()
+        with get_connection() as connection:
+            connection.execute(
+                "UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?",
+                (recent, hash_session_token(token)),
+            )
+
+        assert resolve_session(token) is not None
+        with get_connection() as connection:
+            value = connection.execute(
+                "SELECT last_seen_at FROM user_sessions WHERE token_hash = ?",
+                (hash_session_token(token),),
+            ).fetchone()["last_seen_at"]
+        assert value == recent
+
+        stale = (fixed_now - timedelta(seconds=61)).isoformat()
+        with get_connection() as connection:
+            connection.execute(
+                "UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?",
+                (stale, hash_session_token(token)),
+            )
+
+        assert resolve_session(token) is not None
+        with get_connection() as connection:
+            value = connection.execute(
+                "SELECT last_seen_at FROM user_sessions WHERE token_hash = ?",
+                (hash_session_token(token),),
+            ).fetchone()["last_seen_at"]
+        assert value == fixed_now.isoformat()
