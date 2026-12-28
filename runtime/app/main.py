@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -48,6 +49,9 @@ from app.web.static import ROOT_INFO, serve_web_ui
 from app.workspace.routes import router as workspace_router
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     initialize_database()
@@ -79,12 +83,26 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             task.cancel()
         with suppress(Exception):
             await asyncio.gather(*background, return_exceptions=True)
-        with suppress(Exception):
-            cancel_all_chat_streams()
-            terminate_active_terminals()
-            await close_all_sessions()
-            await cancel_all_runs()
-            await cancel_all_workflow_runs()
+        # Keep shutdown best-effort: one failing subsystem must not prevent the
+        # remaining services from releasing processes, sessions, and run state.
+        for label, cleanup in (
+            ("chat stream cleanup", cancel_all_chat_streams),
+            ("terminal process cleanup", terminate_active_terminals),
+        ):
+            try:
+                cleanup()
+            except Exception:
+                logger.exception("Runtime %s failed during shutdown.", label)
+
+        for label, cleanup in (
+            ("interactive terminal session cleanup", close_all_sessions),
+            ("agent run cancellation", cancel_all_runs),
+            ("workflow run cancellation", cancel_all_workflow_runs),
+        ):
+            try:
+                await cleanup()
+            except Exception:
+                logger.exception("Runtime %s failed during shutdown.", label)
 
 
 app = FastAPI(
