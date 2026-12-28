@@ -10,6 +10,7 @@ extension runtime.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -66,7 +67,17 @@ def plugin_dir() -> Path:
 
 
 def install_payload(manifest: dict[str, Any]) -> dict[str, Any]:
-    return {"plugin_id": manifest["id"], "version": manifest["version"]}
+    # Bind approval to every validated manifest field, not only the semantic
+    # version. A local manifest can be edited without changing its version.
+    canonical_manifest = {
+        key: value for key, value in manifest.items() if key != "_source_path"
+    }
+    fingerprint = hashlib.sha256(json_dumps(canonical_manifest).encode("utf-8")).hexdigest()
+    return {
+        "plugin_id": manifest["id"],
+        "version": manifest["version"],
+        "manifest_sha256": fingerprint,
+    }
 
 
 def _validate_permissions(raw: Any) -> list[dict[str, str]]:
@@ -197,6 +208,7 @@ def scan_catalog() -> dict[str, Any]:
                     "installed": record is not None,
                     "status": record["status"] if record else "available",
                     "mcp_server_id": record["mcp_server_id"] if record else None,
+                    "approval_payload": install_payload(manifest),
                 }
             )
     catalog.sort(key=lambda item: item["id"])

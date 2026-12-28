@@ -21,6 +21,7 @@ type CatalogItem = {
   installed: boolean
   status: string
   mcp_server_id: string | null
+  approval_payload: { plugin_id: string; version: string; manifest_sha256: string }
 }
 
 type CatalogIssue = { source: string; error: string }
@@ -131,7 +132,7 @@ export default function MarketplacePage() {
       const approval = await createApproval(
         'plugin_install',
         item.id,
-        { plugin_id: item.id, version: item.version },
+        item.approval_payload,
         `Install plugin ${item.name} v${item.version} from the local catalog.`,
       )
       setPending({ approval, item })

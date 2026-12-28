@@ -63,11 +63,14 @@ def _use_catalog(tmp_path: Path, monkeypatch) -> Path:
 
 
 def _install(client: TestClient, plugin_id: str, version: str) -> dict:
+    catalog = client.get("/api/v1/marketplace").json()["catalog"]
+    item = next(entry for entry in catalog if entry["id"] == plugin_id)
+    assert item["version"] == version
     approval_id = approve(
         client,
         "plugin_install",
         plugin_id,
-        {"plugin_id": plugin_id, "version": version},
+        item["approval_payload"],
     )
     response = client.post(
         f"/api/v1/marketplace/plugins/{plugin_id}/install",
@@ -238,3 +241,29 @@ def test_shipped_repo_catalog_is_valid(client: TestClient, monkeypatch) -> None:
     reviewer = next(item for item in body["catalog"] if item["id"] == "code-reviewer")
     assert reviewer["mcp"] is None
     assert {p["tool_name"] for p in reviewer["permissions"]} == {"workspace.read", "workspace.search", "memory.search"}
+
+
+def test_install_approval_is_invalidated_when_manifest_changes_without_version_bump(
+    client: TestClient, tmp_path: Path, monkeypatch
+) -> None:
+    root = _use_catalog(tmp_path, monkeypatch)
+    item = next(
+        entry for entry in client.get("/api/v1/marketplace").json()["catalog"]
+        if entry["id"] == "demo-plugin"
+    )
+    approval_id = approve(
+        client, "plugin_install", "demo-plugin", item["approval_payload"]
+    )
+
+    manifest_path = root / "demo-plugin" / "plugin.json"
+    changed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    changed["mcp"]["command"] = "different-command"
+    manifest_path.write_text(json.dumps(changed), encoding="utf-8")
+
+    response = client.post(
+        "/api/v1/marketplace/plugins/demo-plugin/install",
+        json={"approval_id": approval_id},
+    )
+    assert response.status_code == 403
+    assert "payload no longer matches" in response.json()["detail"].lower()
+    assert client.get("/api/v1/marketplace/plugins/demo-plugin").status_code == 404

@@ -7,7 +7,7 @@ This directory is the default local plugin catalog scanned by
 
 - **Local only.** There is no remote registry and no network install source.
 - **Installing never executes plugin code.** An install consumes a single-use
-  `plugin_install` approval (payload `{"plugin_id", "version"}`), records the
+  `plugin_install` approval (payload `{"plugin_id", "version", "manifest_sha256"}`), records the
   plugin in SQLite, and — if the manifest declares an `mcp` block — registers a
   **disabled** MCP server. Starting that server still requires the existing
   `mcp_connect` approval, and each tool call requires `mcp_tool_call`.
