@@ -48,6 +48,15 @@ class WorkspaceConflictError(Exception):
     """Raised when a file changed since the client last read it."""
 
 
+def _read_bounded_bytes(path: Path, limit: int) -> bytes:
+    """Read at most limit + 1 bytes so concurrent file growth cannot bypass limits."""
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise WorkspaceFileTooLargeError(f"File exceeds the {limit}-byte workspace limit.")
+    return data
+
+
 def _project_root(project_id: str) -> Path:
     project = get_project(project_id)
     workspace_root = get_workspace_root().expanduser().resolve()
@@ -177,7 +186,7 @@ def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
         )
 
     try:
-        content_bytes = target.read_bytes()
+        content_bytes = _read_bounded_bytes(target, MAX_TEXT_FILE_BYTES)
         content = content_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
@@ -244,7 +253,7 @@ def write_workspace_text_file(
         current_size = target.stat().st_size
         if current_size > MAX_TEXT_FILE_BYTES:
             raise WorkspaceFileTooLargeError("Existing file exceeds the safe write limit.")
-        current_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+        current_hash = hashlib.sha256(_read_bounded_bytes(target, MAX_TEXT_FILE_BYTES)).hexdigest()
         if expected_sha256 is None or not hmac.compare_digest(
             expected_sha256.lower(), current_hash
         ):
@@ -435,8 +444,8 @@ def search_workspace_files(
             try:
                 if path.stat().st_size > max_file_bytes:
                     continue
-                content = path.read_bytes().decode("utf-8")
-            except (OSError, UnicodeDecodeError):
+                content = _read_bounded_bytes(path, max_file_bytes).decode("utf-8")
+            except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError):
                 continue
             if "\x00" in content:
                 continue
@@ -504,9 +513,7 @@ def inspect_workspace_file(project_id: str, relative_path: str) -> dict:
             "sha256": None,
             "size_bytes": candidate.stat().st_size if candidate.exists() else 0,
         }
-    content_bytes = candidate.read_bytes()
-    if len(content_bytes) > MAX_TEXT_FILE_BYTES:
-        raise WorkspaceFileTooLargeError("File exceeds the workspace size limit.")
+    content_bytes = _read_bounded_bytes(candidate, MAX_TEXT_FILE_BYTES)
     return {
         "project_id": project_id,
         "path": "/".join(parts),
@@ -581,9 +588,9 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
             if path.stat().st_size > MAX_TEXT_FILE_BYTES:
                 continue
             try:
-                data = path.read_bytes()
+                data = _read_bounded_bytes(path, MAX_TEXT_FILE_BYTES)
                 data.decode("utf-8")
-            except (OSError, UnicodeDecodeError):
+            except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError):
                 continue
             relative = path.relative_to(source)
             parts = _relative_parts(relative.as_posix())
@@ -666,7 +673,7 @@ def preview_workspace_file(project_id: str, file_path: str) -> dict:
         raise WorkspaceFileTooLargeError(f"File exceeds the {limit}-byte preview limit.")
 
     try:
-        data = target.read_bytes()
+        data = _read_bounded_bytes(target, limit)
     except OSError as exc:
         raise WorkspaceEntryNotFoundError("Workspace entry could not be read.") from exc
 
