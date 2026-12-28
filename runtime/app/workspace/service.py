@@ -235,7 +235,7 @@ def write_workspace_text_file(project_id: str, relative_path: str, content: str,
     if len(data) > MAX_TEXT_FILE_BYTES:
         raise WorkspaceFileTooLargeError(f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte write limit.")
     try:
-        created, digest = secure_atomic_write(root, parts, data, expected_sha256)
+        created, digest = secure_atomic_write(root, parts, data, expected_sha256, create_parents=create_parents)
     except FileConflict as exc:
         raise WorkspaceConflictError(str(exc)) from exc
     except UnsafeFilesystemPath as exc:
