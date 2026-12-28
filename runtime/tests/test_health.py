@@ -207,3 +207,38 @@ def test_shutdown_cleanup_timeout_does_not_block_later_cleanup(
 
     assert calls == ["chat", "terminals", "sessions", "runs", "workflows"]
     assert "chat stream cleanup exceeded the shutdown deadline" in caplog.text
+
+
+def test_startup_recovery_failure_isolated_from_other_recoveries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    from app import main as main_module
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "recovery-data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "recovery-workspaces"))
+    calls: list[str] = []
+
+    def fail_runs() -> int:
+        calls.append("runs")
+        raise RuntimeError("simulated stale-run recovery failure")
+
+    def recover_workflows() -> int:
+        calls.append("workflow_runs")
+        return 2
+
+    def recover_backups() -> int:
+        calls.append("backups")
+        return 3
+
+    monkeypatch.setattr(main_module, "recover_stale_runs", fail_runs)
+    monkeypatch.setattr(main_module, "recover_stale_workflow_runs", recover_workflows)
+    monkeypatch.setattr(main_module, "recover_stale_backups", recover_backups)
+
+    with TestClient(main_module.app, headers={"host": "127.0.0.1"}) as test_client:
+        response = test_client.get("/api/v1/runtime/status")
+        assert response.status_code == 200
+        assert main_module.app.state.recovered == {"runs": 0, "workflow_runs": 2, "backups": 3}
+        assert main_module.app.state.recovery_errors == {"runs": "RuntimeError"}
+
+    assert calls == ["runs", "workflow_runs", "backups"]
+    assert "Startup recovery failed for runs; continuing startup." in caplog.text
