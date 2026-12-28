@@ -260,3 +260,14 @@ def test_import_is_restricted_to_loopback_clients(client: TestClient, tmp_path: 
         ))
     assert error.value.status_code == 403
     assert "local runtime client" in error.value.detail
+
+
+def test_import_rejects_nexus_private_data_and_workspace_roots(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client, "Protected Import Roots Project")
+    for source in (tmp_path / "data", tmp_path / "workspaces"):
+        response = client.post(
+            f"/api/v1/projects/{project['id']}/files/import",
+            json={"source_path": str(source)},
+        )
+        assert response.status_code == 400
+        assert "NEXUS data or workspace" in response.json()["detail"]
