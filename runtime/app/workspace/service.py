@@ -22,6 +22,29 @@ from app.workspace.secure_fs import (
 
 MAX_DIRECTORY_ENTRIES = 250
 MAX_TEXT_FILE_BYTES = 1_048_576
+MAX_PREVIEW_IMAGE_BYTES = 5 * 1_048_576
+PREVIEW_TEXT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".ts": "text/plain; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/markdown; charset=utf-8",
+    ".py": "text/plain; charset=utf-8",
+    ".sh": "text/plain; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
+}
+PREVIEW_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+PREVIEW_DOCUMENT_TYPES = {"text/html; charset=utf-8", "text/html"}
 MAX_IMPORT_FILES = 1_000
 MAX_IMPORT_TOTAL_BYTES = 50 * 1_048_576
 MAX_IMPORT_ENTRIES = 5_000
@@ -542,7 +565,11 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
                     raise WorkspaceFileTooLargeError(f"Import exceeds the {MAX_IMPORT_TOTAL_BYTES}-byte total limit.")
             except WorkspaceFileTooLargeError:
                 raise
-            except (OSError, UnicodeDecodeError):
+            except UnicodeDecodeError:
+                # Binary or non-UTF-8 files are intentionally ignored, not
+                # reported as import conflicts.
+                continue
+            except OSError:
                 skipped.append(path.relative_to(source).as_posix())
                 continue
             relative = path.relative_to(source)
