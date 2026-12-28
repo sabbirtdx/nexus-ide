@@ -73,3 +73,28 @@ def test_verify_database_integrity_detects_missing_schema_rows(monkeypatch, tmp_
 def test_database_path_helper_uses_configured_data_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "data"))
     assert get_database_path() == tmp_path / "data" / "nexus.sqlite3"
+
+
+def test_concurrent_database_initialization_applies_migrations_once(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.database.connection import initialize_database, migration_versions
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "concurrent-data"))
+    barrier = Barrier(2)
+
+    def initialize() -> None:
+        barrier.wait(timeout=10)
+        initialize_database()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(initialize) for _ in range(2)]
+        for future in futures:
+            future.result(timeout=30)
+
+    result = verify_database_integrity(quick=False)
+    assert result["ok"] is True, result
+    assert result["schema_version"] == migration_versions()[-1]
