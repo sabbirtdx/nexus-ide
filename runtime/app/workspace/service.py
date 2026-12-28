@@ -12,6 +12,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from app.database.connection import get_workspace_root
 from app.projects.service import ProjectNotFoundError, get_project
+from app.workspace.secure_fs import (
+    UnsafeFilesystemPath, FileConflict, read_file as secure_read_file,
+    atomic_write as secure_atomic_write, delete_file as secure_delete_file,
+    rename_file as secure_rename_file, parent_handle as secure_parent_handle,
+)
 
 MAX_DIRECTORY_ENTRIES = 250
 MAX_TEXT_FILE_BYTES = 1_048_576
@@ -173,34 +178,28 @@ def list_workspace_entries(project_id: str, relative_path: str = "") -> dict:
     }
 
 
+
 def read_workspace_text_file(project_id: str, relative_path: str) -> dict:
     root = _project_root(project_id)
-    target = _resolve_relative(root, relative_path)
-    if not target.is_file():
-        raise WorkspaceEntryNotFoundError("Requested workspace entry is not a file.")
-
-    size_bytes = target.stat().st_size
-    if size_bytes > MAX_TEXT_FILE_BYTES:
-        raise WorkspaceFileTooLargeError(
-            f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte preview limit."
-        )
-
+    parts = _relative_parts(relative_path)
     try:
-        content_bytes = _read_bounded_bytes(target, MAX_TEXT_FILE_BYTES)
+        content_bytes = secure_read_file(root, parts, MAX_TEXT_FILE_BYTES)
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError(f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte preview limit.") from exc
+        raise
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry was not found.") from exc
+    except OSError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry could not be read.") from exc
+    try:
         content = content_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
-
-    return {
-        "project_id": project_id,
-        "path": relative_path.replace("\\", "/"),
-        "size_bytes": len(content_bytes),
-        "content": content,
-        "sha256": hashlib.sha256(content_bytes).hexdigest(),
-        "encoding": "utf-8",
-    }
-
-
+    return {"project_id": project_id, "path": "/".join(parts), "size_bytes": len(content_bytes),
+            "content": content, "sha256": hashlib.sha256(content_bytes).hexdigest(), "encoding": "utf-8"}
 def _ensure_parent_directory(root: Path, parent_parts: list[str], *, create: bool) -> Path:
     """Resolve a parent directory, optionally creating missing directories safely."""
     candidate = root
@@ -225,175 +224,92 @@ def _ensure_parent_directory(root: Path, parent_parts: list[str], *, create: boo
     return resolved
 
 
-def write_workspace_text_file(
-    project_id: str,
-    relative_path: str,
-    content: str,
-    expected_sha256: str | None,
-    *,
-    create_parents: bool = False,
-) -> dict:
+
+def write_workspace_text_file(project_id: str, relative_path: str, content: str,
+                              expected_sha256: str | None, *, create_parents: bool = False) -> dict:
     root = _project_root(project_id)
     parts = _relative_parts(relative_path)
     if not parts:
         raise InvalidWorkspacePathError("A relative file path is required.")
-
-    filename = parts[-1]
-    parent = _ensure_parent_directory(root, parts[:-1], create=create_parents)
-
-    target = parent / filename
-    if target.is_symlink():
-        raise InvalidWorkspacePathError("Symbolic links are not followed by the workspace API.")
-
-    exists = target.exists()
-    if exists and not target.is_file():
-        raise WorkspaceEntryNotFoundError("Target path is not a regular file.")
-
-    if exists:
-        current_size = target.stat().st_size
-        if current_size > MAX_TEXT_FILE_BYTES:
-            raise WorkspaceFileTooLargeError("Existing file exceeds the safe write limit.")
-        current_hash = hashlib.sha256(_read_bounded_bytes(target, MAX_TEXT_FILE_BYTES)).hexdigest()
-        if expected_sha256 is None or not hmac.compare_digest(
-            expected_sha256.lower(), current_hash
-        ):
-            raise WorkspaceConflictError(
-                "File changed or was not loaded before editing. Reload it before saving."
-            )
-    elif expected_sha256 is not None:
-        raise WorkspaceConflictError("File no longer exists. Reload the workspace before saving.")
-
-    content_bytes = content.encode("utf-8")
-    if len(content_bytes) > MAX_TEXT_FILE_BYTES:
-        raise WorkspaceFileTooLargeError(
-            f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte write limit."
-        )
-
-    temporary = parent / f".nexus-write-{uuid.uuid4().hex}.tmp"
-    file_descriptor = os.open(
-        temporary,
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-        0o600,
-    )
+    data = content.encode("utf-8")
+    if len(data) > MAX_TEXT_FILE_BYTES:
+        raise WorkspaceFileTooLargeError(f"File exceeds the {MAX_TEXT_FILE_BYTES}-byte write limit.")
     try:
-        with os.fdopen(file_descriptor, "wb") as handle:
-            handle.write(content_bytes)
-            handle.flush()
-            os.fsync(handle.fileno())
-
-        if exists:
-            os.chmod(temporary, target.stat().st_mode & 0o777)
-
-        os.replace(temporary, target)
-        try:
-            directory_fd = os.open(parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError:
-            # Directory fsync is not supported on every platform.
-            pass
-    except Exception:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+        created, digest = secure_atomic_write(root, parts, data, expected_sha256)
+    except FileConflict as exc:
+        raise WorkspaceConflictError(str(exc)) from exc
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Parent directory was not found.") from exc
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError("Existing file exceeds the safe write limit.") from exc
         raise
-
-    return {
-        "project_id": project_id,
-        "path": relative_path.replace("\\", "/"),
-        "size_bytes": len(content_bytes),
-        "sha256": hashlib.sha256(content_bytes).hexdigest(),
-        "created": not exists,
-    }
-
+    return {"project_id": project_id, "path": "/".join(parts), "size_bytes": len(data),
+            "sha256": digest, "created": created}
 
 def create_workspace_directory(project_id: str, relative_path: str) -> dict:
     root = _project_root(project_id)
     parts = _relative_parts(relative_path)
     if not parts:
         raise InvalidWorkspacePathError("A relative directory path is required.")
-    parent = _ensure_parent_directory(root, parts[:-1], create=True)
-    target = parent / parts[-1]
-    if target.is_symlink():
-        raise InvalidWorkspacePathError("Symbolic links are not allowed in the workspace.")
-    if target.exists():
-        if target.is_dir():
-            raise WorkspaceConflictError("A directory with that name already exists.")
-        raise WorkspaceConflictError("A file with that name already exists.")
-    target.mkdir(mode=0o700)
-    return {
-        "project_id": project_id,
-        "path": "/".join(parts),
-        "kind": "directory",
-    }
+    try:
+        with secure_parent_handle(root, parts, create=True) as (fd, name, parent):
+            if fd is None:
+                target = parent / name
+                if target.is_symlink() or target.exists():
+                    raise WorkspaceConflictError("A file or directory with that name already exists.")
+                target.mkdir(mode=0o700)
+            else:
+                try:
+                    os.mkdir(name, 0o700, dir_fd=fd)
+                except FileExistsError as exc:
+                    raise WorkspaceConflictError("A file or directory with that name already exists.") from exc
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    return {"project_id": project_id, "path": "/".join(parts), "kind": "directory"}
 
-
-def delete_workspace_entry(
-    project_id: str,
-    relative_path: str,
-    expected_sha256: str | None,
-) -> dict:
+def delete_workspace_entry(project_id: str, relative_path: str, expected_sha256: str | None) -> dict:
     root = _project_root(project_id)
-    target = _resolve_relative(root, relative_path)
-    if not target.is_file():
-        raise InvalidWorkspacePathError("Only regular files can be deleted through this endpoint.")
-    content_bytes = target.read_bytes()
-    current_hash = hashlib.sha256(content_bytes).hexdigest()
-    if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
-        raise WorkspaceConflictError(
-            "File changed or was not loaded before deletion. Reload it before deleting."
-        )
-    target.unlink()
-    return {
-        "project_id": project_id,
-        "path": relative_path.replace("\\", "/"),
-        "sha256": current_hash,
-        "deleted": True,
-    }
+    parts = _relative_parts(relative_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative file path is required.")
+    try:
+        digest = secure_delete_file(root, parts, expected_sha256 or "")
+    except FileConflict as exc:
+        raise WorkspaceConflictError(str(exc)) from exc
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry was not found.") from exc
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError("File exceeds the safe mutation limit.") from exc
+        raise
+    return {"project_id": project_id, "path": "/".join(parts), "sha256": digest, "deleted": True}
 
-
-def rename_workspace_entry(
-    project_id: str,
-    from_path: str,
-    to_path: str,
-    expected_sha256: str | None,
-) -> dict:
+def rename_workspace_entry(project_id: str, from_path: str, to_path: str,
+                           expected_sha256: str | None) -> dict:
     root = _project_root(project_id)
-    source = _resolve_relative(root, from_path)
-    if not source.is_file():
-        raise InvalidWorkspacePathError("Only regular files can be renamed through this endpoint.")
-
+    source_parts = _relative_parts(from_path)
     destination_parts = _relative_parts(to_path)
-    if not destination_parts:
-        raise InvalidWorkspacePathError("A destination path is required.")
-    destination_parent = _ensure_parent_directory(root, destination_parts[:-1], create=False)
-    destination = destination_parent / destination_parts[-1]
-    if destination.is_symlink():
-        raise InvalidWorkspacePathError("Symbolic links are not allowed in the workspace.")
-    if destination.exists():
-        raise WorkspaceConflictError("Destination already exists. Choose another name.")
-    if destination == source:
-        raise WorkspaceConflictError("Source and destination are the same file.")
-
-    content_bytes = source.read_bytes()
-    current_hash = hashlib.sha256(content_bytes).hexdigest()
-    if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
-        raise WorkspaceConflictError(
-            "File changed or was not loaded before renaming. Reload it before renaming."
-        )
-    os.rename(source, destination)
-    return {
-        "project_id": project_id,
-        "from_path": from_path.replace("\\", "/"),
-        "path": destination.relative_to(root).as_posix(),
-        "sha256": current_hash,
-        "renamed": True,
-    }
-
-
+    if not source_parts or not destination_parts:
+        raise InvalidWorkspacePathError("Source and destination paths are required.")
+    try:
+        digest = secure_rename_file(root, source_parts, destination_parts, expected_sha256 or "")
+    except FileConflict as exc:
+        raise WorkspaceConflictError(str(exc)) from exc
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Source or destination parent was not found.") from exc
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError("File exceeds the safe mutation limit.") from exc
+        raise
+    return {"project_id": project_id, "from_path": "/".join(source_parts),
+            "path": "/".join(destination_parts), "sha256": digest, "renamed": True}
 def search_workspace_files(
     project_id: str,
     query: str,
