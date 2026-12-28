@@ -119,3 +119,4 @@ class WorkspaceImportResponse(BaseModel):
     source_path: str
     imported: int
     skipped: list[str]
+    total_bytes: int = 0
