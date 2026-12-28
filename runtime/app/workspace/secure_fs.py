@@ -1,0 +1,208 @@
+"""Descriptor-based workspace filesystem operations.
+
+POSIX operations stay anchored to directory file descriptors and reject symlinks
+at every component. Windows uses conservative path checks because Python does
+not expose equivalent portable openat semantics there.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import stat
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+class UnsafeFilesystemPath(OSError):
+    pass
+
+class FileConflict(OSError):
+    pass
+
+def _flags_directory() -> int:
+    return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+
+@contextmanager
+def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iterator[tuple[int | None, str, Path]]:
+    if not parts:
+        raise UnsafeFilesystemPath("A file path is required.")
+    fallback = root
+    if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        for part in parts[:-1]:
+            fallback = fallback / part
+            if fallback.is_symlink():
+                raise UnsafeFilesystemPath("Symbolic links are not allowed.")
+            if not fallback.exists() and create:
+                fallback.mkdir(mode=0o700)
+            if not fallback.is_dir():
+                raise UnsafeFilesystemPath("A parent directory is unavailable.")
+        yield None, parts[-1], fallback
+        return
+    fd = os.open(root, _flags_directory())
+    try:
+        for part in parts[:-1]:
+            try:
+                next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        yield fd, parts[-1], root.joinpath(*parts[:-1])
+    finally:
+        os.close(fd)
+
+def read_file(root: Path, parts: list[str], limit: int) -> bytes:
+    with parent_handle(root, parts) as (fd, name, parent):
+        if fd is None:
+            target = parent / name
+            if target.is_symlink():
+                raise UnsafeFilesystemPath("Symbolic links are not allowed.")
+            handle = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        else:
+            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            info = os.fstat(handle)
+            if not stat.S_ISREG(info.st_mode):
+                raise UnsafeFilesystemPath("Only regular files are allowed.")
+            chunks = bytearray()
+            while len(chunks) <= limit:
+                chunk = os.read(handle, min(65536, limit + 1 - len(chunks)))
+                if not chunk:
+                    break
+                chunks.extend(chunk)
+            if len(chunks) > limit:
+                raise ValueError("file_too_large")
+            return bytes(chunks)
+        finally:
+            os.close(handle)
+
+def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str | None) -> tuple[bool, str]:
+    digest = hashlib.sha256(data).hexdigest()
+    with parent_handle(root, parts, create=True) as (fd, name, parent):
+        target = parent / name
+        if fd is None:
+            exists = target.exists()
+            if target.is_symlink():
+                raise UnsafeFilesystemPath("Symbolic links are not allowed.")
+            if exists:
+                current = read_file(root, parts, len(data) + 1)
+                current_hash = hashlib.sha256(current).hexdigest()
+                if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
+                    raise FileConflict("File changed since it was loaded.")
+            elif expected_sha256 is not None:
+                raise FileConflict("File no longer exists.")
+            temp = parent / (".nexus-write-" + uuid.uuid4().hex + ".tmp")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            out = os.open(temp, flags, 0o600)
+            try:
+                with os.fdopen(out, "wb") as stream:
+                    stream.write(data); stream.flush(); os.fsync(stream.fileno())
+                os.replace(temp, target)
+            except Exception:
+                temp.unlink(missing_ok=True)
+                raise
+            return not exists, digest
+        try:
+            try:
+                existing_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+                info = os.fstat(existing_fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise UnsafeFilesystemPath("Target is not a regular file.")
+                current = bytearray()
+                while len(current) <= 1_048_576:
+                    chunk = os.read(existing_fd, min(65536, 1_048_577-len(current)))
+                    if not chunk: break
+                    current.extend(chunk)
+                os.close(existing_fd)
+                current_hash = hashlib.sha256(current).hexdigest()
+                if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
+                    raise FileConflict("File changed since it was loaded.")
+                exists = True
+                mode = stat.S_IMODE(info.st_mode)
+            except FileNotFoundError:
+                if expected_sha256 is not None:
+                    raise FileConflict("File no longer exists.")
+                exists = False
+                mode = 0o600
+            temp_name = ".nexus-write-" + uuid.uuid4().hex + ".tmp"
+            out = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(out, "wb") as stream:
+                    stream.write(data); stream.flush(); os.fsync(stream.fileno())
+                if exists:
+                    os.chmod(temp_name, mode, dir_fd=fd, follow_symlinks=False)
+                os.replace(temp_name, name, src_dir_fd=fd, dst_dir_fd=fd)
+                os.fsync(fd)
+            except Exception:
+                try: os.unlink(temp_name, dir_fd=fd)
+                except OSError: pass
+                raise
+            return not exists, digest
+        finally:
+            pass
+
+def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
+    with parent_handle(root, parts) as (fd, name, parent):
+        if fd is None:
+            target = parent / name
+            if target.is_symlink() or not target.is_file():
+                raise UnsafeFilesystemPath("Only regular files can be deleted.")
+            data = read_file(root, parts, 1_048_576)
+            digest = hashlib.sha256(data).hexdigest()
+            if not hmac.compare_digest(expected_sha256.lower(), digest):
+                raise FileConflict("File changed since it was loaded.")
+            target.unlink()
+            return digest
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            info = os.fstat(handle)
+            if not stat.S_ISREG(info.st_mode):
+                raise UnsafeFilesystemPath("Only regular files can be deleted.")
+            data = bytearray()
+            while len(data) <= 1_048_576:
+                chunk = os.read(handle, min(65536, 1_048_577-len(data)))
+                if not chunk: break
+                data.extend(chunk)
+            if len(data) > 1_048_576:
+                raise ValueError("file_too_large")
+            digest = hashlib.sha256(data).hexdigest()
+            if not hmac.compare_digest(expected_sha256.lower(), digest):
+                raise FileConflict("File changed since it was loaded.")
+            current = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                raise FileConflict("File changed during deletion.")
+            os.unlink(name, dir_fd=fd)
+            return digest
+        finally:
+            os.close(handle)
+
+def rename_file(root: Path, source_parts: list[str], destination_parts: list[str], expected_sha256: str) -> str:
+    data = read_file(root, source_parts, 1_048_576)
+    digest = hashlib.sha256(data).hexdigest()
+    if not hmac.compare_digest(expected_sha256.lower(), digest):
+        raise FileConflict("File changed since it was loaded.")
+    with parent_handle(root, source_parts) as (src_fd, src_name, src_parent):
+        with parent_handle(root, destination_parts, create=False) as (dst_fd, dst_name, dst_parent):
+            if src_fd is None or dst_fd is None:
+                src = src_parent / src_name; dst = dst_parent / dst_name
+                if src.is_symlink() or dst.is_symlink() or dst.exists():
+                    raise FileConflict("Destination is unavailable.")
+                os.rename(src, dst)
+            else:
+                try:
+                    os.stat(dst_name, dir_fd=dst_fd, follow_symlinks=False)
+                    raise FileConflict("Destination already exists.")
+                except FileNotFoundError:
+                    pass
+                os.rename(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd)
+                os.fsync(src_fd)
+                if src_fd != dst_fd: os.fsync(dst_fd)
+    return digest
