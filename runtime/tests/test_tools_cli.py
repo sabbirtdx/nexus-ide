@@ -201,3 +201,53 @@ def test_cli_start_refuses_non_loopback_binding(tmp_path: Path, monkeypatch, cap
     assert code == 2
     captured = capsys.readouterr()
     assert "loopback" in captured.err.lower()
+
+
+def test_cli_start_force_never_overwrites_a_live_pid_record(monkeypatch, capsys) -> None:
+    from app import cli
+
+    monkeypatch.setattr(cli, "_read_pid", lambda: 4321)
+    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(
+        "app.database.connection.initialize_database",
+        lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
+    )
+
+    code = cmd_start(argparse.Namespace(host="127.0.0.1", port=8765, force=True))
+
+    assert code == 1
+    assert "cannot safely override a live process" in capsys.readouterr().out
+
+
+def test_cli_start_rejects_invalid_port_before_initializing_database(monkeypatch, capsys) -> None:
+    from app import cli
+
+    monkeypatch.setattr(
+        "app.database.connection.initialize_database",
+        lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
+    )
+
+    code = cmd_start(argparse.Namespace(host="127.0.0.1", port=65536, force=False))
+
+    assert code == 2
+    assert "between 1 and 65535" in capsys.readouterr().err
+
+
+def test_cli_start_reports_port_conflict_before_creating_pid(monkeypatch, tmp_path: Path, capsys) -> None:
+    from app import cli
+
+    pid_path = tmp_path / "nexus.pid"
+    monkeypatch.setattr(cli, "_read_pid", lambda: None)
+    monkeypatch.setattr(cli, "_port_available", lambda host, port: False)
+    monkeypatch.setattr(cli, "_pid_file", lambda: pid_path)
+    monkeypatch.setattr(cli, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "app.database.connection.initialize_database",
+        lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
+    )
+
+    code = cmd_start(argparse.Namespace(host="127.0.0.1", port=8765, force=False))
+
+    assert code == 1
+    assert not pid_path.exists()
+    assert "already in use" in capsys.readouterr().err
