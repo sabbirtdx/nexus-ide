@@ -248,8 +248,25 @@ def configure_provider(provider_id: str, update: dict[str, Any]) -> dict[str, An
     if "enabled" in update and update["enabled"] is not None:
         config["enabled"] = 1 if update["enabled"] else 0
 
+    base = _effective_base_url(spec, config)
+    host = (urlparse(base).hostname or "").casefold()
+    needs_key = spec.requires_api_key or (
+        spec.id == "openai_compatible" and not _host_is_local(host)
+    )
+    clear_api_key = bool(update.get("clear_api_key"))
+    has_key_after_update = (
+        False
+        if clear_api_key
+        else bool(update.get("api_key")) or has_credential(provider_id, "provider")
+    )
+    if config["enabled"] and needs_key and not has_key_after_update:
+        raise ProviderConfigError(
+            f"{spec.name} needs an API key before it can be enabled. Save the key with this request."
+        )
+
+    # Apply credential changes only after all configuration validation succeeds.
     api_key_touched = False
-    if update.get("clear_api_key"):
+    if clear_api_key:
         delete_credential(provider_id, "provider")
         api_key_touched = True
     elif update.get("api_key"):
@@ -261,16 +278,6 @@ def configure_provider(provider_id: str, update: dict[str, Any]) -> dict[str, An
         except VaultError as exc:
             raise ProviderConfigError(str(exc)) from exc
         api_key_touched = True
-
-    base = _effective_base_url(spec, config)
-    host = (urlparse(base).hostname or "").casefold()
-    needs_key = spec.requires_api_key or (
-        spec.id == "openai_compatible" and not _host_is_local(host)
-    )
-    if config["enabled"] and needs_key and not has_credential(provider_id, "provider"):
-        raise ProviderConfigError(
-            f"{spec.name} needs an API key before it can be enabled. Save the key with this request."
-        )
 
     if reset_models:
         config["models"] = []
