@@ -257,7 +257,7 @@ async def _await_response(process: asyncio.subprocess.Process, request_id: int, 
                 detail = f"{error.get('code', 'error')}: {error.get('message', 'Unknown MCP error')}"
             else:
                 detail = str(error)
-            raise McpConnectionError(f"MCP server error: {truncate(detail, 400)}")
+            raise McpConnectionError(f"MCP server error: {truncate(redact_text(detail), 400)}")
         return message
 
 
@@ -406,8 +406,9 @@ async def _http_post(
         raise McpConnectionError(f"Could not reach the MCP HTTP server ({type(exc).__name__}).") from exc
     new_session = response.headers.get("mcp-session-id") or session_id
     if response.status_code >= 400:
+        safe_body = truncate(redact_text(response.text), 300)
         raise McpConnectionError(
-            f"MCP HTTP server returned HTTP {response.status_code}. {truncate(response.text, 300)}"
+            f"MCP HTTP server returned HTTP {response.status_code}. {safe_body}"
         )
     if not expect_response or response.status_code in (202, 204) or not response.content:
         return None, new_session
@@ -604,8 +605,11 @@ async def call_tool(server_id: str, tool_name: str, arguments: dict[str, Any], a
         else:
             result = await _invoke_tool(server["command"], server["args"], tool_name, arguments)
     except McpError as exc:
+        safe_error = redact_text(str(exc))
         with get_connection() as connection:
-            record_audit(connection, "mcp.tool_call.failed", server_id, f"tool={tool_name} error={truncate(str(exc), 300)}")
+            record_audit(connection, "mcp.tool_call.failed", server_id, f"tool={tool_name} error={truncate(safe_error, 300)}")
+        if safe_error != str(exc):
+            raise McpConnectionError(safe_error) from exc
         raise
     is_error = bool(result.get("isError"))
     serialized = json_dumps(result)

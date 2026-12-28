@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
+from app.mcp.service import McpConnectionError, _http_post
 from app.providers.http import set_transport_override
 
 from .conftest import approve
@@ -67,6 +70,15 @@ for line in sys.stdin:
     elif method == "tools/call":
         params = message.get("params") or {}
         arguments = params.get("arguments") or {}
+        if arguments.get("fail"):
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {"code": -32000, "message": "api_key=sk-abcdefghijklmnop"},
+                }
+            )
+            continue
         send(
             {
                 "jsonrpc": "2.0",
@@ -398,3 +410,45 @@ def test_mcp_server_crud_and_validation(client: TestClient, tmp_path: Path) -> N
 
     missing = client.get(f"/api/v1/mcp/servers/{server_id}")
     assert missing.status_code == 404
+
+
+def test_mcp_stdio_tool_error_redacts_remote_credentials(client: TestClient, tmp_path: Path) -> None:
+    server = _create_stdio_server(client, tmp_path)
+    server_id = server["id"]
+    connect_payload = {
+        "server_id": server_id,
+        "transport": "stdio",
+        "command": server["command"],
+        "args": server["args"],
+    }
+    connect_approval = approve(client, "mcp_connect", server_id, connect_payload)
+    connected = client.post(
+        f"/api/v1/mcp/servers/{server_id}/connect", json={"approval_id": connect_approval}
+    )
+    assert connected.status_code == 200, connected.text
+
+    arguments = {"fail": True}
+    tool_payload = {"server_id": server_id, "tool_name": "echo", "arguments": arguments}
+    tool_approval = approve(client, "mcp_tool_call", server_id, tool_payload)
+    response = client.post(
+        f"/api/v1/mcp/servers/{server_id}/tools/call",
+        json={"tool_name": "echo", "arguments": arguments, "approval_id": tool_approval},
+    )
+    assert response.status_code == 502
+    assert "sk-abcdefghijklmnop" not in response.json()["detail"]
+    assert "[REDACTED]" in response.json()["detail"]
+
+
+def test_mcp_http_error_response_redacts_remote_credentials() -> None:
+    async def exercise() -> str:
+        transport = httpx.MockTransport(
+            lambda _request: httpx.Response(502, text="upstream failed: api_key=supersecretvalue123")
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(McpConnectionError) as error:
+                await _http_post(client, "https://mcp.example.test/mcp", {"jsonrpc": "2.0"})
+        return str(error.value)
+
+    message = asyncio.run(exercise())
+    assert "supersecretvalue123" not in message
+    assert "[REDACTED]" in message
