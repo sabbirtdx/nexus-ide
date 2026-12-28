@@ -96,3 +96,25 @@ def test_workspace_api_does_not_follow_symlinks(client: TestClient, tmp_path: Pa
         params={"path": "linked.txt"},
     )
     assert content.status_code == 400
+
+
+def test_project_workspace_directories_are_private_on_posix(client: TestClient, tmp_path: Path) -> None:
+    import os
+    import stat
+
+    if os.name == "nt":
+        pytest.skip("POSIX permission modes are not used on Windows.")
+
+    project = create_project(client)
+    workspace_root = tmp_path / "workspaces"
+    project_root = workspace_root / project["id"]
+
+    assert stat.S_IMODE(workspace_root.stat().st_mode) == 0o700
+    assert stat.S_IMODE(project_root.stat().st_mode) == 0o700
+
+    os.chmod(workspace_root, 0o755)
+    os.chmod(project_root, 0o755)
+    response = client.get(f"/api/v1/projects/{project['id']}/files")
+    assert response.status_code == 200
+    assert stat.S_IMODE(workspace_root.stat().st_mode) == 0o700
+    assert stat.S_IMODE(project_root.stat().st_mode) == 0o700
