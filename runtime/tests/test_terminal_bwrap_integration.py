@@ -300,7 +300,7 @@ def test_real_bwrap_output_capture_is_bounded(client: TestClient) -> None:
     run = _execute(
         client,
         project,
-        "python3 -c \\\"import sys; sys.stdout.write('x' * 5000000)\\\"",
+        "python3 -c 'import sys; sys.stdout.write(\"x\" * 5000000)'",
     )
     assert run["status"] == "completed", run
     assert len(run["stdout"]) == MAX_OUTPUT_CHARS
