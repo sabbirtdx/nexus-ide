@@ -333,11 +333,16 @@ export default function WorkflowsPage() {
       setFormError('Add at least one step.')
       return
     }
+    const interval = Number(intervalMinutes)
+    if (!Number.isInteger(interval) || interval < 5 || interval > 10080) {
+      setFormError('Schedule interval must be a whole number between 5 and 10080 minutes.')
+      return
+    }
     const payload = {
       name: name.trim(),
       description: description.trim(),
       project_id: wfProjectId || null,
-      schedule: { enabled: scheduleEnabled, interval_minutes: Number(intervalMinutes) || 60 },
+      schedule: { enabled: scheduleEnabled, interval_minutes: interval },
       steps: steps.map(stepToPayload),
     }
     setSaving(true)
@@ -517,6 +522,8 @@ export default function WorkflowsPage() {
                   type="number"
                   min={5}
                   max={10080}
+                  step={1}
+                  required
                   value={intervalMinutes}
                   onChange={event => setIntervalMinutes(event.target.value)}
                   disabled={!scheduleEnabled}
