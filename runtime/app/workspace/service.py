@@ -364,7 +364,7 @@ def search_workspace_files(
                     break
             try:
                 content = secure_read_file(root, _relative_parts(relative), max_file_bytes).decode("utf-8")
-            except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError):
+            except (OSError, UnicodeDecodeError, WorkspaceFileTooLargeError, ValueError):
                 continue
             if "\x00" in content:
                 continue
@@ -572,39 +572,34 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
             total_bytes += len(data)
     return {"project_id": project_id, "source_path": str(source), "imported": imported,
             "skipped": skipped, "total_bytes": total_bytes}
-def preview_workspace_file(project_id: str, file_path: str) -> dict:
-    """Read a workspace file for browser preview with a strict content type."""
-    root = _project_root(project_id)
-    target = _resolve_relative(root, file_path)
-    if not target.is_file():
-        raise WorkspaceEntryNotFoundError("Requested workspace entry is not a file.")
 
-    suffix = target.suffix.lower()
+def preview_workspace_file(project_id: str, file_path: str) -> dict:
+    """Read a workspace preview through a no-follow descriptor."""
+    root = _project_root(project_id)
+    parts = _relative_parts(file_path)
+    if not parts:
+        raise InvalidWorkspacePathError("A relative file path is required.")
+    suffix = Path(parts[-1]).suffix.lower()
     content_type = PREVIEW_TEXT_TYPES.get(suffix) or PREVIEW_IMAGE_TYPES.get(suffix)
     if content_type is None:
-        raise UnsupportedTextFileError(
-            "Only web text files (HTML, CSS, JS, SVG, JSON, XML, Markdown) and common images can be previewed."
-        )
-
+        raise UnsupportedTextFileError("This file type cannot be previewed.")
     limit = MAX_TEXT_FILE_BYTES if suffix in PREVIEW_TEXT_TYPES else MAX_PREVIEW_IMAGE_BYTES
-    size_bytes = target.stat().st_size
-    if size_bytes > limit:
-        raise WorkspaceFileTooLargeError(f"File exceeds the {limit}-byte preview limit.")
-
     try:
-        data = _read_bounded_bytes(target, limit)
+        data = secure_read_file(root, parts, limit)
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError(f"File exceeds the {limit}-byte preview limit.") from exc
+        raise
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry was not found.") from exc
     except OSError as exc:
         raise WorkspaceEntryNotFoundError("Workspace entry could not be read.") from exc
-
     if suffix in PREVIEW_TEXT_TYPES:
         try:
             data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise UnsupportedTextFileError("Only UTF-8 text files can be previewed.") from exc
-
-    return {
-        "content": data,
-        "content_type": content_type,
-        "is_document": content_type in PREVIEW_DOCUMENT_TYPES,
-        "size_bytes": size_bytes,
-    }
+    return {"content": data, "content_type": content_type,
+            "is_document": content_type in PREVIEW_DOCUMENT_TYPES, "size_bytes": len(data)}
