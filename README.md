@@ -26,6 +26,54 @@
 > [!IMPORTANT]
 > **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (21 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), a local plugin marketplace, local user accounts with role-based access and per-owner resource isolation, DNS-pinned outbound HTTP (provider, MCP, GitHub), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **188 backend tests pass + 8 real-bubblewrap tests skip on this host** (196/196 pass in Linux CI with bubblewrap, run 52107020206; `runtime/.venv/bin/python -m pytest -q`), **74 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap; one-shot and interactive PTY execution are verified with real bubblewrap in Linux CI, run 52107020206), GitHub read-only integration passed live checks against api.github.com (11/11: connect/profile, repository listing, connection test, masked overview; token never echoed or logged) while GitHub write actions remain mock-tested only, and live third-party model provider/MCP calls are unverified on this host (no Ollama/LM Studio/remote MCP service; unit tests use mocked transports and real loopback stubs drive the OpenAI-compatible adapter, the shipped `hello-mcp` stdio server as a real subprocess, and an MCP HTTP JSON-RPC stub), local user accounts/RBAC and per-owner resource isolation (projects, workspace, chats/messages/streams, memory, workflows, proposals, approvals, terminal/orchestrator/agent runs, usage summaries and budgets) are implemented and tested, with admin-only users/MCP/backups/security/GitHub and global configuration mutations, redacted provider key hints/GitHub metadata, and migration 008 backfilling legacy ownership (remote boundary/RBAC/isolation checks verified over a real LAN-IP socket on this host with `scripts/verify-lan.py`, 79/79, and in Linux CI run 52107020206; two physical devices still unverified), Playwright browser E2E passes in Linux CI (**26 tests**: shell/navigation, accounts/RBAC, every top-level route, project→workspace→save→preview workflow, and mobile drawer; GitHub Actions run 52107020206; not runnable on this host), and cloud deploys, native desktop installers/Tauri wrappers, and an untrusted plugin/extension runtime are **not implemented** (a **portable Linux bundle** is built and smoke-tested in CI as the `nexus-ide-portable` artifact — see `docs/PORTABLE-BUNDLE.md`; a local plugin marketplace is implemented: catalog manifests only, approval-gated install, MCP registrations kept disabled, per-subject permission grants). Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested, including reverse-proxy loopback-bypass hardening and real LAN-IP runs via `scripts/verify-lan.py` (79/79 locally and in CI run 52107020206); two physical devices are still unverified and no TLS tunnel is included (see `docs/REMOTE-ACCESS.md`). A sandboxed static browser preview (HTML/SVG/CSS/images, fetched with runtime credentials and rendered in a script-free blob iframe with an injected CSP so remote bearers work) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented. When a built frontend bundle exists (`frontend/dist`), the runtime also hosts the whole website on a single port (`http://127.0.0.1:8765`) with SPA fallback and a strict CSP, so no Vite dev server is needed for production-style use.
 
+## 🚀 Run NEXUS IDE locally
+
+NEXUS IDE runs as a local web interface connected to its Python runtime. The development server binds to **127.0.0.1**; it is not a public hosted service.
+
+### Android (Termux)
+
+Use a current Termux build and run these commands:
+
+```bash
+pkg update -y
+pkg install -y git python nodejs-lts curl util-linux procps coreutils clang rust openssl libffi
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git
+cd NEXUS-IDE
+python -m venv runtime/.venv
+runtime/.venv/bin/pip install -e runtime
+cd frontend && npm ci && cd ..
+bash scripts/start-local.sh
+```
+
+Open **http://127.0.0.1:5173/** in the phone browser. Keep Termux running while using NEXUS IDE. To stop both development services:
+
+```bash
+bash scripts/stop-local.sh
+```
+
+The startup script requires `setsid`, a `ps` implementation supporting process-group listing, and `curl`; the packages above provide these utilities in Termux. Python dependencies may need native build tools on Android. If installation fails, preserve the exact pip error rather than bypassing dependency checks.
+
+### Linux / macOS
+
+Install Python 3.11+, Node.js 22.12+, npm, curl, and the platform's process utilities (`setsid` and `ps` with process-group support), then run:
+
+```bash
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git
+cd NEXUS-IDE
+python3 -m venv runtime/.venv
+runtime/.venv/bin/pip install -e runtime
+(cd frontend && npm ci)
+bash scripts/start-local.sh
+```
+
+Open **http://127.0.0.1:5173/**. Stop with `bash scripts/stop-local.sh`.
+
+**Host limitation:** the sandboxed terminal needs bubblewrap and suitable Linux user namespaces. It may report `BLOCKED ON THIS HOST` on Android/Termux and on unsupported Linux configurations. NEXUS does not fall back to an unrestricted host shell.
+
+See [Termux startup notes](docs/TERMUX-STARTUP.md) for troubleshooting and platform limitations.
+
+---
+
 ## ✦ What is NEXUS IDE?
 
 NEXUS IDE is a proposed AI-powered development environment designed around one simple idea: describe the outcome you want, and a coordinated AI team helps plan, implement, test, and review the work.

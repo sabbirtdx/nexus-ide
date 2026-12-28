@@ -126,29 +126,39 @@ function RouteSelectors({
   )
 }
 
+type ManualRoute = { providerId: string; modelId: string }
+
 export default function NewChatPage() {
   const [params, setParams] = useSearchParams()
   const chatId = params.get('chat') ?? ''
   const [seedPrompt, setSeedPrompt] = useState('')
+  const [seedRoute, setSeedRoute] = useState<ManualRoute | null>(null)
   return chatId ? (
-    <ChatThread key={chatId} chatId={chatId} initialPrompt={seedPrompt} />
+    <ChatThread
+      key={chatId}
+      chatId={chatId}
+      initialPrompt={seedPrompt}
+      initialProviderId={seedRoute?.providerId ?? ''}
+      initialModelId={seedRoute?.modelId ?? ''}
+    />
   ) : (
     <ChatLanding
-      onCreated={(id, prompt) => {
+      onCreated={(id, prompt, route) => {
         setSeedPrompt(prompt)
+        setSeedRoute(route)
         setParams({ chat: id })
       }}
     />
   )
 }
 
-function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string) => void }) {
+function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string, route: ManualRoute | null) => void }) {
   const { projects, loading: projectsLoading, error: projectsError } = useProjects()
   const { providers } = useProviders()
   const [prompt, setPrompt] = useState('')
   const [projectId, setProjectId] = useState('')
-  const [providerId, setProviderId] = useState('')
-  const [modelId, setModelId] = useState('')
+  const [providerId, setProviderId] = useState(initialProviderId)
+  const [modelId, setModelId] = useState(initialModelId)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
 
@@ -167,7 +177,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
         title: content.slice(0, 60),
         project_id: projectId || null,
       })
-      onCreated(chat.id, content)
+      onCreated(chat.id, content, manualProvider)
     } catch (reason) {
       setError(errorText(reason, 'Could not create the chat.'))
     } finally {
@@ -272,7 +282,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
   )
 }
 
-function ChatThread({ chatId, initialPrompt }: { chatId: string; initialPrompt: string }) {
+function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }: { chatId: string; initialPrompt: string; initialProviderId: string; initialModelId: string }) {
   const { projects } = useProjects()
   const { providers } = useProviders()
   const [chat, setChat] = useState<ChatRecord | null>(null)
