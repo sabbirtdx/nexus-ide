@@ -26,12 +26,23 @@ def get_workspace_root() -> Path:
 
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
-    database_path = get_database_path()
-    database_path.parent.mkdir(parents=True, exist_ok=True)
+    # The local database contains account/session metadata, project state, chat
+    # history, and encrypted credentials. Keep it private on POSIX hosts.
+    data_dir = get_data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    database_path = data_dir / "nexus.sqlite3"
+    if os.name != "nt":
+        os.chmod(data_dir, 0o700)
     connection = sqlite3.connect(database_path, timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 10000")
+    try:
+        if os.name != "nt":
+            os.chmod(database_path, 0o600)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 10000")
+    except Exception:
+        connection.close()
+        raise
     try:
         yield connection
         connection.commit()
