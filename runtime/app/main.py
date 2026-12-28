@@ -52,6 +52,7 @@ from app.workspace.routes import router as workspace_router
 
 logger = logging.getLogger(__name__)
 SHUTDOWN_TIMEOUT_SECONDS = 20.0
+SHUTDOWN_STEP_TIMEOUT_SECONDS = 5.0
 
 
 def _consume_shutdown_task(task: asyncio.Task[object]) -> None:
@@ -88,6 +89,10 @@ async def _run_shutdown_cleanup(label: str, cleanup: object, deadline: float) ->
     if deadline <= asyncio.get_running_loop().time():
         logger.warning("Runtime %s skipped: shutdown deadline reached.", label)
         return
+    step_deadline = min(
+        deadline,
+        asyncio.get_running_loop().time() + SHUTDOWN_STEP_TIMEOUT_SECONDS,
+    )
     try:
         if inspect.iscoroutinefunction(cleanup):
             awaitable = cleanup()
@@ -97,7 +102,7 @@ async def _run_shutdown_cleanup(label: str, cleanup: object, deadline: float) ->
     except Exception:
         logger.exception("Runtime %s could not start during shutdown.", label)
         return
-    await _wait_for_shutdown_task(task, label=label, deadline=deadline)
+    await _wait_for_shutdown_task(task, label=label, deadline=step_deadline)
 
 
 @asynccontextmanager
