@@ -305,7 +305,7 @@ def resolve_session(token: str) -> dict[str, Any] | None:
     with get_connection() as connection:
         row = connection.execute(
             """
-            SELECT s.token_hash, s.expires_at, s.revoked_at, u.*
+            SELECT s.token_hash, s.expires_at, s.revoked_at, s.last_seen_at, u.*
             FROM user_sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = ?
             """,
@@ -319,10 +319,17 @@ def resolve_session(token: str) -> dict[str, Any] | None:
             return None
         if expires <= now:
             return None
-        connection.execute(
-            "UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?",
-            (_iso(now), token_hash),
-        )
+        try:
+            last_seen = datetime.fromisoformat(row["last_seen_at"]) if row["last_seen_at"] else None
+        except ValueError:
+            last_seen = None
+        # Session activity is informational. Avoid turning every authenticated
+        # API request into a SQLite write; refresh it at most once per minute.
+        if last_seen is None or now - last_seen >= timedelta(seconds=60):
+            connection.execute(
+                "UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?",
+                (_iso(now), token_hash),
+            )
         return _user_from_row(row)
 
 
