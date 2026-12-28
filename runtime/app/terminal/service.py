@@ -321,6 +321,42 @@ def terminate_active_terminals() -> int:
     return terminated
 
 
+async def _read_bounded_output(stream: asyncio.StreamReader, limit_bytes: int) -> bytes:
+    """Drain a pipe fully while retaining only a bounded output prefix."""
+    captured = bytearray()
+    while True:
+        chunk = await stream.read(64 * 1024)
+        if not chunk:
+            break
+        remaining = limit_bytes - len(captured)
+        if remaining > 0:
+            captured.extend(chunk[:remaining])
+    return bytes(captured)
+
+
+def _kill_sandbox_process(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+
+
+async def _wait_for_sandbox_exit(process: asyncio.subprocess.Process) -> None:
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5)
+    except asyncio.TimeoutError:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        await process.wait()
+
+
 async def _execute_sandboxed(project_root: str, command: str, timeout_seconds: int, run_id: str | None = None) -> dict[str, Any]:
     argv = build_bwrap_command(project_root, command)
     started = time.monotonic()
@@ -334,24 +370,30 @@ async def _execute_sandboxed(project_root: str, command: str, timeout_seconds: i
     )
     if run_id:
         _active_processes[run_id] = process
+    assert process.stdout is not None and process.stderr is not None
+    output_limit_bytes = MAX_OUTPUT_CHARS * 4
+    stdout_task = asyncio.create_task(_read_bounded_output(process.stdout, output_limit_bytes))
+    stderr_task = asyncio.create_task(_read_bounded_output(process.stderr, output_limit_bytes))
     timed_out = False
     try:
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
-    except asyncio.TimeoutError:
-        timed_out = True
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-        try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=5)
+            await asyncio.wait_for(process.wait(), timeout=timeout_seconds)
         except asyncio.TimeoutError:
-            stdout_bytes, stderr_bytes = b"", b""
-    if run_id:
-        _active_processes.pop(run_id, None)
+            timed_out = True
+            _kill_sandbox_process(process)
+            await _wait_for_sandbox_exit(process)
+        stdout_bytes, stderr_bytes = await asyncio.gather(stdout_task, stderr_task)
+    finally:
+        # Cancellation, pipe errors, and unexpected failures must never orphan
+        # a command or leave its process handle registered as active.
+        if process.returncode is None:
+            _kill_sandbox_process(process)
+            await _wait_for_sandbox_exit(process)
+        if not stdout_task.done() or not stderr_task.done():
+            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+        if run_id:
+            _active_processes.pop(run_id, None)
+
     duration_ms = int((time.monotonic() - started) * 1000)
     stdout = stdout_bytes.decode("utf-8", errors="replace")[:MAX_OUTPUT_CHARS]
     stderr = stderr_bytes.decode("utf-8", errors="replace")[:MAX_OUTPUT_CHARS]

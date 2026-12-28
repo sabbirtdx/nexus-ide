@@ -290,3 +290,49 @@ def test_real_bwrap_interactive_pty_natural_exit_and_sse_close(
     finally:
         cleanup = client.delete(f"/api/v1/terminal/sessions/{session_id}")
         assert cleanup.status_code == 200, cleanup.text
+
+
+@requires_bwrap
+def test_real_bwrap_output_capture_is_bounded(client: TestClient) -> None:
+    from app.terminal.service import MAX_OUTPUT_CHARS
+
+    project = create_project(client)
+    run = _execute(
+        client,
+        project,
+        "python3 -c \\\"import sys; sys.stdout.write('x' * 5000000)\\\"",
+    )
+    assert run["status"] == "completed", run
+    assert len(run["stdout"]) == MAX_OUTPUT_CHARS
+
+
+@requires_bwrap
+def test_cancelled_sandbox_execution_kills_process_and_clears_active_registry(
+    client: TestClient, tmp_path: Path
+) -> None:
+    import asyncio
+
+    from app.terminal import service as terminal_service
+    from app.workspace.service import project_workspace_root
+
+    project = create_project(client)
+    run_id = "cancelled-sandbox-test"
+
+    async def exercise() -> None:
+        task = asyncio.create_task(
+            terminal_service._execute_sandboxed(
+                str(project_workspace_root(project["id"])), "sleep 30", 60, run_id
+            )
+        )
+        deadline = time.monotonic() + 5
+        while run_id not in terminal_service._active_processes and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert run_id in terminal_service._active_processes
+        process = terminal_service._active_processes[run_id]
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert process.returncode is not None
+        assert run_id not in terminal_service._active_processes
+
+    asyncio.run(exercise())
