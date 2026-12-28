@@ -94,6 +94,8 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
             if exists:
                 current = read_file(root, parts, 1_048_576)
+                if len(current) > 1_048_576:
+                    raise ValueError("file_too_large")
                 current_hash = hashlib.sha256(current).hexdigest()
                 if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
                     raise FileConflict("File changed since it was loaded.")
@@ -138,7 +140,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 with os.fdopen(out, "wb") as stream:
                     stream.write(data); stream.flush(); os.fsync(stream.fileno())
                 if exists:
-                    os.chmod(temp_name, mode, dir_fd=fd, follow_symlinks=False)
+                    os.chmod(temp_name, mode, dir_fd=fd)
                 os.replace(temp_name, name, src_dir_fd=fd, dst_dir_fd=fd)
                 os.fsync(fd)
             except Exception:
