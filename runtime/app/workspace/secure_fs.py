@@ -84,9 +84,9 @@ def read_file(root: Path, parts: list[str], limit: int) -> bytes:
         finally:
             os.close(handle)
 
-def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str | None) -> tuple[bool, str]:
+def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str | None, *, create_parents: bool = False) -> tuple[bool, str]:
     digest = hashlib.sha256(data).hexdigest()
-    with parent_handle(root, parts, create=True) as (fd, name, parent):
+    with parent_handle(root, parts, create=create_parents) as (fd, name, parent):
         target = parent / name
         if fd is None:
             exists = target.exists()
