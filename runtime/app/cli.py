@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -46,6 +47,24 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _port_available(host: str, port: int) -> bool:
+    """Return whether at least one address for this host can bind the requested port."""
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+    except OSError:
+        return False
+    for family, socktype, proto, _, address in addresses:
+        probe = socket.socket(family, socktype, proto)
+        try:
+            probe.bind(address)
+            return True
+        except OSError:
+            continue
+        finally:
+            probe.close()
+    return False
+
+
 def _http_health(host: str, port: int, timeout: float = 2.0) -> dict | None:
     import httpx
 
@@ -77,12 +96,18 @@ def cmd_start(args: argparse.Namespace) -> int:
     from app.database.connection import initialize_database
 
     existing = _read_pid()
-    if existing and _pid_alive(existing) and not args.force:
-        print(f"NEXUS runtime appears to already be running (pid {existing}). Use 'nexus-runtime stop' first.")
+    if existing and _pid_alive(existing):
+        print(
+            f"NEXUS runtime already has a live PID record ({existing}). "
+            "The --force option cannot safely override a live process; use 'nexus-runtime stop' first."
+        )
         return 1
-    initialize_database()
+
     host = args.host or settings.host
-    port = args.port or settings.port
+    port = args.port if args.port is not None else settings.port
+    if not 1 <= port <= 65535:
+        print("Port must be between 1 and 65535.", file=sys.stderr)
+        return 2
     if host not in {"127.0.0.1", "localhost", "::1"}:
         from app.core.config import access_token, remote_access_enabled
 
@@ -99,13 +124,38 @@ def cmd_start(args: argparse.Namespace) -> int:
             "this runtime does not terminate TLS.",
             file=sys.stderr,
         )
+    if not _port_available(host, port):
+        print(f"Port {port} is already in use or cannot be bound on {host}.", file=sys.stderr)
+        return 1
+
+    initialize_database()
     pid_path = _pid_file()
     pid_path.parent.mkdir(parents=True, exist_ok=True)
-    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+    if pid_path.exists():
+        # A dead PID record is stale; remove only after confirming it is not alive.
+        pid_path.unlink(missing_ok=True)
+    try:
+        descriptor = os.open(pid_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        print("Another NEXUS runtime start is already initializing. Try again shortly.", file=sys.stderr)
+        return 1
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+            handle.flush()
+            os.fsync(handle.fileno())
+    except Exception:
+        pid_path.unlink(missing_ok=True)
+        raise
+    if os.name != "nt":
+        os.chmod(pid_path, 0o600)
     print(f"Starting NEXUS IDE runtime on http://{host}:{port} (data: {_data_dir()})")
     print("Press Ctrl+C to stop. Background agents and schedulers run inside this process.")
     try:
         uvicorn.run("app.main:app", host=host, port=port, log_level="info", access_log=False)
+    except OSError as exc:
+        print(f"Could not start NEXUS runtime on {host}:{port}: {exc}", file=sys.stderr)
+        return 1
     finally:
         try:
             if _read_pid() == os.getpid():
@@ -251,7 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     start = sub.add_parser("start", help="Start the local runtime on loopback")
     start.add_argument("--host", default=None, help="Loopback host (default 127.0.0.1)")
     start.add_argument("--port", type=int, default=None, help="Port (default 8765)")
-    start.add_argument("--force", action="store_true", help="Start even if an existing pid appears alive")
+    start.add_argument("--force", action="store_true", help="Deprecated compatibility flag; never overrides a live PID record")
     start.set_defaults(func=cmd_start)
 
     status = sub.add_parser("status", help="Show runtime health and process status")
