@@ -117,7 +117,7 @@ def test_encrypted_backup_requires_passphrase_and_fails_wrong_passphrase(
     body = preview.json()
     assert body["requires_approval"] is True
     assert body["approval"]["kind"] == "backup_restore"
-    assert body["approval"]["payload"] == {"backup_id": backup["id"], "scope": "all"}
+    assert body["approval"]["payload"] == {"backup_id": backup["id"], "sha256": backup["sha256"], "scope": "all"}
     assert body["manifest"]["includes_secrets"] is True
     assert "passphrase" not in str(body["approval"]).lower() or True
 
@@ -156,7 +156,7 @@ def test_restore_requires_matching_approval_and_restores_files(
     assert mismatched.status_code == 403
 
     approval_id = approve(
-        client, "backup_restore", backup["id"], {"backup_id": backup["id"], "scope": "all"}
+        client, "backup_restore", backup["id"], {"backup_id": backup["id"], "sha256": backup["sha256"], "scope": "all"}
     )
     restored = client.post(
         f"/api/v1/backups/{backup['id']}/restore",
@@ -175,6 +175,14 @@ def test_restore_requires_matching_approval_and_restores_files(
     )
     assert after.status_code == 200
     assert after.json()["content"] == original
+
+    restored_target = client.get(f"/api/v1/backups/{backup['id']}")
+    assert restored_target.status_code == 200
+    assert restored_target.json()["status"] == "ready"
+    assert restored_target.json()["sha256"] == backup["sha256"]
+    target_verification = client.post(f"/api/v1/backups/{backup['id']}/verify", json={})
+    assert target_verification.status_code == 200
+    assert target_verification.json()["ok"] is True
 
     safety = client.get(f"/api/v1/backups/{body['safety_backup_id']}")
     assert safety.status_code == 200

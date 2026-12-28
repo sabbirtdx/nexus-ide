@@ -366,8 +366,9 @@ export default function SettingsPage({
     setModalBusy('request-approval')
     setModalError('')
     try {
-      const payload: Record<string, unknown> = { backup_id: backupModal.backup.id, scope: restoreScope }
+      const payload: Record<string, unknown> = { ...preview.approval.payload, scope: restoreScope }
       if (restoreScope === 'project') payload.project_id = restoreProjectId
+      else delete payload.project_id
       const approval = await createApproval(
         'backup_restore',
         backupModal.backup.id,

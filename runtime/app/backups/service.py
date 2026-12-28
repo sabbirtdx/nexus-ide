@@ -590,8 +590,10 @@ def verify_backup(backup_id: str, passphrase: str | None = None) -> dict[str, An
     return result
 
 
-def _approval_payload(backup_id: str, scope: str, project_id: str | None) -> dict[str, Any]:
-    payload: dict[str, Any] = {"backup_id": backup_id, "scope": scope}
+def _approval_payload(
+    backup_id: str, scope: str, project_id: str | None, sha256: str
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"backup_id": backup_id, "sha256": sha256, "scope": scope}
     if scope == "project":
         payload["project_id"] = project_id
     return payload
@@ -625,7 +627,7 @@ def restore_preview(backup_id: str, passphrase: str | None = None) -> dict[str, 
         "approval": {
             "kind": RESTORE_APPROVAL_KIND,
             "subject_id": backup_id,
-            "payload": _approval_payload(backup_id, "all", None),
+            "payload": _approval_payload(backup_id, "all", None, record["sha256"]),
         },
         "scopes": ["all", "project"],
     }
@@ -791,7 +793,7 @@ def restore_backup(
             raise BackupError(str(exc)) from exc
     elif project_id:
         raise BackupError("project_id must be omitted when scope is 'all'.")
-    verification, archive_bytes, _ = _verify_protected_file(backup_id, passphrase)
+    verification, archive_bytes, record = _verify_protected_file(backup_id, passphrase)
     if not verification["ok"] or not archive_bytes:
         raise BackupVerificationError("Backup failed verification: " + "; ".join(verification["errors"]))
     manifest = verification.get("manifest") or {}
@@ -800,7 +802,7 @@ def restore_backup(
         project_entries = [item for item in entries if item[0].startswith(f"workspaces/{project_id}/")]
         if not project_entries:
             raise BackupError("This backup does not contain workspace files for the requested project.")
-    payload = _approval_payload(backup_id, scope, project_id)
+    payload = _approval_payload(backup_id, scope, project_id, record["sha256"])
     try:
         consume_approval(approval_id, RESTORE_APPROVAL_KIND, backup_id, payload)
     except ApprovalError as exc:
@@ -829,6 +831,25 @@ def restore_backup(
 
     now = utc_now()
     with get_connection() as connection:
+        if database_restored:
+            # The backup's own DB snapshot was taken while its row was still
+            # marked "creating". Restore its authoritative metadata from the
+            # verified pre-restore record so it remains usable after restore.
+            connection.execute(
+                """
+                INSERT INTO backups (id, filename, size_bytes, sha256, status, encrypted, includes_secrets, trigger, manifest_json, error, created_at)
+                VALUES (?, ?, ?, ?, 'ready', ?, ?, ?, ?, '', ?)
+                ON CONFLICT(id) DO UPDATE SET filename = excluded.filename, size_bytes = excluded.size_bytes,
+                    sha256 = excluded.sha256, status = 'ready', encrypted = excluded.encrypted,
+                    includes_secrets = excluded.includes_secrets, trigger = excluded.trigger,
+                    manifest_json = excluded.manifest_json, error = '', created_at = excluded.created_at
+                """,
+                (
+                    backup_id, record["filename"], record["size_bytes"], record["sha256"],
+                    1 if record["encrypted"] else 0, 1 if record["includes_secrets"] else 0,
+                    record["trigger"], json_dumps(record["manifest"]), record["created_at"],
+                ),
+            )
         connection.execute(
             """
             INSERT INTO backups (id, filename, size_bytes, sha256, status, encrypted, includes_secrets, trigger, manifest_json, error, created_at)
