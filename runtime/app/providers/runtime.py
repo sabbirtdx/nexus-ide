@@ -181,6 +181,14 @@ async def stream_with_router(
                     "message": "Global emergency stop is active. Resume execution in Security Center before making model calls.",
                 }
                 return
+            budget = check_budget(project_id, None)
+            if not budget["allowed"]:
+                yield {
+                    "type": "error",
+                    "code": "budget",
+                    "message": budget["reason"],
+                }
+                return
             yield {
                 "type": "fallback",
                 "prior": prior_attempts[-1],
