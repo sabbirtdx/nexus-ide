@@ -179,3 +179,25 @@ def test_memory_search_supports_bengali_unicode_terms(client: TestClient) -> Non
     )
     assert search.status_code == 200, search.text
     assert any(item["id"] == created.json()["id"] for item in search.json()["memory"])
+
+
+def test_code_index_search_supports_bengali_unicode_terms(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = create_project(client, "Bangla Code Search")
+    root = tmp_path / "workspaces" / project["id"]
+    root.mkdir(parents=True)
+    (root / "notes.md").write_text(
+        "# বাংলা ভাষার নোট\nএই প্রকল্পে বাংলা ডকুমেন্টেশন রাখা হবে।\n",
+        encoding="utf-8",
+    )
+
+    indexed = client.post("/api/v1/memory/index", json={"project_id": project["id"]})
+    assert indexed.status_code == 200, indexed.text
+
+    search = client.get(
+        "/api/v1/memory/search",
+        params={"project_id": project["id"], "q": "বাংলা ভাষা", "scope": "code"},
+    )
+    assert search.status_code == 200, search.text
+    assert any(item["path"] == "notes.md" for item in search.json()["code"])
