@@ -381,7 +381,13 @@ async def github_commit_file(
     _consume_write_approval(
         "commit_file",
         clean_repo,
-        {"path": clean_path, "branch": clean_branch, "message": clean_message, "content_sha256": content_digest},
+        {
+            "path": clean_path,
+            "branch": clean_branch,
+            "message": clean_message,
+            "content_sha256": content_digest,
+            "sha": sha,
+        },
         approval_id,
     )
 

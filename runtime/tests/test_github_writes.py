@@ -121,6 +121,7 @@ def test_github_commit_file_binds_content_hash(client: TestClient) -> None:
         "branch": "feature/write-tests",
         "message": "Add notes",
         "content_sha256": digest,
+        "sha": None,
     }
 
     stale = approve(
@@ -143,6 +144,21 @@ def test_github_commit_file_binds_content_hash(client: TestClient) -> None:
     assert mismatched.status_code == 403
 
     approval_id = approve(client, "github_write", REPO, fields)
+    changed_target = client.post(
+        "/api/v1/connections/github/commits",
+        json={
+            "repo": REPO,
+            "path": "docs/notes.md",
+            "message": "Add notes",
+            "content": content,
+            "branch": "feature/write-tests",
+            "sha": FILE_SHA,
+            "approval_id": approval_id,
+        },
+    )
+    assert changed_target.status_code == 403
+    assert "payload no longer matches" in changed_target.json()["detail"].lower()
+
     committed = client.post(
         "/api/v1/connections/github/commits",
         json={

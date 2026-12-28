@@ -222,7 +222,7 @@ export default function ConnectionsPage() {
     if (writeAction === 'commit_file') {
       const fields = { repo, path: writePath.trim(), branch: writeBranch.trim(), message: writeMessage.trim() }
       const contentSha = await sha256Hex(writeContent)
-      return { payload: { action: 'commit_file', ...fields, content_sha256: contentSha }, fields }
+      return { payload: { action: 'commit_file', ...fields, content_sha256: contentSha, sha: null }, fields }
     }
     const fields = { repo, title: writeTitle.trim(), head: writeBranch.trim(), base: writeBase.trim(), body: writeBody.trim() }
     return { payload: { action: 'create_pull_request', ...fields }, fields }
