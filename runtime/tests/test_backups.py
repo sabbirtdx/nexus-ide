@@ -34,6 +34,12 @@ def test_backup_create_list_verify_and_delete_with_approval(
     assert backup["includes_secrets"] is False
     assert backup["size_bytes"] > 0
     assert len(backup["sha256"]) == 64
+    if os.name != "nt":
+        import stat
+
+        backup_path = tmp_path / "data" / "backups" / backup["filename"]
+        assert stat.S_IMODE((tmp_path / "data" / "backups").stat().st_mode) == 0o700
+        assert stat.S_IMODE(backup_path.stat().st_mode) == 0o600
 
     listed = client.get("/api/v1/backups")
     assert listed.status_code == 200
@@ -212,3 +218,48 @@ def test_backup_settings_update_and_validation(client: TestClient) -> None:
         "/api/v1/backups/settings", json={"retention_count": 999}
     )
     assert too_large.status_code == 422
+
+
+def test_startup_recovery_marks_interrupted_backups_failed_and_removes_partial_files(
+    client: TestClient, tmp_path: Path
+) -> None:
+    import os
+
+    from app.backups.service import recover_stale_backups
+    from app.database.connection import get_connection
+
+    backup_id = "interrupted-backup-test"
+    filename = "nexus-backup-interrupted-test.zip"
+    backups_dir = tmp_path / "data" / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    target = backups_dir / filename
+    temporary = backups_dir / f".{filename}.tmp"
+    target.write_bytes(b"partial-final-archive")
+    temporary.write_bytes(b"partial-temporary-archive")
+
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO backups (
+                id, filename, size_bytes, sha256, status, encrypted,
+                includes_secrets, trigger, manifest_json, error, created_at
+            ) VALUES (?, ?, 0, '', 'creating', 0, 0, 'manual', '{}', '', ?)
+            """,
+            (backup_id, filename, "2026-12-29T00:00:00+00:00"),
+        )
+
+    assert recover_stale_backups() == 1
+    assert not target.exists()
+    assert not temporary.exists()
+    assert recover_stale_backups() == 0
+
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT status, error FROM backups WHERE id = ?", (backup_id,)
+        ).fetchone()
+    assert row["status"] == "failed"
+    assert "runtime restart" in row["error"].lower()
+
+    audit = client.get("/api/v1/security/audit", params={"action": "backup.create.recovered"})
+    assert audit.status_code == 200
+    assert any(item["target"] == backup_id for item in audit.json()["logs"])
