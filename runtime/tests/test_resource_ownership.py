@@ -876,3 +876,101 @@ def test_global_configuration_gates_and_usage_scoping(world: dict[str, Any]) -> 
             "permission": "allow",
         },
     ).status_code == 200
+
+
+def test_interactive_terminal_sessions_are_owner_scoped(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from app.terminal import interactive
+    from app.terminal.interactive import build_interactive_approval_payload
+
+    class FakeShell:
+        def __init__(self) -> None:
+            self.queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+            self.queue.put_nowait(b"ready\r\n")
+            self.closed = False
+            self.pid = 4242
+
+        def write(self, data: bytes) -> None:
+            if self.closed:
+                raise RuntimeError("closed")
+            self.queue.put_nowait(data)
+
+        async def close(self) -> None:
+            if not self.closed:
+                self.closed = True
+                self.queue.put_nowait(None)
+
+    async def spawn(_project_root: str) -> FakeShell:
+        return FakeShell()
+
+    monkeypatch.setattr(
+        "app.terminal.service.detect_sandbox",
+        lambda **_kwargs: {
+            "tool": "bwrap",
+            "available": True,
+            "reason": "",
+            "architecture": "test",
+            "network": "denied",
+            "filesystem": "project-scoped",
+            "fallback_to_host": False,
+        },
+    )
+    monkeypatch.setattr(interactive, "_spawn_shell", spawn)
+    interactive._sessions.clear()
+
+    remote = world["remote"]
+    alice_headers, bob_headers, admin_headers = world["a"], world["b"], world["admin"]
+    project = _project(remote, alice_headers, "Alice Interactive Terminal")
+    payload = build_interactive_approval_payload(project["id"])
+    requested = remote.post(
+        "/api/v1/approvals",
+        headers=alice_headers,
+        json={
+            "kind": "terminal_interactive",
+            "subject_id": project["id"],
+            "payload": payload,
+            "reason": "owner isolation test",
+        },
+    )
+    assert requested.status_code == 201, requested.text
+    approval_id = requested.json()["id"]
+    approved = remote.post(
+        f"/api/v1/approvals/{approval_id}/decision",
+        headers=alice_headers,
+        json={"approved": True, "note": "test"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    opened = remote.post(
+        "/api/v1/terminal/sessions",
+        headers=alice_headers,
+        json={"project_id": project["id"], "approval_id": approval_id},
+    )
+    assert opened.status_code == 200, opened.text
+    session_id = opened.json()["id"]
+
+    assert remote.get(
+        f"/api/v1/terminal/sessions/{session_id}", headers=alice_headers
+    ).status_code == 200
+    assert remote.get(
+        f"/api/v1/terminal/sessions/{session_id}", headers=admin_headers
+    ).status_code == 200
+    assert remote.get(
+        f"/api/v1/terminal/sessions/{session_id}", headers=bob_headers
+    ).status_code == 404
+    assert remote.post(
+        f"/api/v1/terminal/sessions/{session_id}/input",
+        headers=bob_headers,
+        json={"data": "unauthorized"},
+    ).status_code == 404
+    assert all(
+        item["id"] != session_id
+        for item in remote.get("/api/v1/terminal/sessions", headers=bob_headers).json()
+    )
+
+    assert world["local"].delete(
+        f"/api/v1/terminal/sessions/{session_id}"
+    ).status_code == 200
