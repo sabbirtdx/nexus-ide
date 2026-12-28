@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -42,12 +43,29 @@ class MemoryError_(Exception):
 
 
 def _tokenize(query: str) -> list[str]:
-    seen: list[str] = []
-    for token in re.findall(r"[A-Za-z0-9_]{2,}", query)[:10]:
-        lowered = token.casefold()
-        if lowered not in seen:
-            seen.append(lowered)
-    return seen
+    """Split search terms using Unicode letter/mark/number categories."""
+    normalized = unicodedata.normalize("NFKC", query).casefold()
+    tokens: list[str] = []
+    current: list[str] = []
+
+    def flush() -> None:
+        if len(current) >= 2:
+            token = "".join(current)
+            if token not in tokens:
+                tokens.append(token)
+        current.clear()
+
+    for character in normalized:
+        category = unicodedata.category(character)
+        if category[0] in {"L", "M", "N"} or category == "Pc" or character in {"\\u200c", "\\u200d"}:
+            current.append(character)
+        else:
+            flush()
+        if len(tokens) >= 10:
+            break
+    if len(tokens) < 10:
+        flush()
+    return tokens[:10]
 
 
 def _fts_query(query: str) -> str:
@@ -220,28 +238,31 @@ def search_memory(project_id: str, query: str, limit: int = 20) -> list[dict[str
     if not tokens:
         return []
     results: list[dict[str, Any]] = []
-    fts_query = _fts_query(query)
-    try:
-        with get_connection() as connection:
-            rows = connection.execute(
-                """
-                SELECT m.*, bm25(memory_fts) AS rank
-                FROM memory_fts
-                JOIN memory_entries m ON m.id = memory_fts.entry_id
-                WHERE memory_fts.project_id = ? AND memory_fts MATCH ?
-                ORDER BY rank
-                LIMIT ?
-                """,
-                (project_id, fts_query, limit),
-            ).fetchall()
-        for row in rows:
-            entry = _entry_from_row(row)
-            entry["score"] = round(float(row["rank"]), 4)
-            results.append(entry)
-    except sqlite3.Error:
-        results = []
-    if results:
-        return results
+    # SQLite's unicode61 tokenizer does not reliably preserve combining marks
+    # in every script. Use exact Unicode-aware LIKE matching for non-ASCII terms.
+    if all(token.isascii() for token in tokens):
+        fts_query = _fts_query(query)
+        try:
+            with get_connection() as connection:
+                rows = connection.execute(
+                    """
+                    SELECT m.*, bm25(memory_fts) AS rank
+                    FROM memory_fts
+                    JOIN memory_entries m ON m.id = memory_fts.entry_id
+                    WHERE memory_fts.project_id = ? AND memory_fts MATCH ?
+                    ORDER BY rank
+                    LIMIT ?
+                    """,
+                    (project_id, fts_query, limit),
+                ).fetchall()
+            for row in rows:
+                entry = _entry_from_row(row)
+                entry["score"] = round(float(row["rank"]), 4)
+                results.append(entry)
+        except sqlite3.Error:
+            results = []
+        if results:
+            return results
     clauses = " OR ".join(
         "(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(tags_json) LIKE ? ESCAPE '\\')"
         for _ in tokens
