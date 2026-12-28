@@ -214,3 +214,25 @@ def rename_file(root: Path, source_parts: list[str], destination_parts: list[str
                 os.fsync(src_fd)
                 if src_fd != dst_fd: os.fsync(dst_fd)
     return digest
+
+
+@contextmanager
+def directory_handle(root: Path, parts: list[str]) -> Iterator[tuple[int | None, Path]]:
+    """Open a directory without following any component symlink."""
+    fallback = root
+    if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        for part in parts:
+            fallback = fallback / part
+            if fallback.is_symlink() or not fallback.is_dir():
+                raise UnsafeFilesystemPath("Workspace directory is unavailable or symbolic.")
+        yield None, fallback
+        return
+    fd = os.open(root, _flags_directory())
+    try:
+        for part in parts:
+            next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        yield fd, root.joinpath(*parts)
+    finally:
+        os.close(fd)
