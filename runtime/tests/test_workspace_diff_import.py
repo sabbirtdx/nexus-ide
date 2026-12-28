@@ -167,3 +167,62 @@ def test_import_rejects_symlink_source_directory(client: TestClient, tmp_path: P
         json={"source_path": str(link)},
     )
     assert response.status_code == 400
+
+
+def test_import_enforces_total_byte_limit(client: TestClient, tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    from app.workspace import service
+
+    project = create_project(client, "Import Limit Project")
+    source = tmp_path / "limited-source"
+    source.mkdir()
+    (source / "a.txt").write_text("123", encoding="utf-8")
+    (source / "b.txt").write_text("456", encoding="utf-8")
+    monkeypatch.setattr(service, "MAX_IMPORT_TOTAL_BYTES", 5)
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(source)},
+    )
+    assert response.status_code == 413
+    assert "total limit" in response.json()["detail"]
+
+
+def test_import_enforces_file_count_limit(client: TestClient, tmp_path: Path, monkeypatch) -> None:
+    from app.workspace import service
+
+    project = create_project(client, "Import Count Project")
+    source = tmp_path / "count-source"
+    source.mkdir()
+    (source / "a.txt").write_text("a", encoding="utf-8")
+    (source / "b.txt").write_text("b", encoding="utf-8")
+    monkeypatch.setattr(service, "MAX_IMPORT_FILES", 1)
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(source)},
+    )
+    assert response.status_code == 413
+    assert "file limit" in response.json()["detail"]
+
+
+def test_import_rejects_symlink_in_source_ancestor(client: TestClient, tmp_path: Path) -> None:
+    import pytest
+
+    project = create_project(client, "Import Ancestor Symlink Project")
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir()
+    source = real_parent / "source"
+    source.mkdir()
+    link_parent = tmp_path / "linked-parent"
+    try:
+        link_parent.symlink_to(real_parent, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are not available in this environment.")
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(link_parent / "source")},
+    )
+    assert response.status_code == 400
+    assert "symbolic links" in response.json()["detail"].lower()
