@@ -91,7 +91,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "emergency_stop",
             "name": "Global emergency stop",
             "state": "IMPLEMENTED",
-            "detail": "Stops active agent runs, workflow runs, chat streams, and sandboxed terminal processes, blocks new execution and model calls, and can be cleared only explicitly.",
+            "detail": "Stops active agent runs, workflow runs, chat streams, one-shot sandboxed terminal processes, and interactive PTY sessions; blocks new execution and model calls until explicitly resumed.",
         },
         {
             "id": "audit_log",
@@ -318,6 +318,9 @@ async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
         record_audit(connection, "security.stop_all", "runtime", clean_reason)
     chat_cancelled = cancel_all_chat_streams()
     terminal_stopped = terminate_active_terminals()
+    # Import lazily to avoid the security <-> interactive terminal import cycle.
+    from app.terminal.interactive import close_all_sessions
+    interactive_stopped = await close_all_sessions(reason="emergency_stop")
     workflow_cancelled = await cancel_all_workflow_runs()
     run_cancelled = await cancel_all_runs()
     return {
@@ -326,6 +329,7 @@ async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
             "workflow_runs": workflow_cancelled,
             "chat_streams": chat_cancelled,
             "terminal_processes": terminal_stopped,
+            "interactive_sessions": interactive_stopped,
         },
         "overview": get_security_overview(),
     }
