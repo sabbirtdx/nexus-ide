@@ -157,3 +157,25 @@ def test_code_index_status_search_reindex_and_clear(
     )
     assert empty_search.status_code == 200
     assert empty_search.json()["code"] == []
+
+
+def test_memory_search_supports_bengali_unicode_terms(client: TestClient) -> None:
+    project = create_project(client, "Bangla Memory Project")
+    created = client.post(
+        "/api/v1/memory",
+        json={
+            "project_id": project["id"],
+            "title": "বাংলা প্রকল্পের সিদ্ধান্ত",
+            "content": "এই প্রকল্পে বাংলা ভাষার নোট ও সিদ্ধান্ত সংরক্ষণ করা হবে।",
+            "kind": "decision",
+            "tags": ["বাংলা", "সিদ্ধান্ত"],
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    search = client.get(
+        "/api/v1/memory/search",
+        params={"project_id": project["id"], "q": "বাংলা ভাষা", "scope": "memory"},
+    )
+    assert search.status_code == 200, search.text
+    assert any(item["id"] == created.json()["id"] for item in search.json()["memory"])
