@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -36,13 +37,17 @@ def create_project(name: str, description: str, owner_id: str | None = None) -> 
         owner_id = acting_user_id()
     project_id = str(uuid.uuid4())
     workspace_root = get_workspace_root().expanduser().resolve()
-    workspace_root.mkdir(parents=True, exist_ok=True)
+    workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(workspace_root, 0o700)
     project_directory = (workspace_root / project_id).resolve()
 
     if workspace_root not in project_directory.parents:
         raise ValueError("Resolved project path is outside the workspace root.")
 
     project_directory.mkdir(mode=0o700)
+    if os.name != "nt":
+        os.chmod(project_directory, 0o700)
     now = _utc_now()
 
     try:
