@@ -119,11 +119,21 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 "database",
                 truncate(str(application.state.integrity["detail"]), 300),
             )
-    application.state.recovered = {
-        "runs": recover_stale_runs(),
-        "workflow_runs": recover_stale_workflow_runs(),
-        "backups": recover_stale_backups(),
-    }
+    application.state.recovered = {}
+    application.state.recovery_errors = {}
+    for label, recovery in (
+        ("runs", recover_stale_runs),
+        ("workflow_runs", recover_stale_workflow_runs),
+        ("backups", recover_stale_backups),
+    ):
+        try:
+            application.state.recovered[label] = recovery()
+        except Exception as exc:
+            # Recovery subsystems are independent. A damaged optional recovery
+            # record must not prevent the runtime and unrelated services starting.
+            application.state.recovered[label] = 0
+            application.state.recovery_errors[label] = type(exc).__name__
+            logger.exception("Startup recovery failed for %s; continuing startup.", label)
     stop_event = asyncio.Event()
     application.state.stop_event = stop_event
     background = [
