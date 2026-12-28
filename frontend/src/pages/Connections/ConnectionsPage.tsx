@@ -88,7 +88,12 @@ export default function ConnectionsPage() {
   const [writeBusy, setWriteBusy] = useState('')
   const [writeError, setWriteError] = useState('')
   const [writeNotice, setWriteNotice] = useState('')
-  const [writePending, setWritePending] = useState<{ approval: ApprovalRecord; fields: Record<string, string> } | null>(null)
+  const [writePending, setWritePending] = useState<{
+    approval: ApprovalRecord
+    fields: Record<string, string>
+    action: WriteAction
+    content: string
+  } | null>(null)
   const [writeResult, setWriteResult] = useState<unknown>(null)
 
   async function load() {
@@ -242,7 +247,7 @@ export default function ConnectionsPage() {
         payload,
         `GitHub ${String(payload.action)} on ${String(payload.repo)}: ${JSON.stringify(payload)}`,
       )
-      setWritePending({ approval, fields })
+      setWritePending({ approval, fields, action: writeAction, content: writeContent })
       setWriteNotice(`Approval ${approval.id} created for github_write. Review the exact payload before approving.`)
     } catch (reason) {
       setWriteError(errorText(reason, 'Could not create the write approval.'))
@@ -259,21 +264,21 @@ export default function ConnectionsPage() {
       if (approveFirst) {
         await decideApproval(approvalId, true, 'Approved from Connections page to run this GitHub write once.')
       }
-      const { fields } = writePending
+      const { fields, action, content } = writePending
       let result: unknown
-      if (writeAction === 'create_branch') {
+      if (action === 'create_branch') {
         result = await api.post<Record<string, unknown>>('/connections/github/branches', {
           repo: fields.repo,
           branch: fields.branch,
           base: fields.base,
           approval_id: approvalId,
         })
-      } else if (writeAction === 'commit_file') {
+      } else if (action === 'commit_file') {
         result = await api.post<Record<string, unknown>>('/connections/github/commits', {
           repo: fields.repo,
           path: fields.path,
           message: fields.message,
-          content: writeContent,
+          content,
           branch: fields.branch,
           approval_id: approvalId,
         })
@@ -289,7 +294,7 @@ export default function ConnectionsPage() {
       }
       setWritePending(null)
       setWriteResult(result)
-      setWriteNotice(`GitHub ${writeAction} completed. Approval consumed. Check the audit log for the recorded write.`)
+      setWriteNotice(`GitHub ${action} completed. Approval consumed. Check the audit log for the recorded write.`)
     } catch (reason) {
       setWriteError(errorText(reason, 'GitHub write failed.'))
     } finally {
@@ -622,7 +627,7 @@ export default function ConnectionsPage() {
                 <div className="approval-inline">
                   <div>
                     <strong>
-                      Pending approval {writePending.approval.id} · github_write · {writeAction}
+                      Pending approval {writePending.approval.id} · github_write · {writePending.action}
                     </strong>
                     <p>
                       Payload <span className="mono">{JSON.stringify(writePending.approval.payload)}</span>
