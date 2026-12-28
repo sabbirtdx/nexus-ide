@@ -163,7 +163,14 @@ def test_mcp_connect_and_tool_call_require_fresh_matching_approvals(
     consumed = client.get(f"/api/v1/approvals/{approval_id}")
     assert consumed.json()["status"] == "consumed"
 
-    tool_payload = {"server_id": server_id, "tool_name": "echo", "arguments": {"text": "hi"}}
+    tool_payload = {
+        "server_id": server_id,
+        "transport": "stdio",
+        "command": server["command"],
+        "args": server["args"],
+        "tool_name": "echo",
+        "arguments": {"text": "hi"},
+    }
 
     call_no_approval = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",
@@ -196,7 +203,7 @@ def test_mcp_connect_and_tool_call_require_fresh_matching_approvals(
     assert replay.status_code == 403
 
     wrong_arguments = approve(
-        client, "mcp_tool_call", server_id, {"server_id": server_id, "tool_name": "echo", "arguments": {"text": "other"}}
+        client, "mcp_tool_call", server_id, {**tool_payload, "arguments": {"text": "other"}}
     )
     mismatched = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",
@@ -334,7 +341,13 @@ def test_mcp_http_connect_and_tool_call_with_mock_transport(client: TestClient) 
     consumed = client.get(f"/api/v1/approvals/{approval_id}")
     assert consumed.json()["status"] == "consumed"
 
-    tool_payload = {"server_id": server_id, "tool_name": "echo", "arguments": {"text": "hi"}}
+    tool_payload = {
+        "server_id": server_id,
+        "transport": "http",
+        "url": url,
+        "tool_name": "echo",
+        "arguments": {"text": "hi"},
+    }
     call_no_approval = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",
         json={"tool_name": "echo", "arguments": {"text": "hi"}},
@@ -452,3 +465,37 @@ def test_mcp_http_error_response_redacts_remote_credentials() -> None:
     message = asyncio.run(exercise())
     assert "supersecretvalue123" not in message
     assert "[REDACTED]" in message
+
+
+def test_mcp_configuration_change_invalidates_discovered_tools(
+    client: TestClient, tmp_path: Path
+) -> None:
+    server = _create_stdio_server(client, tmp_path)
+    server_id = server["id"]
+    connect_payload = {
+        "server_id": server_id,
+        "transport": "stdio",
+        "command": server["command"],
+        "args": server["args"],
+    }
+    approval_id = approve(client, "mcp_connect", server_id, connect_payload)
+    connected = client.post(
+        f"/api/v1/mcp/servers/{server_id}/connect", json={"approval_id": approval_id}
+    )
+    assert connected.status_code == 200
+    assert connected.json()["tools"]
+
+    changed = client.patch(
+        f"/api/v1/mcp/servers/{server_id}",
+        json={"args": [*server["args"], "changed-config"]},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["tools"] == []
+    assert changed.json()["last_status"] == "not_tested"
+
+    stale_call = client.post(
+        f"/api/v1/mcp/servers/{server_id}/tools/call",
+        json={"tool_name": "echo", "arguments": {"text": "hi"}},
+    )
+    assert stale_call.status_code == 400
+    assert "No tools are discovered" in stale_call.json()["detail"]

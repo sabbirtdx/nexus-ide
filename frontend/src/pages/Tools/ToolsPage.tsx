@@ -589,7 +589,15 @@ function ServerCard({ server, onChanged }: { server: McpServer; onChanged: () =>
       const approval = await createApproval(
         'mcp_tool_call',
         server.id,
-        { server_id: server.id, tool_name: toolName, arguments: args },
+        {
+          server_id: server.id,
+          transport: server.transport,
+          ...(server.transport === 'http'
+            ? { url: server.url }
+            : { command: server.command, args: server.args }),
+          tool_name: toolName,
+          arguments: args,
+        },
         `Invoke MCP tool "${toolName}" on server "${server.name}".`,
       )
       setPending({ approval, action: 'call', toolName, args })

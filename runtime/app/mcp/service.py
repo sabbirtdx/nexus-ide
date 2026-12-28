@@ -157,14 +157,31 @@ def update_server(server_id: str, updates: dict[str, Any]) -> dict[str, Any]:
         command, args = "", []
     if "enabled" in updates and updates["enabled"] is not None:
         enabled = bool(updates["enabled"])
+    configuration_changed = (
+        command != current["command"]
+        or args != current["args"]
+        or url != current["url"]
+        or (current["enabled"] and not enabled)
+    )
     now = utc_now()
     with get_connection() as connection:
-        connection.execute(
-            """
-            UPDATE mcp_servers SET name = ?, command = ?, args_json = ?, url = ?, enabled = ?, updated_at = ? WHERE id = ?
-            """,
-            (name, command, json_dumps(args), url, 1 if enabled else 0, now, server_id),
-        )
+        if configuration_changed:
+            connection.execute(
+                """
+                UPDATE mcp_servers
+                SET name = ?, command = ?, args_json = ?, url = ?, enabled = ?,
+                    tools_json = '[]', last_status = 'not_tested', last_error = '', updated_at = ?
+                WHERE id = ?
+                """,
+                (name, command, json_dumps(args), url, 1 if enabled else 0, now, server_id),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE mcp_servers SET name = ?, command = ?, args_json = ?, url = ?, enabled = ?, updated_at = ? WHERE id = ?
+                """,
+                (name, command, json_dumps(args), url, 1 if enabled else 0, now, server_id),
+            )
         record_audit(connection, "mcp.server.update", server_id, f"enabled={enabled}")
     return get_server(server_id)
 
@@ -183,8 +200,19 @@ def connect_payload(server: dict[str, Any]) -> dict[str, Any]:
     return {"server_id": server["id"], "transport": "http", "url": server["url"]}
 
 
-def tool_call_payload(server_id: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    return {"server_id": server_id, "tool_name": tool_name, "arguments": arguments}
+def tool_call_payload(server: dict[str, Any], tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "server_id": server["id"],
+        "transport": server["transport"],
+        "tool_name": tool_name,
+        "arguments": arguments,
+    }
+    if server["transport"] == "http":
+        payload["url"] = server["url"]
+    else:
+        payload["command"] = server["command"]
+        payload["args"] = list(server["args"])
+    return payload
 
 
 def mcp_status() -> dict[str, Any]:
@@ -589,7 +617,7 @@ async def call_tool(server_id: str, tool_name: str, arguments: dict[str, Any], a
         raise McpError("No tools are discovered for this server yet. Connect with approval to refresh its tool list.")
     if tool_name not in known:
         raise McpError(f"Tool '{tool_name}' is not in the discovered tool list for this server.")
-    payload = tool_call_payload(server_id, tool_name, arguments)
+    payload = tool_call_payload(server, tool_name, arguments)
     if not approval_id:
         raise McpApprovalRequiredError(
             "MCP tool calls require explicit approval. Create an approval with kind 'mcp_tool_call', "
@@ -624,5 +652,5 @@ def setup_requirements(server: dict[str, Any], kind: str = "mcp_connect") -> dic
     if kind == "mcp_connect":
         payload = connect_payload(server)
     else:
-        payload = {"server_id": server["id"], "tool_name": "<tool name>", "arguments": {}}
+        payload = tool_call_payload(server, "<tool name>", {})
     return {"kind": kind, "subject_id": server["id"], "payload": payload}
