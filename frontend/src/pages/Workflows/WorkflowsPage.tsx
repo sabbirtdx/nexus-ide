@@ -333,6 +333,70 @@ export default function WorkflowsPage() {
       setFormError('Add at least one step.')
       return
     }
+    if (steps.length > 30) {
+      setFormError('A workflow can contain at most 30 steps.')
+      return
+    }
+    if (name.trim().length > 120 || description.trim().length > 2000) {
+      setFormError('Workflow name must be 120 characters or fewer and description 2000 characters or fewer.')
+      return
+    }
+    const seenKeys = new Set<string>()
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index]
+      const key = step.key.trim()
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(key)) {
+        setFormError(`Step ${index + 1}: key must start with a letter or number and use only letters, numbers, dashes, or underscores (max 40 characters).`)
+        return
+      }
+      if (seenKeys.has(key)) {
+        setFormError(`Duplicate step key: ${key}`)
+        return
+      }
+      seenKeys.add(key)
+      if (step.type === 'agent') {
+        const maxTokens = Number(step.max_tokens)
+        if (!wfProjectId) {
+          setFormError(`Step ${index + 1}: agent steps require a project.`)
+          return
+        }
+        if (step.instructions.trim().length < 3) {
+          setFormError(`Step ${index + 1}: add instructions of at least 3 characters.`)
+          return
+        }
+        if (!Number.isSafeInteger(maxTokens) || maxTokens < 128 || maxTokens > 8000) {
+          setFormError(`Step ${index + 1}: max output tokens must be a whole number between 128 and 8000.`)
+          return
+        }
+      } else if (step.type === 'condition') {
+        if (!/^[A-Za-z0-9_.-]+$/.test(step.rulePath.trim())) {
+          setFormError(`Step ${index + 1}: enter a valid condition value path.`)
+          return
+        }
+        if (VALUE_OPERATORS.has(step.operator) && !step.value.trim()) {
+          setFormError(`Step ${index + 1}: enter a value for the selected condition operator.`)
+          return
+        }
+        if ((step.operator === 'greater_than' || step.operator === 'less_than') && !Number.isFinite(Number(step.value))) {
+          setFormError(`Step ${index + 1}: numeric comparisons require a valid number.`)
+          return
+        }
+      } else if (step.type === 'command') {
+        const timeout = Number(step.timeout_seconds)
+        if (!wfProjectId) {
+          setFormError(`Step ${index + 1}: command steps require a project.`)
+          return
+        }
+        if (!step.command.trim() || step.command.trim().length > 4000) {
+          setFormError(`Step ${index + 1}: command must contain 1–4000 characters.`)
+          return
+        }
+        if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 300) {
+          setFormError(`Step ${index + 1}: command timeout must be a whole number between 1 and 300 seconds.`)
+          return
+        }
+      }
+    }
     const interval = Number(intervalMinutes)
     if (!Number.isInteger(interval) || interval < 5 || interval > 10080) {
       setFormError('Schedule interval must be a whole number between 5 and 10080 minutes.')
