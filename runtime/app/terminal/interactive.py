@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import signal
 import time
@@ -49,6 +50,8 @@ MAX_INPUT_CHARS = 4000
 MAX_OUTPUT_CHARS = 200_000
 SSE_PING_SECONDS = 15.0
 CLOSED_PURGE_SECONDS = 120.0
+
+logger = logging.getLogger(__name__)
 
 
 class SessionError(TerminalError):
@@ -381,13 +384,22 @@ def _session_for_internal(session_id: str) -> InteractiveSession:
 
 
 async def close_all_sessions() -> int:
-    """Force-close every open session (global stop / shutdown)."""
+    """Best-effort close every open session without abandoning later sessions."""
     closed = 0
     for session_id in list(_sessions):
-        session = _sessions[session_id]
-        if not session.closed:
+        session = _sessions.get(session_id)
+        if session is None or session.closed:
+            continue
+        try:
             await close_session(session_id, reason="shutdown", internal=True)
             closed += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Interactive terminal session %s failed to close during runtime shutdown.",
+                session_id,
+            )
     return closed
 
 
