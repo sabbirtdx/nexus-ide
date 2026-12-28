@@ -130,3 +130,39 @@ def test_unknown_route_returns_404(client: TestClient) -> None:
     response = client.get("/api/v1/does-not-exist")
 
     assert response.status_code == 404
+
+
+def test_shutdown_continues_after_a_cleanup_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog) -> None:
+    from app import main as main_module
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "shutdown-data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "shutdown-workspaces"))
+    calls: list[str] = []
+
+    def fail_chat_cleanup() -> None:
+        calls.append("chat")
+        raise RuntimeError("simulated chat cleanup failure")
+
+    def terminate_terminals() -> None:
+        calls.append("terminals")
+
+    async def close_sessions() -> None:
+        calls.append("sessions")
+
+    async def cancel_runs() -> None:
+        calls.append("runs")
+
+    async def cancel_workflows() -> None:
+        calls.append("workflows")
+
+    monkeypatch.setattr(main_module, "cancel_all_chat_streams", fail_chat_cleanup)
+    monkeypatch.setattr(main_module, "terminate_active_terminals", terminate_terminals)
+    monkeypatch.setattr(main_module, "close_all_sessions", close_sessions)
+    monkeypatch.setattr(main_module, "cancel_all_runs", cancel_runs)
+    monkeypatch.setattr(main_module, "cancel_all_workflow_runs", cancel_workflows)
+
+    with TestClient(main_module.app, headers={"host": "127.0.0.1"}):
+        pass
+
+    assert calls == ["chat", "terminals", "sessions", "runs", "workflows"]
+    assert "Runtime chat stream cleanup failed during shutdown." in caplog.text
