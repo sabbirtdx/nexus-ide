@@ -25,14 +25,96 @@ def _pid_file() -> Path:
     return _data_dir() / "nexus.pid"
 
 
-def _read_pid() -> int | None:
+def _process_start_token(pid: int) -> str | None:
+    """Return an OS-provided process creation marker, or None when unverifiable."""
+    if pid <= 1:
+        return None
+    if os.name == "nt":
+        # GetProcessTimes exposes the kernel creation FILETIME, avoiding PID-reuse
+        # ambiguity without adding a runtime dependency.
+        import ctypes
+        from ctypes import wintypes
+
+        class FILETIME(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        creation, exit_time, kernel_time, user_time = FILETIME(), FILETIME(), FILETIME(), FILETIME()
+        try:
+            if not kernel32.GetProcessTimes(
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exit_time),
+                ctypes.byref(kernel_time),
+                ctypes.byref(user_time),
+            ):
+                return None
+            value = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
+            return str(value)
+        finally:
+            kernel32.CloseHandle(handle)
+
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            # comm (field 2) may contain spaces and parentheses; split after its
+            # final closing parenthesis. starttime is field 22 (index 19 here).
+            fields = proc_stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+            return fields[19]
+        except (OSError, IndexError):
+            return None
+
+    # macOS and other POSIX hosts without procfs: ps reports the process start
+    # time. If the platform cannot provide it, callers fail closed.
+    try:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "lstart="],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    marker = result.stdout.strip()
+    return marker if result.returncode == 0 and marker else None
+
+
+def _read_pid_record() -> dict[str, object] | None:
     path = _pid_file()
-    if not path.exists():
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except OSError:
         return None
     try:
-        return int(path.read_text(encoding="utf-8").strip())
-    except (ValueError, OSError):
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        # Older releases wrote a bare integer. Keep reading it, but never signal
+        # a live legacy PID because it has no process identity marker.
+        try:
+            pid = int(raw)
+        except ValueError:
+            return None
+        return {"pid": pid, "process_start": None, "legacy": True}
+    if not isinstance(value, dict):
         return None
+    pid = value.get("pid")
+    marker = value.get("process_start")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        return None
+    if not isinstance(marker, str) or not marker:
+        return {"pid": pid, "process_start": None}
+    return {"pid": pid, "process_start": marker}
+
+
+def _read_pid() -> int | None:
+    record = _read_pid_record()
+    return int(record["pid"]) if record else None
 
 
 def _pid_alive(pid: int) -> bool:
@@ -45,6 +127,22 @@ def _pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _pid_record_state(record: dict[str, object] | None) -> str:
+    """Return verified, stale, unverified, or absent without signaling anything."""
+    if record is None:
+        return "absent"
+    pid = int(record["pid"])
+    if not _pid_alive(pid):
+        return "stale"
+    expected = record.get("process_start")
+    if not isinstance(expected, str):
+        return "unverified"
+    actual = _process_start_token(pid)
+    if actual is None:
+        return "unverified"
+    return "verified" if actual == expected else "stale"
 
 
 def _port_available(host: str, port: int) -> bool:
@@ -95,11 +193,20 @@ def cmd_start(args: argparse.Namespace) -> int:
 
     from app.database.connection import initialize_database
 
-    existing = _read_pid()
-    if existing and _pid_alive(existing):
+    pid_path = _pid_file()
+    record = _read_pid_record()
+    record_state = _pid_record_state(record)
+    if record_state == "verified":
         print(
-            f"NEXUS runtime already has a live PID record ({existing}). "
-            "The --force option cannot safely override a live process; use 'nexus-runtime stop' first."
+            f"NEXUS runtime already has a verified live PID record ({record['pid']}). "
+            "The --force option cannot override a live process; use 'nexus-runtime stop' first."
+        )
+        return 1
+    if record_state == "unverified":
+        print(
+            f"Refusing to start: PID record for {record['pid']} points to a live process "
+            "whose identity cannot be verified. Inspect the PID file before retrying.",
+            file=sys.stderr,
         )
         return 1
 
@@ -129,11 +236,15 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 1
 
     initialize_database()
-    pid_path = _pid_file()
     pid_path.parent.mkdir(parents=True, exist_ok=True)
-    if pid_path.exists():
-        # A dead PID record is stale; remove only after confirming it is not alive.
+    if record_state == "stale" and pid_path.exists():
+        # The recorded process is gone or the PID has been reused. Remove only
+        # the stale metadata; never signal the process currently holding that PID.
         pid_path.unlink(missing_ok=True)
+    process_start = _process_start_token(os.getpid())
+    if process_start is None:
+        print("Cannot safely record this process identity on the current host; runtime was not started.", file=sys.stderr)
+        return 1
     try:
         descriptor = os.open(pid_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
@@ -141,7 +252,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 1
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(str(os.getpid()))
+            handle.write(json.dumps({"pid": os.getpid(), "process_start": process_start}))
             handle.flush()
             os.fsync(handle.fileno())
     except Exception:
@@ -158,7 +269,8 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 1
     finally:
         try:
-            if _read_pid() == os.getpid():
+            current = _read_pid_record()
+            if current and current.get("pid") == os.getpid() and current.get("process_start") == process_start:
                 pid_path.unlink(missing_ok=True)
         except OSError:
             pass
@@ -166,13 +278,16 @@ def cmd_start(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    pid = _read_pid()
+    record = _read_pid_record()
+    record_state = _pid_record_state(record)
+    pid = int(record["pid"]) if record and record_state == "verified" else None
     host = args.host or settings.host
     port = args.port or settings.port
     health = _http_health(host, port)
     payload = {
-        "running": bool(health) or (pid is not None and _pid_alive(pid)),
-        "pid": pid if pid is not None and _pid_alive(pid) else None,
+        "running": bool(health) or record_state == "verified",
+        "pid": pid,
+        "process_status": record_state,
         "pid_file": str(_pid_file()),
         "health_url": f"http://{host}:{port}/api/v1/health",
         "health": health,
@@ -184,11 +299,24 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
-    pid = _read_pid()
-    if pid is None or not _pid_alive(pid):
-        print("NEXUS runtime is not running according to the pid file.")
-        _pid_file().unlink(missing_ok=True)
+    record = _read_pid_record()
+    state = _pid_record_state(record)
+    if state == "absent":
+        print("NEXUS runtime is not running; no PID record exists.")
         return 0
+    if state == "stale":
+        _pid_file().unlink(missing_ok=True)
+        print("Removed a stale PID record. No process was signaled.")
+        return 0
+    if state == "unverified":
+        print(
+            "Refusing to stop: the PID record refers to a live process whose identity "
+            "cannot be verified. No signal was sent; inspect the process manually.",
+            file=sys.stderr,
+        )
+        return 1
+    assert record is not None
+    pid = int(record["pid"])
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError as exc:
@@ -196,8 +324,10 @@ def cmd_stop(args: argparse.Namespace) -> int:
         return 1
     deadline = time.time() + 10
     while time.time() < deadline:
-        if not _pid_alive(pid):
-            _pid_file().unlink(missing_ok=True)
+        if _pid_record_state(record) != "verified":
+            current = _read_pid_record()
+            if current == record:
+                _pid_file().unlink(missing_ok=True)
             print(f"Stopped NEXUS runtime (pid {pid}).")
             return 0
         time.sleep(0.25)

@@ -17,13 +17,7 @@ from app.core.config import settings
 from app.core.settings import get_setting, set_setting
 from app.core.utils import redact_text, truncate, utc_now
 from app.core.vault import list_credentials
-from app.database.connection import (
-    get_connection,
-    get_data_dir,
-    get_database_path,
-    local_data_permissions_status,
-    migration_versions,
-)
+from app.database.connection import get_connection, get_data_dir, get_database_path, migration_versions
 from app.orchestrator.service import active_run_ids, cancel_all_runs
 from app.terminal.service import detect_sandbox, terminate_active_terminals
 from app.workflows.service import active_workflow_run_ids, cancel_all_workflow_runs
@@ -217,8 +211,20 @@ def get_diagnostics() -> dict[str, Any]:
     if writable:
         add("data_dir_writable", True, "Data directory is writable.")
 
-    permissions_ok, permissions_detail = local_data_permissions_status(data_dir, database_path)
-    add("local_data_permissions", permissions_ok, permissions_detail)
+    if os.name == "nt":
+        add("local_data_permissions", True, "Windows file access is governed by the current user profile ACL.")
+    else:
+        try:
+            data_mode = stat.S_IMODE(data_dir.stat().st_mode)
+            database_mode = stat.S_IMODE(database_path.stat().st_mode)
+            private = (data_mode & 0o077) == 0 and (database_mode & 0o077) == 0
+            add(
+                "local_data_permissions",
+                private,
+                f"Data directory mode {data_mode:04o}; database mode {database_mode:04o}; expected 0700/0600.",
+            )
+        except OSError as exc:
+            add("local_data_permissions", False, f"Could not verify private data permissions: {exc}")
 
     sqlite_version = sqlite3.sqlite_version
     fts5 = False
