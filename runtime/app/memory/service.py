@@ -524,7 +524,7 @@ def search_code(project_id: str, query: str, limit: int = 20) -> list[dict[str, 
     # Use Unicode-aware substring matching when FTS tokenization is unsuitable
     # (including Bengali combining marks), and as a resilient FTS fallback.
     clauses = " OR ".join(
-        "(LOWER(path) LIKE ? ESCAPE '\\\\' OR LOWER(content) LIKE ? ESCAPE '\\\\')"
+        "(LOWER(path) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\')"
         for _ in tokens
     )
     params: list[Any] = [project_id]
