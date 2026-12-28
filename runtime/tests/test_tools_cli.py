@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.cli import cmd_doctor, cmd_init, cmd_start, cmd_status
+from app.cli import cmd_doctor, cmd_init, cmd_start, cmd_status, cmd_stop
 from app.database.connection import get_connection
 
 
@@ -206,8 +206,8 @@ def test_cli_start_refuses_non_loopback_binding(tmp_path: Path, monkeypatch, cap
 def test_cli_start_force_never_overwrites_a_live_pid_record(monkeypatch, capsys) -> None:
     from app import cli
 
-    monkeypatch.setattr(cli, "_read_pid", lambda: 4321)
-    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(cli, "_read_pid_record", lambda: {"pid": 4321, "process_start": "started"})
+    monkeypatch.setattr(cli, "_pid_record_state", lambda record: "verified")
     monkeypatch.setattr(
         "app.database.connection.initialize_database",
         lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
@@ -251,3 +251,57 @@ def test_cli_start_reports_port_conflict_before_creating_pid(monkeypatch, tmp_pa
     assert code == 1
     assert not pid_path.exists()
     assert "already in use" in capsys.readouterr().err
+
+
+
+def test_pid_record_state_detects_pid_reuse(monkeypatch) -> None:
+    from app import cli
+
+    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(cli, "_process_start_token", lambda pid: "new-process")
+
+    assert cli._pid_record_state({"pid": 4321, "process_start": "old-process"}) == "stale"
+
+
+def test_pid_record_state_fails_closed_when_identity_is_unavailable(monkeypatch) -> None:
+    from app import cli
+
+    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(cli, "_process_start_token", lambda pid: None)
+
+    assert cli._pid_record_state({"pid": 4321, "process_start": "unknown"}) == "unverified"
+    assert cli._pid_record_state({"pid": 4321, "process_start": None}) == "unverified"
+
+
+def test_cli_stop_does_not_signal_unverified_live_pid(monkeypatch, tmp_path: Path, capsys) -> None:
+    from app import cli
+
+    pid_path = tmp_path / "nexus.pid"
+    pid_path.write_text(json.dumps({"pid": 4321, "process_start": "unknown"}), encoding="utf-8")
+    monkeypatch.setattr(cli, "_pid_file", lambda: pid_path)
+    monkeypatch.setattr(cli, "_read_pid_record", lambda: {"pid": 4321, "process_start": "unknown"})
+    monkeypatch.setattr(cli, "_pid_record_state", lambda record: "unverified")
+    monkeypatch.setattr(cli.os, "kill", lambda *args: (_ for _ in ()).throw(AssertionError("must not signal")))
+
+    code = cmd_stop(argparse.Namespace())
+
+    assert code == 1
+    assert pid_path.exists()
+    assert "No signal was sent" in capsys.readouterr().err
+
+
+def test_cli_stop_removes_reused_pid_record_without_signaling(monkeypatch, tmp_path: Path, capsys) -> None:
+    from app import cli
+
+    pid_path = tmp_path / "nexus.pid"
+    pid_path.write_text("stale", encoding="utf-8")
+    monkeypatch.setattr(cli, "_pid_file", lambda: pid_path)
+    monkeypatch.setattr(cli, "_read_pid_record", lambda: {"pid": 4321, "process_start": "old-process"})
+    monkeypatch.setattr(cli, "_pid_record_state", lambda record: "stale")
+    monkeypatch.setattr(cli.os, "kill", lambda *args: (_ for _ in ()).throw(AssertionError("must not signal")))
+
+    code = cmd_stop(argparse.Namespace())
+
+    assert code == 0
+    assert not pid_path.exists()
+    assert "No process was signaled" in capsys.readouterr().out
