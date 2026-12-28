@@ -118,3 +118,21 @@ def test_project_workspace_directories_are_private_on_posix(client: TestClient, 
     assert response.status_code == 200
     assert stat.S_IMODE(workspace_root.stat().st_mode) == 0o700
     assert stat.S_IMODE(project_root.stat().st_mode) == 0o700
+
+
+def test_project_root_symlink_is_rejected(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client)
+    project_root = tmp_path / "workspaces" / project["id"]
+    outside = tmp_path / "outside-project"
+    outside.mkdir()
+    (outside / "private.txt").write_text("outside", encoding="utf-8")
+
+    project_root.rmdir()
+    try:
+        project_root.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlinks are not available in this environment.")
+
+    response = client.get(f"/api/v1/projects/{project['id']}/files")
+    assert response.status_code == 400
+    assert "symbolic link" in response.json()["detail"].lower()
