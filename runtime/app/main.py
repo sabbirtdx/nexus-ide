@@ -20,7 +20,7 @@ from app.api.routes import router
 from app.approvals.routes import router as approvals_router
 from app.auth.routes import router as auth_router
 from app.backups.routes import router as backups_router
-from app.backups.service import backup_scheduler_loop
+from app.backups.service import backup_scheduler_loop, recover_stale_backups
 from app.chats.routes import router as chats_router
 from app.chats.service import cancel_all_chat_streams
 from app.connections.routes import router as connections_router
@@ -68,6 +68,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     application.state.recovered = {
         "runs": recover_stale_runs(),
         "workflow_runs": recover_stale_workflow_runs(),
+        "backups": recover_stale_backups(),
     }
     stop_event = asyncio.Event()
     application.state.stop_event = stop_event
