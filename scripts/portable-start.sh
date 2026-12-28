@@ -31,6 +31,11 @@ if [ ! -x "$VENV/bin/nexus-runtime" ]; then
     echo "ERROR: Python 3.11+ is required to create the portable runtime environment." >&2
     exit 1
   fi
+  if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+    VERSION="$("$PYTHON" --version 2>&1 || echo unavailable)"
+    echo "ERROR: Python 3.11+ is required; found $VERSION." >&2
+    exit 1
+  fi
   echo "Preparing the portable runtime environment (first run only)..."
   "$PYTHON" -m venv "$VENV"
   "$VENV/bin/python" -m pip install --quiet --upgrade pip
