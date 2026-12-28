@@ -68,9 +68,6 @@ def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iter
         for part in parts[:-1]:
             try:
                 next_fd = os.open(part, _flags_directory(), dir_fd=fd)
-            except OSError as exc:
-                _raise_if_symlink_error(exc)
-                raise
             except FileNotFoundError:
                 if not create:
                     raise
@@ -79,6 +76,9 @@ def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iter
                 except FileExistsError:
                     pass
                 next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            except OSError as exc:
+                _raise_if_symlink_error(exc)
+                raise
             os.close(fd)
             fd = next_fd
         yield fd, parts[-1], root.joinpath(*parts[:-1])
