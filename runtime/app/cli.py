@@ -209,7 +209,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     if record_state == "verified":
         print(
             f"NEXUS runtime already has a verified live PID record ({record['pid']}). "
-            "The --force option cannot override a live process; use 'nexus-runtime stop' first."
+            "The --force option cannot safely override a live process; use 'nexus-runtime stop' first."
         )
         return 1
     if record_state == "unverified":
