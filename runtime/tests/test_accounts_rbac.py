@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.auth.security import hash_session_token
 from app.database.connection import get_connection
 
 ADMIN_TOKEN = "admin-secret-token-123"
