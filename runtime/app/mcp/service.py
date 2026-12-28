@@ -20,6 +20,8 @@ PROTOCOL_VERSION = "2025-03-26"
 MAX_TOOLS = 200
 MAX_ARGUMENT_BYTES = 10_000
 MAX_RESULT_CHARS = 100_000
+MAX_HTTP_RESPONSE_BYTES = 2_000_000
+MAX_TOOL_SCHEMA_BYTES = 20_000
 INIT_TIMEOUT = 12.0
 LIST_TIMEOUT = 12.0
 CALL_TIMEOUT = 60.0
@@ -363,11 +365,19 @@ def _absorb_tools(tools: list[dict[str, Any]], items: list[Any]) -> None:
         if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
             continue
         schema = tool.get("inputSchema")
+        if not isinstance(schema, dict):
+            schema = {}
+        try:
+            schema_size = len(json.dumps(schema, ensure_ascii=False).encode("utf-8"))
+        except (TypeError, ValueError, RecursionError):
+            continue
+        if schema_size > MAX_TOOL_SCHEMA_BYTES:
+            continue
         tools.append(
             {
                 "name": tool["name"].strip()[:120],
                 "description": truncate(str(tool.get("description") or ""), 600),
-                "input_schema": schema if isinstance(schema, dict) else {},
+                "input_schema": schema,
             }
         )
 
@@ -429,7 +439,26 @@ async def _http_post(
     if session_id:
         headers["Mcp-Session-Id"] = session_id
     try:
-        response = await client.post(url, json=message, headers=headers, timeout=timeout)
+        async with client.stream(
+            "POST", url, json=message, headers=headers, timeout=timeout
+        ) as streamed:
+            chunks: list[bytes] = []
+            received = 0
+            async for chunk in streamed.aiter_bytes():
+                received += len(chunk)
+                if received > MAX_HTTP_RESPONSE_BYTES:
+                    raise McpConnectionError(
+                        f"MCP HTTP response exceeded the {MAX_HTTP_RESPONSE_BYTES}-byte limit."
+                    )
+                chunks.append(chunk)
+            response = httpx.Response(
+                streamed.status_code,
+                headers=streamed.headers,
+                content=b"".join(chunks),
+                request=streamed.request,
+            )
+    except McpConnectionError:
+        raise
     except httpx.HTTPError as exc:
         raise McpConnectionError(f"Could not reach the MCP HTTP server ({type(exc).__name__}).") from exc
     new_session = response.headers.get("mcp-session-id") or session_id
