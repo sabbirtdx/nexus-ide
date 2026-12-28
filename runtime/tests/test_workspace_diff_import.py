@@ -226,3 +226,20 @@ def test_import_rejects_symlink_in_source_ancestor(client: TestClient, tmp_path:
     )
     assert response.status_code == 400
     assert "symbolic links" in response.json()["detail"].lower()
+
+
+def test_import_is_restricted_to_loopback_clients(client: TestClient, tmp_path: Path) -> None:
+    from app.main import app
+
+    project = create_project(client, "Remote Import Guard Project")
+    source = tmp_path / "remote-source"
+    source.mkdir()
+    (source / "secret.txt").write_text("must not be imported", encoding="utf-8")
+    remote_client = TestClient(app, client=("192.0.2.10", 12345), headers={"host": "127.0.0.1"})
+
+    response = remote_client.post(
+        f"/api/v1/projects/{project['id']}/files/import",
+        json={"source_path": str(source)},
+    )
+    assert response.status_code == 403
+    assert "local runtime client" in response.json()["detail"]
