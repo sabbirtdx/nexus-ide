@@ -275,7 +275,15 @@ export default function TerminalPage() {
       return
     }
     if (!projectId || !command.trim()) return
-    const timeout = Math.max(1, Math.min(300, Number(timeoutSeconds) || 30))
+    const timeout = Number(timeoutSeconds)
+    if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 300) {
+      setError('Timeout must be a whole number between 1 and 300 seconds.')
+      return
+    }
+    if (command.trim().length > 4000) {
+      setError('Command must be 4000 characters or fewer.')
+      return
+    }
     setBusy('request')
     setError('')
     setNotice('')
@@ -405,6 +413,7 @@ export default function TerminalPage() {
                   type="number"
                   min={1}
                   max={300}
+                  step={1}
                   value={timeoutSeconds}
                   onChange={event => setTimeoutSeconds(event.target.value)}
                   disabled={blocked}
@@ -418,6 +427,7 @@ export default function TerminalPage() {
                   value={command}
                   onChange={event => setCommand(event.target.value)}
                   placeholder="python3 -c 'print(1 + 1)'"
+                  maxLength={4000}
                   disabled={blocked}
                   spellCheck={false}
                 />
