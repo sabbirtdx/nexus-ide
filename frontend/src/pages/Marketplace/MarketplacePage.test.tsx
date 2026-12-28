@@ -12,6 +12,12 @@ const PROJECT = {
   updated_at: '2026-12-26T00:00:00+00:00',
 }
 
+const INSTALL_APPROVAL_PAYLOAD = {
+  plugin_id: 'perm-plugin',
+  version: '0.1.0',
+  manifest_sha256: 'a'.repeat(64),
+}
+
 const APPROVAL = {
   id: 'appr1',
   kind: 'plugin_install',
@@ -19,7 +25,7 @@ const APPROVAL = {
   status: 'pending',
   requested_by: 'local-user',
   reason: 'Install plugin Perm Plugin from the local catalog.',
-  payload: { plugin_id: 'perm-plugin', version: '0.1.0' },
+  payload: INSTALL_APPROVAL_PAYLOAD,
   decision_note: '',
   created_at: '2026-12-26T00:00:00+00:00',
   decided_at: null as string | null,
@@ -58,6 +64,7 @@ function installFetchMock() {
     source: 'perm-plugin.json',
     permissions: [{ tool_name: 'memory.search', permission: 'allow' }],
     mcp: null,
+    approval_payload: INSTALL_APPROVAL_PAYLOAD,
     installed: isInstalled,
     status: isInstalled ? 'installed' : 'available',
     mcp_server_id: null,
@@ -181,7 +188,7 @@ describe('MarketplacePage', () => {
     expect(JSON.parse(approvalCall!.body!)).toMatchObject({
       kind: 'plugin_install',
       subject_id: 'perm-plugin',
-      payload: { plugin_id: 'perm-plugin', version: '0.1.0' },
+      payload: INSTALL_APPROVAL_PAYLOAD,
     })
 
     fireEvent.click(screen.getByRole('button', { name: /Approve & install/i }))
