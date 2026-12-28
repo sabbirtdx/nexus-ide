@@ -66,7 +66,9 @@ class BackupVerificationError(BackupError):
 
 def _backups_dir() -> Path:
     path = get_data_dir() / "backups"
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(path, 0o700)
     return path
 
 
@@ -403,7 +405,14 @@ def create_backup(
 
         final_bytes = _encrypt_payload(archive_bytes, passphrase) if passphrase else archive_bytes
         digest = _sha256_hex(final_bytes)
-        tmp_target.write_bytes(final_bytes)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(tmp_target, flags, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(final_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp_target, target)
         summary = _manifest_summary(manifest)
         with get_connection() as connection:
@@ -911,6 +920,58 @@ def delete_backup(backup_id: str, approval_id: str | None = None) -> dict[str, A
         connection.execute("DELETE FROM backups WHERE id = ?", (backup_id,))
         record_audit(connection, "backup.delete", backup_id, f"file_removed={file_removed}")
     return {"deleted": True, "backup_id": backup_id, "file_removed": file_removed}
+
+
+
+def recover_stale_backups() -> int:
+    """Mark interrupted backup jobs failed and remove their incomplete archive files."""
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, filename FROM backups WHERE status = 'creating'"
+        ).fetchall()
+    if not rows:
+        return 0
+
+    try:
+        backups_dir = _backups_dir()
+    except OSError:
+        backups_dir = None
+        logger.exception("Could not open the backups directory during startup recovery.")
+
+    now = utc_now()
+    recovered = 0
+    for row in rows:
+        cleanup_errors: list[str] = []
+        filename = Path(str(row["filename"])).name
+        if backups_dir is not None and filename not in {"", ".", ".."}:
+            for candidate in (
+                backups_dir / filename,
+                backups_dir / f".{filename}.tmp",
+            ):
+                try:
+                    candidate.unlink(missing_ok=True)
+                except OSError as exc:
+                    cleanup_errors.append(type(exc).__name__)
+
+        message = "Interrupted by a runtime restart before backup finished."
+        if cleanup_errors:
+            message += " Partial archive cleanup was incomplete."
+        with get_connection() as connection:
+            cursor = connection.execute(
+                "UPDATE backups SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'",
+                (message, row["id"]),
+            )
+            if cursor.rowcount:
+                record_audit(
+                    connection,
+                    "backup.create.recovered",
+                    row["id"],
+                    f"error={message} cleanup_errors={','.join(cleanup_errors)}",
+                )
+                recovered += 1
+    if recovered:
+        logger.info("Recovered %s interrupted backup job(s) from the previous runtime.", recovered)
+    return recovered
 
 
 def maybe_run_auto_backup() -> dict[str, Any] | None:
