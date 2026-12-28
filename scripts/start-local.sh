@@ -52,7 +52,11 @@ stop_pid_file() {
   fi
   actual_start="$(process_start_token "$pid" 2>/dev/null || true)"
   actual_group="$(process_group_id "$pid")"
-  if [ -z "$actual_start" ] || [ "$actual_start" != "$expected_start" ]; then
+  if [ -z "$actual_start" ]; then
+    echo "ERROR: process group $pid exists but its leader identity cannot be verified; refusing to signal." >&2
+    return 1
+  fi
+  if [ "$actual_start" != "$expected_start" ]; then
     echo "WARNING: PID identity changed for $pid; removing stale metadata without signaling." >&2
     rm -f "$pid_file"
     return 0
@@ -66,7 +70,7 @@ stop_pid_file() {
     return 1
   }
   for _ in $(seq 1 40); do
-    if ! process_is_running "$pid"; then
+    if ! process_group_is_running "$pid"; then
       rm -f "$pid_file"
       return 0
     fi
