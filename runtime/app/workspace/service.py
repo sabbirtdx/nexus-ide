@@ -51,8 +51,11 @@ class WorkspaceConflictError(Exception):
 def _project_root(project_id: str) -> Path:
     project = get_project(project_id)
     workspace_root = get_workspace_root().expanduser().resolve()
+    configured_project_root = workspace_root / project["workspace_path"]
+    if configured_project_root.is_symlink():
+        raise InvalidWorkspacePathError("Project workspace directory cannot be a symbolic link.")
     try:
-        project_root = (workspace_root / project["workspace_path"]).resolve(strict=True)
+        project_root = configured_project_root.resolve(strict=True)
     except FileNotFoundError as exc:
         raise WorkspaceEntryNotFoundError("Project workspace directory was not found.") from exc
 
@@ -60,6 +63,9 @@ def _project_root(project_id: str) -> Path:
         raise InvalidWorkspacePathError("Project workspace is outside the configured root.")
     if not project_root.is_dir():
         raise WorkspaceEntryNotFoundError("Project workspace directory was not found.")
+    if os.name != "nt":
+        os.chmod(workspace_root, 0o700)
+        os.chmod(project_root, 0o700)
     return project_root
 
 
@@ -556,9 +562,9 @@ def diff_workspace_files(project_id: str, from_path: str, to_path: str) -> dict:
 
 def import_workspace_directory(project_id: str, source_path: str) -> dict:
     """Copy importable text files from a local directory into the project workspace."""
-    source = Path(source_path)
-    if not source.is_dir():
-        raise InvalidWorkspacePathError("Import source must be an existing directory.")
+    source = Path(source_path).expanduser()
+    if source.is_symlink() or not source.is_dir():
+        raise InvalidWorkspacePathError("Import source must be an existing, non-symlink directory.")
 
     root = _project_root(project_id)
     imported = 0
@@ -588,7 +594,18 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
             if target.is_symlink() or target.exists():
                 skipped.append("/".join(parts))
                 continue
-            target.write_bytes(data)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            try:
+                descriptor = os.open(target, flags, 0o600)
+            except FileExistsError:
+                skipped.append("/".join(parts))
+                continue
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
             imported += 1
 
     return {
