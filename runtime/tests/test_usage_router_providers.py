@@ -242,3 +242,37 @@ def test_usage_summary_and_budget_gate_model_calls(client: TestClient) -> None:
     budgets = client.get("/api/v1/usage/budgets")
     assert budgets.status_code == 200
     assert all(item["scope"] != "project" for item in budgets.json()["budgets"])
+
+def test_clearing_enabled_provider_key_preserves_credential_on_rejection(
+    client: TestClient,
+) -> None:
+    configured = client.put(
+        "/api/v1/providers/openai",
+        json={
+            "enabled": True,
+            "default_model": "gpt-test-model",
+            "api_key": "sk-provider-test-secret",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+    assert configured.json()["has_api_key"] is True
+
+    rejected = client.put(
+        "/api/v1/providers/openai",
+        json={"clear_api_key": True},
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "needs an api key" in rejected.json()["detail"].lower()
+
+    preserved = client.get("/api/v1/providers/openai")
+    assert preserved.status_code == 200, preserved.text
+    assert preserved.json()["has_api_key"] is True
+    assert preserved.json()["config"]["enabled"] is True
+
+    cleared = client.put(
+        "/api/v1/providers/openai",
+        json={"enabled": False, "clear_api_key": True},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["has_api_key"] is False
+    assert cleared.json()["config"]["enabled"] is False
