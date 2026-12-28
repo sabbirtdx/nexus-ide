@@ -7,6 +7,7 @@ not expose equivalent portable openat semantics there.
 from __future__ import annotations
 
 import hashlib
+import errno
 import hmac
 import os
 import stat
@@ -37,6 +38,11 @@ def _serialize_mutation(function):
 def _flags_directory() -> int:
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
+
+def _raise_if_symlink_error(exc: OSError) -> None:
+    if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+        raise UnsafeFilesystemPath("Symbolic links and non-directory path components are not allowed.") from exc
+
 @contextmanager
 def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iterator[tuple[int | None, str, Path]]:
     if not parts:
@@ -53,11 +59,18 @@ def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iter
                 raise UnsafeFilesystemPath("A parent directory is unavailable.")
         yield None, parts[-1], fallback
         return
-    fd = os.open(root, _flags_directory())
+    try:
+        fd = os.open(root, _flags_directory())
+    except OSError as exc:
+        _raise_if_symlink_error(exc)
+        raise
     try:
         for part in parts[:-1]:
             try:
                 next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            except OSError as exc:
+                _raise_if_symlink_error(exc)
+                raise
             except FileNotFoundError:
                 if not create:
                     raise
@@ -80,7 +93,11 @@ def read_file(root: Path, parts: list[str], limit: int) -> bytes:
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
             handle = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         else:
-            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+            try:
+                handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError as exc:
+                _raise_if_symlink_error(exc)
+                raise
         try:
             info = os.fstat(handle)
             if not stat.S_ISREG(info.st_mode):
@@ -128,7 +145,11 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
             return not exists, digest
         try:
             try:
-                existing_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+                try:
+                    existing_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+                except OSError as exc:
+                    _raise_if_symlink_error(exc)
+                    raise
                 info = os.fstat(existing_fd)
                 if not stat.S_ISREG(info.st_mode):
                     raise UnsafeFilesystemPath("Target is not a regular file.")
@@ -178,7 +199,11 @@ def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
                 raise FileConflict("File changed since it was loaded.")
             target.unlink()
             return digest
-        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        except OSError as exc:
+            _raise_if_symlink_error(exc)
+            raise
         try:
             info = os.fstat(handle)
             if not stat.S_ISREG(info.st_mode):
