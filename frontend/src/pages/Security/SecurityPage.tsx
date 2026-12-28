@@ -61,7 +61,13 @@ type Diagnostics = {
 }
 
 type StopResult = {
-  stopped: { agent_runs: number; workflow_runs: number; chat_streams: number; terminal_processes: number }
+  stopped: {
+    agent_runs: number
+    workflow_runs: number
+    chat_streams: number
+    terminal_processes: number
+    interactive_sessions: number
+  }
   overview: SecurityOverview
 }
 
@@ -208,7 +214,7 @@ export default function SecurityPage() {
       setStopOpen(false)
       setStopReason('')
       setNotice(
-        `Emergency stop active. Cancelled ${result.stopped.agent_runs} agent run(s), ${result.stopped.workflow_runs} workflow run(s), ${result.stopped.chat_streams} chat stream(s), and terminated ${result.stopped.terminal_processes} terminal process(es). New model calls, runs, workflows, terminal commands, and auto-backups are blocked until you resume.`,
+        `Emergency stop active. Cancelled ${result.stopped.agent_runs} agent run(s), ${result.stopped.workflow_runs} workflow run(s), ${result.stopped.chat_streams} chat stream(s), terminated ${result.stopped.terminal_processes} terminal process(es), and closed ${result.stopped.interactive_sessions} interactive terminal session(s). New model calls, runs, workflows, terminal commands, and auto-backups are blocked until you resume.`,
       )
       await loadApprovals()
       void loadAudit(auditQuery)
