@@ -432,7 +432,16 @@ def inspect_workspace_file(project_id: str, relative_path: str) -> dict:
             "sha256": None,
             "size_bytes": candidate.stat().st_size if candidate.exists() else 0,
         }
-    content_bytes = _read_bounded_bytes(candidate, MAX_TEXT_FILE_BYTES)
+    try:
+        content_bytes = secure_read_file(root, parts, MAX_TEXT_FILE_BYTES)
+    except ValueError as exc:
+        if str(exc) == "file_too_large":
+            raise WorkspaceFileTooLargeError("File exceeds the safe inspection limit.") from exc
+        raise
+    except UnsafeFilesystemPath as exc:
+        raise InvalidWorkspacePathError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise WorkspaceEntryNotFoundError("Workspace entry was not found.") from exc
     return {
         "project_id": project_id,
         "path": "/".join(parts),
