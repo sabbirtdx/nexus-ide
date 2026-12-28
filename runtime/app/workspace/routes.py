@@ -196,6 +196,7 @@ async def import_project_files(
     except (
         ProjectNotFoundError,
         InvalidWorkspacePathError,
+        WorkspaceFileTooLargeError,
     ) as exc:
         _raise_workspace_http(exc)
     raise AssertionError("unreachable")
