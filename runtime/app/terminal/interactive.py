@@ -88,29 +88,67 @@ class ShellHandle:
     async def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
         await self._close_fn()
+        self._closed = True
+
+
+async def _terminate_spawned_shell(process: asyncio.subprocess.Process) -> None:
+    """Kill and reap a just-spawned PTY child before releasing its descriptors."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5)
+    except asyncio.TimeoutError:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        await process.wait()
 
 
 async def _spawn_shell(project_root: str) -> ShellHandle:
     """Spawn an interactive shell inside bubblewrap on a fresh PTY."""
     argv = build_interactive_bwrap_command(project_root)
     master_fd, slave_fd = os.openpty()
-    process = await asyncio.create_subprocess_exec(
-        *argv,
-        stdin=slave_fd,
-        stdout=slave_fd,
-        stderr=slave_fd,
-        cwd=project_root,
-        start_new_session=True,
-    )
-    os.close(slave_fd)
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            cwd=project_root,
+            start_new_session=True,
+        )
+    except BaseException:
+        for descriptor in (master_fd, slave_fd):
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+        raise
 
-    queue: asyncio.Queue[bytes | None] = asyncio.Queue()
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader()
-    protocol = asyncio.StreamReaderProtocol(reader)
-    transport, _ = await loop.connect_read_pipe(lambda: protocol, os.fdopen(master_fd, "rb", 0))
+    master_stream = None
+    try:
+        os.close(slave_fd)
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        master_stream = os.fdopen(master_fd, "rb", 0)
+        transport, _ = await loop.connect_read_pipe(lambda: protocol, master_stream)
+    except BaseException:
+        if master_stream is not None:
+            with contextlib.suppress(OSError):
+                master_stream.close()
+        else:
+            with contextlib.suppress(OSError):
+                os.close(master_fd)
+        with contextlib.suppress(Exception):
+            await _terminate_spawned_shell(process)
+        raise
 
     async def pump() -> None:
         try:
@@ -134,19 +172,13 @@ async def _spawn_shell(project_root: str) -> ShellHandle:
 
     async def close_fn() -> None:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(process.wait(), timeout=5)
-        transport.close()
-        pump_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await pump_task
-        queue.put_nowait(None)
+            await _terminate_spawned_shell(process)
+        finally:
+            transport.close()
+            pump_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pump_task
+            queue.put_nowait(None)
 
     return ShellHandle(queue=queue, pid=process.pid, close_fn=close_fn, write_fn=write_fn)
 
