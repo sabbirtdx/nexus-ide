@@ -93,7 +93,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
             if target.is_symlink():
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
             if exists:
-                current = read_file(root, parts, len(data) + 1)
+                current = read_file(root, parts, 1_048_576)
                 current_hash = hashlib.sha256(current).hexdigest()
                 if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
                     raise FileConflict("File changed since it was loaded.")
