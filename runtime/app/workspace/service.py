@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from app.database.connection import get_workspace_root
+from app.database.connection import get_workspace_root, get_data_dir
 from app.projects.service import ProjectNotFoundError, get_project
 from app.workspace.secure_fs import (
     UnsafeFilesystemPath, FileConflict, read_file as secure_read_file,
@@ -499,8 +499,14 @@ def import_workspace_directory(project_id: str, source_path: str) -> dict:
             raise InvalidWorkspacePathError("Import source path cannot contain symbolic links.")
     source = absolute_source.resolve(strict=True)
     root = _project_root(project_id)
-    if source == root or root in source.parents or source in root.parents:
-        raise InvalidWorkspacePathError("Import source cannot overlap a project workspace.")
+    workspace_base = get_workspace_root().expanduser().resolve()
+    data_base = get_data_dir().expanduser().resolve()
+    if any(
+        candidate == boundary or candidate in boundary.parents or boundary in candidate.parents
+        for candidate in (source, workspace_base, data_base)
+        for boundary in (workspace_base, data_base)
+    ):
+        raise InvalidWorkspacePathError("Import source cannot overlap NEXUS data or workspace directories.")
     imported = 0
     skipped: list[str] = []
     total_bytes = 0
