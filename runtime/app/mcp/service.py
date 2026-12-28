@@ -161,7 +161,7 @@ def update_server(server_id: str, updates: dict[str, Any]) -> dict[str, Any]:
         command != current["command"]
         or args != current["args"]
         or url != current["url"]
-        or (current["enabled"] and not enabled)
+        or enabled != current["enabled"]
     )
     now = utc_now()
     with get_connection() as connection:

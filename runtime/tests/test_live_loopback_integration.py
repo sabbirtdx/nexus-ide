@@ -402,7 +402,14 @@ def test_shipped_hello_mcp_stdio_server_over_real_subprocess(client: TestClient)
         client,
         "mcp_tool_call",
         server_id,
-        {"server_id": server_id, "tool_name": "echo", "arguments": arguments},
+        {
+            "server_id": server_id,
+            "transport": "stdio",
+            "command": created.json()["command"],
+            "args": created.json()["args"],
+            "tool_name": "echo",
+            "arguments": arguments,
+        },
     )
     called = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",
@@ -446,7 +453,13 @@ def test_mcp_http_transport_over_real_loopback_http(
         client,
         "mcp_tool_call",
         server_id,
-        {"server_id": server_id, "tool_name": "ping", "arguments": arguments},
+        {
+            "server_id": server_id,
+            "transport": "http",
+            "url": mcp_http_stub["url"],
+            "tool_name": "ping",
+            "arguments": arguments,
+        },
     )
     called = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",

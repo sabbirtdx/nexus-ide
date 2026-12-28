@@ -441,7 +441,14 @@ def test_mcp_stdio_tool_error_redacts_remote_credentials(client: TestClient, tmp
     assert connected.status_code == 200, connected.text
 
     arguments = {"fail": True}
-    tool_payload = {"server_id": server_id, "tool_name": "echo", "arguments": arguments}
+    tool_payload = {
+        "server_id": server_id,
+        "transport": "stdio",
+        "command": server["command"],
+        "args": server["args"],
+        "tool_name": "echo",
+        "arguments": arguments,
+    }
     tool_approval = approve(client, "mcp_tool_call", server_id, tool_payload)
     response = client.post(
         f"/api/v1/mcp/servers/{server_id}/tools/call",
