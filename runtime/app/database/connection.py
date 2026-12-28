@@ -95,8 +95,21 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
     return {"ok": ok, "detail": detail[:500], "schema_version": schema_version}
 
 
+def _execute_migration_sql(connection: sqlite3.Connection, sql: str) -> None:
+    """Execute a SQL script statement-by-statement inside the caller's transaction."""
+    statement = ""
+    for character in sql:
+        statement += character
+        if character == ";" and sqlite3.complete_statement(statement):
+            if statement.strip():
+                connection.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise sqlite3.OperationalError("Migration contains an incomplete SQL statement.")
+
+
 def initialize_database() -> None:
-    """Apply ordered SQL migrations exactly once."""
+    """Apply ordered SQL migrations exactly once, serialized across runtime processes."""
     migrations_dir = Path(__file__).parent / "migrations"
     with get_connection() as connection:
         connection.execute(
@@ -107,29 +120,31 @@ def initialize_database() -> None:
             )
             """
         )
-        applied = {
-            row["version"]
-            for row in connection.execute("SELECT version FROM schema_migrations")
-        }
+        connection.commit()
 
         for migration_file in sorted(migrations_dir.glob("[0-9][0-9][0-9]_*.sql")):
             version = int(migration_file.name.split("_", maxsplit=1)[0])
-            if version in applied:
-                continue
-
-            sql = migration_file.read_text(encoding="utf-8")
-            timestamp = datetime.now(timezone.utc).isoformat()
-            script = (
-                "BEGIN IMMEDIATE;\n"
-                + sql
-                + "\nINSERT INTO schema_migrations(version, applied_at) VALUES ("
-                + str(version)
-                + ", '"
-                + timestamp
-                + "');\nCOMMIT;"
-            )
+            # Acquire the SQLite write reservation before checking the applied
+            # set. A second runtime waits here, then sees the first runtime's
+            # committed version instead of replaying an ALTER TABLE migration.
+            connection.execute("BEGIN IMMEDIATE")
             try:
-                connection.executescript(script)
+                applied = connection.execute(
+                    "SELECT 1 FROM schema_migrations WHERE version = ?",
+                    (version,),
+                ).fetchone()
+                if applied is not None:
+                    connection.commit()
+                    continue
+
+                sql = migration_file.read_text(encoding="utf-8")
+                _execute_migration_sql(connection, sql)
+                timestamp = datetime.now(timezone.utc).isoformat()
+                connection.execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                    (version, timestamp),
+                )
+                connection.commit()
             except Exception:
                 connection.rollback()
                 raise
