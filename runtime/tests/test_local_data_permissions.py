@@ -55,7 +55,8 @@ def test_connection_rejects_symlinked_sqlite_sidecar(monkeypatch, tmp_path: Path
     monkeypatch.setenv("NEXUS_DATA_DIR", str(data_dir))
 
     with pytest.raises(PermissionError, match="symlinked NEXUS database"):
-        with get_connection()
+        with get_connection():
+            pass
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
