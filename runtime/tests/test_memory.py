@@ -186,7 +186,7 @@ def test_code_index_search_supports_bengali_unicode_terms(
 ) -> None:
     project = create_project(client, "Bangla Code Search")
     root = tmp_path / "workspaces" / project["id"]
-    root.mkdir(parents=True)
+    root.mkdir(parents=True, exist_ok=True)
     (root / "notes.md").write_text(
         "# বাংলা ভাষার নোট\nএই প্রকল্পে বাংলা ডকুমেন্টেশন রাখা হবে।\n",
         encoding="utf-8",
