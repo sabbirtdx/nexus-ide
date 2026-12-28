@@ -329,3 +329,129 @@ def test_spawn_shell_closes_pty_descriptors_when_process_creation_fails(
     for descriptor in (master_fd, slave_fd):
         with pytest.raises(OSError):
             os.fstat(descriptor)
+
+
+def test_closed_session_retention_uses_close_time(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    now = {"value": 1000.0}
+    monkeypatch.setattr(interactive.time, "monotonic", lambda: now["value"])
+    recently_closed = SimpleNamespace(
+        closed=True, started_monotonic=1.0, closed_monotonic=950.0
+    )
+    expired = SimpleNamespace(
+        closed=True, started_monotonic=900.0, closed_monotonic=800.0
+    )
+    interactive._sessions.clear()
+    interactive._sessions.update({"recent": recently_closed, "expired": expired})
+    interactive._purge_closed()
+    assert list(interactive._sessions) == ["recent"]
+
+
+def test_emergency_stop_closes_interactive_sessions(
+    client: TestClient, fake_sandbox: None
+) -> None:
+    project = create_project(client)
+    session_id = _open_session(client, project["id"])
+
+    stopped = client.post("/api/v1/security/stop-all", json={"reason": "test"})
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["stopped"]["interactive_sessions"] == 1
+
+    detail = client.get(f"/api/v1/terminal/sessions/{session_id}")
+    assert detail.status_code == 200
+    assert detail.json()["closed"] is True
+    assert detail.json()["exit_reason"] == "emergency_stop"
+
+    blocked = client.post(
+        "/api/v1/terminal/sessions",
+        json={"project_id": project["id"]},
+    )
+    assert blocked.status_code == 400
+    assert "emergency stop" in blocked.json()["detail"].lower()
+    assert client.post("/api/v1/security/resume-all").status_code == 200
+
+
+def test_concurrent_session_creation_never_exceeds_limit(
+    client: TestClient, fake_sandbox: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = create_project(client)
+    approvals = [
+        approve(
+            client,
+            "terminal_interactive",
+            project["id"],
+            build_interactive_approval_payload(project["id"]),
+        )
+        for _ in range(interactive.MAX_SESSIONS + 2)
+    ]
+
+    entered = 0
+
+    async def slow_spawn(_project_root: str):
+        nonlocal entered
+        entered += 1
+        await asyncio.sleep(0.01)
+        return FakeShell()
+
+    monkeypatch.setattr(interactive, "_spawn_shell", slow_spawn)
+
+    async def open_many():
+        async def attempt(approval_id: str):
+            try:
+                await interactive.create_session(project["id"], approval_id)
+                return "opened"
+            except interactive.SessionLimitError:
+                return "limited"
+
+        results = await asyncio.gather(*(attempt(item) for item in approvals))
+        for session_id in list(interactive._sessions):
+            await interactive.close_session(session_id, internal=True)
+        return results
+
+    results = asyncio.run(open_many())
+    assert results.count("opened") == interactive.MAX_SESSIONS
+    assert results.count("limited") == 2
+    assert entered == interactive.MAX_SESSIONS
+
+
+def test_interactive_approval_is_single_use(
+    client: TestClient, fake_sandbox: None
+) -> None:
+    project = create_project(client)
+    approval_id = approve(
+        client,
+        "terminal_interactive",
+        project["id"],
+        build_interactive_approval_payload(project["id"]),
+    )
+    first = client.post(
+        "/api/v1/terminal/sessions",
+        json={"project_id": project["id"], "approval_id": approval_id},
+    )
+    assert first.status_code == 200, first.text
+    replay = client.post(
+        "/api/v1/terminal/sessions",
+        json={"project_id": project["id"], "approval_id": approval_id},
+    )
+    assert replay.status_code == 403
+    assert "consumed" in replay.json()["detail"].lower()
+    assert client.delete(f"/api/v1/terminal/sessions/{first.json()['id']}").status_code == 200
+
+
+def test_send_input_waits_for_async_writer(
+    client: TestClient, fake_sandbox: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = create_project(client)
+    session_id = _open_session(client, project["id"])
+    session = interactive._sessions[session_id]
+    writes: list[bytes] = []
+
+    async def delayed_write(data: bytes) -> None:
+        await asyncio.sleep(0.01)
+        writes.append(data)
+
+    monkeypatch.setattr(session.shell, "write", delayed_write)
+    asyncio.run(interactive.send_input(session_id, "echo async"))
+    assert writes == [b"echo async"]
+    client.delete(f"/api/v1/terminal/sessions/{session_id}")
