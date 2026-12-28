@@ -397,8 +397,8 @@ export default function WorkflowsPage() {
         }
       }
     }
-    const interval = Number(intervalMinutes)
-    if (!Number.isInteger(interval) || interval < 5 || interval > 10080) {
+    const interval = scheduleEnabled ? Number(intervalMinutes) : 60
+    if (scheduleEnabled && (!Number.isInteger(interval) || interval < 5 || interval > 10080)) {
       setFormError('Schedule interval must be a whole number between 5 and 10080 minutes.')
       return
     }
@@ -678,6 +678,7 @@ export default function WorkflowsPage() {
                           type="number"
                           min={128}
                           max={8000}
+                          step={1}
                           value={step.max_tokens}
                           onChange={event => updateStep(index, { max_tokens: event.target.value })}
                         />
@@ -764,6 +765,7 @@ export default function WorkflowsPage() {
                           value={step.command}
                           onChange={event => updateStep(index, { command: event.target.value })}
                           placeholder="python3 -m pytest -q"
+                          maxLength={4000}
                           spellCheck={false}
                         />
                       </label>
@@ -774,6 +776,7 @@ export default function WorkflowsPage() {
                           type="number"
                           min={1}
                           max={300}
+                          step={1}
                           value={step.timeout_seconds}
                           onChange={event => updateStep(index, { timeout_seconds: event.target.value })}
                         />
