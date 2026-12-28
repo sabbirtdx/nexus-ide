@@ -166,3 +166,43 @@ def test_shutdown_continues_after_a_cleanup_failure(tmp_path: Path, monkeypatch:
 
     assert calls == ["chat", "terminals", "sessions", "runs", "workflows"]
     assert "Runtime chat stream cleanup failed during shutdown." in caplog.text
+
+
+def test_shutdown_cleanup_timeout_does_not_block_later_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    import asyncio
+    from app import main as main_module
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "shutdown-timeout-data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "shutdown-timeout-workspaces"))
+    monkeypatch.setattr(main_module, "SHUTDOWN_TIMEOUT_SECONDS", 0.15)
+    calls: list[str] = []
+
+    async def hang_chat_cleanup() -> None:
+        calls.append("chat")
+        await asyncio.Event().wait()
+
+    def terminate_terminals() -> None:
+        calls.append("terminals")
+
+    async def close_sessions() -> None:
+        calls.append("sessions")
+
+    async def cancel_runs() -> None:
+        calls.append("runs")
+
+    async def cancel_workflows() -> None:
+        calls.append("workflows")
+
+    monkeypatch.setattr(main_module, "cancel_all_chat_streams", hang_chat_cleanup)
+    monkeypatch.setattr(main_module, "terminate_active_terminals", terminate_terminals)
+    monkeypatch.setattr(main_module, "close_all_sessions", close_sessions)
+    monkeypatch.setattr(main_module, "cancel_all_runs", cancel_runs)
+    monkeypatch.setattr(main_module, "cancel_all_workflow_runs", cancel_workflows)
+
+    with TestClient(main_module.app, headers={"host": "127.0.0.1"}):
+        pass
+
+    assert calls == ["chat", "terminals", "sessions", "runs", "workflows"]
+    assert "chat stream cleanup exceeded the shutdown deadline" in caplog.text
