@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.cli import cmd_doctor, cmd_init, cmd_start, cmd_status
+from app.database.connection import get_connection
 
 
 def test_tools_overview_lists_implemented_and_missing_tools(client: TestClient) -> None:
@@ -158,7 +161,18 @@ def test_cli_init_status_and_doctor(tmp_path: Path, monkeypatch, capsys) -> None
 
     init_code = cmd_init(argparse.Namespace())
     assert init_code == 0
-    assert (tmp_path / "data" / "nexus.sqlite3").exists()
+    database_path = tmp_path / "data" / "nexus.sqlite3"
+    assert database_path.exists()
+    if os.name != "nt":
+        assert stat.S_IMODE((tmp_path / "data").stat().st_mode) == 0o700
+        assert stat.S_IMODE(database_path.stat().st_mode) == 0o600
+        # Existing permissive modes are corrected on the next DB access.
+        os.chmod(tmp_path / "data", 0o755)
+        os.chmod(database_path, 0o644)
+        with get_connection():
+            pass
+        assert stat.S_IMODE((tmp_path / "data").stat().st_mode) == 0o700
+        assert stat.S_IMODE(database_path.stat().st_mode) == 0o600
     init_out = capsys.readouterr().out
     assert "Initialized NEXUS IDE data directory" in init_out
 
@@ -175,6 +189,7 @@ def test_cli_init_status_and_doctor(tmp_path: Path, monkeypatch, capsys) -> None
     assert "NEXUS IDE diagnostics" in doctor_out
     assert "[PASS] data_dir_writable" in doctor_out
     assert "[PASS] database_integrity" in doctor_out
+    assert "[PASS] local_data_permissions" in doctor_out
     assert "API keys" in doctor_out
 
 
