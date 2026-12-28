@@ -230,6 +230,7 @@ def test_import_rejects_symlink_in_source_ancestor(client: TestClient, tmp_path:
 
 def test_import_is_restricted_to_loopback_clients(client: TestClient, tmp_path: Path) -> None:
     import asyncio
+    import pytest
     from fastapi import HTTPException
     from starlette.requests import Request
     from uuid import UUID
