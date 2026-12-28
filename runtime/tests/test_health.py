@@ -176,7 +176,8 @@ def test_shutdown_cleanup_timeout_does_not_block_later_cleanup(
 
     monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "shutdown-timeout-data"))
     monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "shutdown-timeout-workspaces"))
-    monkeypatch.setattr(main_module, "SHUTDOWN_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.setattr(main_module, "SHUTDOWN_TIMEOUT_SECONDS", 0.8)
+    monkeypatch.setattr(main_module, "SHUTDOWN_STEP_TIMEOUT_SECONDS", 0.05)
     calls: list[str] = []
 
     async def hang_chat_cleanup() -> None:
