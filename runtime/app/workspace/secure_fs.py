@@ -268,10 +268,18 @@ def directory_handle(root: Path, parts: list[str]) -> Iterator[tuple[int | None,
                 raise UnsafeFilesystemPath("Workspace directory is unavailable or symbolic.")
         yield None, fallback
         return
-    fd = os.open(root, _flags_directory())
+    try:
+        fd = os.open(root, _flags_directory())
+    except OSError as exc:
+        _raise_if_symlink_error(exc)
+        raise
     try:
         for part in parts:
-            next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            try:
+                next_fd = os.open(part, _flags_directory(), dir_fd=fd)
+            except OSError as exc:
+                _raise_if_symlink_error(exc)
+                raise
             os.close(fd)
             fd = next_fd
         yield fd, root.joinpath(*parts)
