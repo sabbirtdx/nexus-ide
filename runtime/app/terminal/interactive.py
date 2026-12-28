@@ -22,6 +22,7 @@ import logging
 import os
 import signal
 import time
+import weakref
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -80,10 +81,10 @@ class ShellHandle:
         self._write_fn = write_fn
         self._closed = False
 
-    def write(self, data: bytes) -> None:
+    async def write(self, data: bytes) -> None:
         if self._closed:
             raise SessionError("Session is closed.")
-        self._write_fn(data)
+        await self._write_fn(data)
 
     async def close(self) -> None:
         if self._closed:
@@ -163,12 +164,31 @@ async def _spawn_shell(project_root: str) -> ShellHandle:
             queue.put_nowait(None)
 
     pump_task = asyncio.create_task(pump())
+    os.set_blocking(master_fd, False)
+    write_lock = asyncio.Lock()
 
-    def write_fn(data: bytes) -> None:
-        try:
-            os.write(master_fd, data)
-        except (OSError, ValueError) as exc:
-            raise SessionError(f"Shell is no longer writable: {exc}") from exc
+    async def write_fn(data: bytes) -> None:
+        async with write_lock:
+            view = memoryview(data)
+            loop = asyncio.get_running_loop()
+            while view:
+                try:
+                    written = os.write(master_fd, view)
+                    if written <= 0:
+                        raise SessionError("Shell input made no forward progress.")
+                    view = view[written:]
+                except BlockingIOError:
+                    writable = loop.create_future()
+                    loop.add_writer(
+                        master_fd,
+                        lambda: None if writable.done() else writable.set_result(None),
+                    )
+                    try:
+                        await writable
+                    finally:
+                        loop.remove_writer(master_fd)
+                except (OSError, ValueError) as exc:
+                    raise SessionError(f"Shell is no longer writable: {exc}") from exc
 
     async def close_fn() -> None:
         try:
@@ -197,6 +217,7 @@ class InteractiveSession:
     closed: bool = False
     exit_reason: str = ""
     close_reason: str = ""
+    closed_monotonic: float | None = None
     cond: asyncio.Condition = field(default_factory=asyncio.Condition)
     pump_task: asyncio.Task[Any] | None = None
     watchdog_task: asyncio.Task[Any] | None = None
@@ -238,17 +259,29 @@ class InteractiveSession:
                 return
             self.closed = True
             self.exit_reason = reason
+            self.closed_monotonic = time.monotonic()
             self.cond.notify_all()
 
 
 _sessions: dict[str, InteractiveSession] = {}
+_session_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def _session_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _session_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _session_locks[loop] = lock
+    return lock
 
 
 def _purge_closed() -> None:
     now = time.monotonic()
     for session_id in list(_sessions):
         session = _sessions[session_id]
-        if session.closed and now - session.started_monotonic > CLOSED_PURGE_SECONDS:
+        closed_at = session.closed_monotonic
+        if session.closed and closed_at is not None and now - closed_at > CLOSED_PURGE_SECONDS:
             _sessions.pop(session_id, None)
 
 
@@ -292,64 +325,74 @@ async def _watchdog(session: InteractiveSession) -> None:
 async def create_session(project_id: str, approval_id: str | None = None) -> dict[str, Any]:
     from app.core.settings import get_setting
 
-    if get_setting("system.global_stop", False):
-        raise TerminalError(
-            "Global emergency stop is active. Resume execution in Security Center before opening sessions."
+    # Serialize capacity check, approval consumption, spawn, and registration.
+    # Emergency stop sets the global flag before waiting for this lock, so an
+    # in-flight spawn is closed immediately after it registers.
+    async with _session_lock():
+        if get_setting("system.global_stop", False):
+            raise TerminalError(
+                "Global emergency stop is active. Resume execution in Security Center before opening sessions."
+            )
+        try:
+            project = get_project(project_id)
+        except ProjectNotFoundError as exc:
+            raise SessionNotFoundError(f"Project not found: {project_id}") from exc
+
+        sandbox = terminal_service.detect_sandbox()
+        if not sandbox["available"]:
+            raise SandboxUnavailableError(sandbox["reason"])
+
+        _purge_closed()
+        if sum(1 for session in _sessions.values() if not session.closed) >= MAX_SESSIONS:
+            raise SessionLimitError(f"At most {MAX_SESSIONS} interactive sessions may be open at once.")
+
+        payload = build_interactive_approval_payload(project_id)
+        if not approval_id:
+            raise TerminalApprovalRequiredError(
+                "Interactive sessions require explicit approval. Create an approval with kind "
+                "'terminal_interactive' and payload {project_id}, approve it, then open the session "
+                "with approval_id."
+            )
+
+        try:
+            project_root = str(project_workspace_root(project["id"]))
+        except Exception as exc:
+            raise SessionError(f"Project workspace is unavailable: {exc}") from exc
+
+        # Do not consume an approval until capacity and all preflight checks pass.
+        try:
+            consume_approval(approval_id, APPROVAL_KIND, project_id, payload)
+        except ApprovalError as exc:
+            raise TerminalApprovalRequiredError(str(exc)) from exc
+
+        shell = await _spawn_shell(project_root)
+        session = InteractiveSession(
+            id=new_id(),
+            project_id=project_id,
+            project_root=project_root,
+            approval_id=approval_id,
+            created_at=utc_now(),
+            started_monotonic=time.monotonic(),
+            last_activity=time.monotonic(),
+            shell=shell,
         )
-    try:
-        project = get_project(project_id)
-    except ProjectNotFoundError as exc:
-        raise SessionNotFoundError(f"Project not found: {project_id}") from exc
+        _sessions[session.id] = session
+        session.pump_task = asyncio.create_task(_pump(session))
+        session.watchdog_task = asyncio.create_task(_watchdog(session))
 
-    sandbox = terminal_service.detect_sandbox()
-    if not sandbox["available"]:
-        raise SandboxUnavailableError(sandbox["reason"])
-
-    payload = build_interactive_approval_payload(project_id)
-    if not approval_id:
-        raise TerminalApprovalRequiredError(
-            "Interactive sessions require explicit approval. Create an approval with kind "
-            "'terminal_interactive' and payload {project_id}, approve it, then open the session "
-            "with approval_id."
-        )
-    try:
-        consume_approval(approval_id, APPROVAL_KIND, project_id, payload)
-    except ApprovalError as exc:
-        raise TerminalApprovalRequiredError(str(exc)) from exc
-
-    _purge_closed()
-    if sum(1 for session in _sessions.values() if not session.closed) >= MAX_SESSIONS:
-        raise SessionLimitError(f"At most {MAX_SESSIONS} interactive sessions may be open at once.")
-
-    try:
-        project_root = str(project_workspace_root(project["id"]))
-    except Exception as exc:
-        raise SessionError(f"Project workspace is unavailable: {exc}") from exc
-
-    shell = await _spawn_shell(project_root)
-    session = InteractiveSession(
-        id=new_id(),
-        project_id=project_id,
-        project_root=project_root,
-        approval_id=approval_id,
-        created_at=utc_now(),
-        started_monotonic=time.monotonic(),
-        last_activity=time.monotonic(),
-        shell=shell,
-    )
-    _sessions[session.id] = session
-    session.pump_task = asyncio.create_task(_pump(session))
-    session.watchdog_task = asyncio.create_task(_watchdog(session))
-
-    with get_connection() as connection:
-        record_audit(
-            connection,
-            "terminal.session.start",
-            session.id,
-            f"project={project_id} approval={approval_id} sandbox={SANDBOX_TOOL}",
-        )
-    return session.summary()
-
+        try:
+            with get_connection() as connection:
+                record_audit(
+                    connection,
+                    "terminal.session.start",
+                    session.id,
+                    f"project={project_id} approval={approval_id} sandbox={SANDBOX_TOOL}",
+                )
+        except Exception:
+            await close_session(session.id, reason="startup_error", internal=True)
+            _sessions.pop(session.id, None)
+            raise
+        return session.summary()
 
 def list_sessions(project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
@@ -381,7 +424,9 @@ async def send_input(session_id: str, data: str) -> dict[str, Any]:
     if len(data) > MAX_INPUT_CHARS:
         raise SessionError(f"Input exceeds {MAX_INPUT_CHARS} characters.")
     session.last_activity = time.monotonic()
-    session.shell.write(data.encode("utf-8"))
+    written = session.shell.write(data.encode("utf-8"))
+    if hasattr(written, "__await__"):
+        await written
     return session.summary()
 
 
@@ -415,23 +460,24 @@ def _session_for_internal(session_id: str) -> InteractiveSession:
     return session
 
 
-async def close_all_sessions() -> int:
+async def close_all_sessions(reason: str = "shutdown") -> int:
     """Best-effort close every open session without abandoning later sessions."""
     closed = 0
-    for session_id in list(_sessions):
-        session = _sessions.get(session_id)
-        if session is None or session.closed:
-            continue
-        try:
-            await close_session(session_id, reason="shutdown", internal=True)
-            closed += 1
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception(
-                "Interactive terminal session %s failed to close during runtime shutdown.",
-                session_id,
-            )
+    async with _session_lock():
+        for session_id in list(_sessions):
+            session = _sessions.get(session_id)
+            if session is None or session.closed:
+                continue
+            try:
+                await close_session(session_id, reason=reason, internal=True)
+                closed += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Interactive terminal session %s failed to close during runtime shutdown.",
+                    session_id,
+                )
     return closed
 
 
