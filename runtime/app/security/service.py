@@ -6,6 +6,7 @@ import os
 import platform
 import shutil
 import sqlite3
+import stat
 import sys
 from typing import Any
 
@@ -209,6 +210,21 @@ def get_diagnostics() -> dict[str, Any]:
         add("data_dir_writable", False, f"Data directory is not writable: {exc}")
     if writable:
         add("data_dir_writable", True, "Data directory is writable.")
+
+    if os.name == "nt":
+        add("local_data_permissions", True, "Windows file access is governed by the current user profile ACL.")
+    else:
+        try:
+            data_mode = stat.S_IMODE(data_dir.stat().st_mode)
+            database_mode = stat.S_IMODE(database_path.stat().st_mode)
+            private = (data_mode & 0o077) == 0 and (database_mode & 0o077) == 0
+            add(
+                "local_data_permissions",
+                private,
+                f"Data directory mode {data_mode:04o}; database mode {database_mode:04o}; expected 0700/0600.",
+            )
+        except OSError as exc:
+            add("local_data_permissions", False, f"Could not verify private data permissions: {exc}")
 
     sqlite_version = sqlite3.sqlite_version
     fts5 = False
