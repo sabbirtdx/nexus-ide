@@ -506,3 +506,39 @@ def test_mcp_configuration_change_invalidates_discovered_tools(
     )
     assert stale_call.status_code == 400
     assert "No tools are discovered" in stale_call.json()["detail"]
+
+
+def test_mcp_http_response_size_is_bounded() -> None:
+    from app.mcp.service import MAX_HTTP_RESPONSE_BYTES
+
+    async def exercise() -> None:
+        transport = httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200,
+                content=b"x" * (MAX_HTTP_RESPONSE_BYTES + 1),
+                headers={"content-type": "application/json"},
+            )
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(McpConnectionError, match="response exceeded"):
+                await _http_post(
+                    client,
+                    "https://mcp.example.test/mcp",
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+                )
+
+    asyncio.run(exercise())
+
+
+def test_mcp_oversized_tool_schemas_are_ignored() -> None:
+    from app.mcp.service import MAX_TOOL_SCHEMA_BYTES, _absorb_tools
+
+    tools: list[dict[str, Any]] = []
+    _absorb_tools(
+        tools,
+        [
+            {"name": "safe", "inputSchema": {"type": "object"}},
+            {"name": "oversized", "inputSchema": {"description": "x" * MAX_TOOL_SCHEMA_BYTES}},
+        ],
+    )
+    assert [tool["name"] for tool in tools] == ["safe"]
