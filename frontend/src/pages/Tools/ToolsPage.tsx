@@ -152,6 +152,11 @@ export default function ToolsPage() {
   async function addPermission(event: FormEvent) {
     event.preventDefault()
     if (!subjectId || !toolName) return
+    const selectedTool = toolsData?.tools.find(tool => tool.id === toolName)
+    if (permission === 'allow' && selectedTool && !selectedTool.implemented) {
+      setError('This tool is not implemented and cannot be granted. Choose a deny override or an implemented tool.')
+      return
+    }
     setPermBusy(true)
     setError('')
     setNotice('')
@@ -322,8 +327,8 @@ export default function ToolsPage() {
                 <span>Tool</span>
                 <select className="select" value={toolName} onChange={event => setToolName(event.target.value)}>
                   {(toolsData?.tools ?? []).map(tool => (
-                    <option key={tool.id} value={tool.id}>
-                      {tool.id} {tool.implemented ? '' : '(not implemented)'}
+                    <option key={tool.id} value={tool.id} disabled={permission === 'allow' && !tool.implemented}>
+                      {tool.id} {tool.implemented ? '' : '(not implemented — deny only)'}
                     </option>
                   ))}
                 </select>
@@ -336,7 +341,11 @@ export default function ToolsPage() {
                 </select>
               </label>
               <div className="form-actions span-4">
-                <button className="primary-button" type="submit" disabled={permBusy || !subjectId || !toolName}>
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={permBusy || !subjectId || !toolName || (permission === 'allow' && Boolean(toolsData?.tools.find(tool => tool.id === toolName && !tool.implemented)))}
+                >
                   {permBusy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} Save override
                 </button>
               </div>
