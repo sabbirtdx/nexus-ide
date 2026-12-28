@@ -11,6 +11,8 @@ import hmac
 import os
 import stat
 import uuid
+import threading
+from functools import wraps
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -20,6 +22,17 @@ class UnsafeFilesystemPath(OSError):
 
 class FileConflict(OSError):
     pass
+
+
+_MUTATION_LOCK = threading.RLock()
+
+
+def _serialize_mutation(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _MUTATION_LOCK:
+            return function(*args, **kwargs)
+    return wrapped
 
 def _flags_directory() -> int:
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -84,6 +97,7 @@ def read_file(root: Path, parts: list[str], limit: int) -> bytes:
         finally:
             os.close(handle)
 
+@_serialize_mutation
 def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str | None, *, create_parents: bool = False) -> tuple[bool, str]:
     digest = hashlib.sha256(data).hexdigest()
     with parent_handle(root, parts, create=create_parents) as (fd, name, parent):
@@ -151,6 +165,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
         finally:
             pass
 
+@_serialize_mutation
 def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
     with parent_handle(root, parts) as (fd, name, parent):
         if fd is None:
@@ -186,6 +201,7 @@ def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
         finally:
             os.close(handle)
 
+@_serialize_mutation
 def rename_file(root: Path, source_parts: list[str], destination_parts: list[str], expected_sha256: str) -> str:
     data = read_file(root, source_parts, 1_048_576)
     digest = hashlib.sha256(data).hexdigest()
