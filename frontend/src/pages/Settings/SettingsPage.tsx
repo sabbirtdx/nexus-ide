@@ -242,14 +242,24 @@ export default function SettingsPage({
   async function saveSettings(event: FormEvent) {
     event.preventDefault()
     if (settingsBusy) return
+    const intervalHours = Number(settingsForm.interval_hours)
+    const retentionCount = Number(settingsForm.retention_count)
+    if (!Number.isInteger(intervalHours) || intervalHours < 1 || intervalHours > 168) {
+      setSettingsError('Backup interval must be a whole number between 1 and 168 hours.')
+      return
+    }
+    if (!Number.isInteger(retentionCount) || retentionCount < 1 || retentionCount > 50) {
+      setSettingsError('Backup retention must be a whole number between 1 and 50 archives.')
+      return
+    }
     setSettingsBusy(true)
     setSettingsError('')
     setError('')
     try {
       await api.put<BackupSettings>('/backups/settings', {
         auto_enabled: settingsForm.auto_enabled,
-        interval_hours: Number(settingsForm.interval_hours),
-        retention_count: Number(settingsForm.retention_count),
+        interval_hours: intervalHours,
+        retention_count: retentionCount,
       })
       setSettingsDirty(false)
       setNotice('Backup settings saved.')
