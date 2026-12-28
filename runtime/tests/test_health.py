@@ -34,7 +34,7 @@ def test_runtime_status_is_local_and_does_not_expose_secrets(client: TestClient)
     assert body["mode"] == "local"
     assert body["host"] == "127.0.0.1"
     assert isinstance(body["uptime_seconds"], (int, float))
-    assert body["recovered"] == {"runs": 0, "workflow_runs": 0}
+    assert body["recovered"] == {"runs": 0, "workflow_runs": 0, "backups": 0}
     assert "api_key" not in body
     assert "token" not in body
 
