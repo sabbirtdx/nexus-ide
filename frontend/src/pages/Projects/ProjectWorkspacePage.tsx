@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, File, Folder, RefreshCw, Save, RotateCcw } from 'lucide-react'
+import GitInspectionPanel from './GitInspectionPanel'
 import {
   getProject,
   listProjectFiles,
@@ -140,6 +141,8 @@ export default function ProjectWorkspacePage() {
       </div>
 
       {error && <div className="project-error" role="alert"><strong>Workspace unavailable</strong><span>{error}</span><small>Check that the local runtime is running and the project workspace still exists.</small></div>}
+
+      {project && <GitInspectionPanel projectId={project.id} />}
 
       <div className="workspace-browser">
         <aside className="file-explorer">
