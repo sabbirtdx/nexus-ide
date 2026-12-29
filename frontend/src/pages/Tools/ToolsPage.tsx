@@ -118,16 +118,21 @@ export default function ToolsPage() {
   async function loadAll() {
     setLoading(true)
     try {
-      const [toolsResult, mcpResult, rolesResult] = await Promise.all([
+      const [toolsResult, mcpResult, rolesResult] = await Promise.allSettled([
         api.get<ToolsData>('/tools'),
         api.get<McpData>('/mcp'),
         api.get<RoleItem[]>('/agents/roles'),
       ])
-      setToolsData(toolsResult)
-      setMcp(mcpResult)
-      setRoles(rolesResult)
-      setToolName(current => current || toolsResult.tools.find(tool => tool.implemented)?.id || '')
-      setSubjectId(current => current || rolesResult[0]?.id || '')
+      if (toolsResult.status === 'rejected') throw toolsResult.reason
+      if (mcpResult.status === 'rejected') throw mcpResult.reason
+      setToolsData(toolsResult.value)
+      setMcp(mcpResult.value)
+      const availableRoles = rolesResult.status === 'fulfilled' && Array.isArray(rolesResult.value)
+        ? rolesResult.value
+        : []
+      setRoles(availableRoles)
+      setToolName(current => current || toolsResult.value.tools.find(tool => tool.implemented)?.id || '')
+      if (availableRoles.length > 0) setSubjectId(current => current || availableRoles[0].id)
       setError('')
     } catch (reason) {
       setError(errorText(reason, 'Could not load tools and MCP configuration.'))
