@@ -136,3 +136,16 @@ The capability branch now includes a Windows-specific ACL enforcement path for t
 The Windows vault ACL job passed in [GitHub Actions run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). The same run passed Linux runtime tests, frontend tests/build, one-command setup smoke, Playwright browser E2E, LAN-boundary/ownership verification, and portable Linux bundle smoke.
 
 The verified scope is limited to the credential-vault directory and key file on the Windows CI runner. It does not establish Windows ACL hardening for project workspace files, encrypt the SQLite database/workspaces, or replace a physical Windows-device installation test.
+
+
+## Follow-up verification — Windows SQLite database ACLs (2026-12-29)
+
+The Windows DACL helper is now also used by the SQLite connection layer:
+
+- The local data directory receives a protected DACL before SQLite can create the database or journal/WAL sidecars.
+- Existing database files are checked for reparse points and secured before SQLite opens them.
+- The database file DACL is verified again after connection; ACL failures stop database access rather than falling back to permissive access.
+- The DACL policy grants full control to the current user, LocalSystem, and local Administrators. This is access control, not SQLCipher/database encryption.
+- A Windows regression test creates and reopens a SQLite database through the normal connection helper.
+
+**Verification:** Windows ACL tests, including the SQLite database test, passed in [CI run #660](https://github.com/sabbirtdx/nexus-ide/actions/runs/52519257890). All six jobs in that run passed. This does not encrypt SQLite pages, establish workspace-file ACL protection, or replace a physical Windows-device test.
