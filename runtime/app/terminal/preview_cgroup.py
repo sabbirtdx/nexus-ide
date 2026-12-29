@@ -112,6 +112,38 @@ def configure_preview_cgroup(
     return child
 
 
+
+def attach_process_to_preview_cgroup(
+    cgroup_path: str | os.PathLike[str],
+    pid: int,
+) -> None:
+    """Move one already-started process into a verified NEXUS preview cgroup.
+
+    The caller must start the process in a stopped state (or use an equivalent
+    exec gate) and call this before allowing untrusted project code to run.
+    This helper never signals, starts, or kills the process.
+    """
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        raise PreviewCgroupError("A valid non-init process ID is required.")
+    path = Path(cgroup_path)
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise PreviewCgroupError("Preview cgroup does not exist.") from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise PreviewCgroupError("Preview cgroup path must be a real directory.")
+    if not re.fullmatch(r"nexus-preview-[a-f0-9]{32}", path.name):
+        raise PreviewCgroupError("Refusing to attach a process to an unknown cgroup.")
+    if not (path / "cpu.max").is_file() or not (path / "memory.max").is_file() or not (path / "pids.max").is_file():
+        raise PreviewCgroupError("Preview resource limits are not configured.")
+    try:
+        (path / "cgroup.procs").write_text(str(pid), encoding="ascii")
+        members = (path / "cgroup.procs").read_text(encoding="ascii").split()
+    except OSError as exc:
+        raise PreviewCgroupError("Could not attach process to preview cgroup.") from exc
+    if str(pid) not in members:
+        raise PreviewCgroupError("Kernel did not confirm process membership.")
+
 def remove_empty_preview_cgroup(cgroup_path: str | os.PathLike[str]) -> None:
     """Remove an empty preview cgroup; never kills or migrates processes."""
     path = Path(cgroup_path)
