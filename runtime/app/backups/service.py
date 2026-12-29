@@ -25,6 +25,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.settings import get_setting, set_setting
 from app.core.utils import json_dumps, json_loads, new_id, redact_text, truncate, utc_now
+from app.core.windows_acl import is_reparse_point, secure_directory, secure_file, WindowsACLUnavailable
 from app.database.connection import (
     get_connection,
     get_data_dir,
@@ -69,6 +70,12 @@ def _backups_dir() -> Path:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         os.chmod(path, 0o700)
+    else:
+        try:
+            secure_directory(path.parent)
+            secure_directory(path)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows backup directory ACL could not be secured.") from exc
     return path
 
 
@@ -76,6 +83,13 @@ def _backup_path(filename: str) -> Path:
     candidate = (_backups_dir() / Path(filename).name).resolve()
     if candidate.parent != _backups_dir().resolve():
         raise BackupError("Invalid backup filename.")
+    if is_reparse_point(candidate):
+        raise BackupError("Backup files cannot be symbolic links or reparse points.")
+    if os.name == "nt" and candidate.exists():
+        try:
+            secure_file(candidate)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows backup file ACL could not be secured.") from exc
     return candidate
 
 
@@ -414,6 +428,8 @@ def create_backup(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_target, target)
+        if os.name == "nt":
+            secure_file(target)
         summary = _manifest_summary(manifest)
         with get_connection() as connection:
             connection.execute(
