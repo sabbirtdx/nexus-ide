@@ -96,3 +96,16 @@ manifests on branch `local-foundation`.
 - **Packaging:** the portable bundle is not a native installer and requires
   Python 3.11+ plus first-run pip network access; native Tauri/desktop
   installers are not built.
+
+
+## Follow-up verification — credential-vault key path (2026-12-29)
+
+The capability-completion branch adds defense-in-depth to the AES-GCM credential vault:
+
+- The vault key reader rejects symbolic links and non-regular files. It uses `O_NOFOLLOW` where available and validates the opened file descriptor with `fstat`.
+- POSIX vault data directories are set to owner-only `0700`; vault key files are set to owner-read/write `0600`, including existing key files.
+- New key files are created exclusively (`O_EXCL`), written and flushed, then `fsync` is called. A concurrent creator is handled by reopening and validating the existing key.
+- Read-only key lookup does not create a missing key.
+- Five regression tests were added in `runtime/tests/test_vault_key_security.py`; runtime CI passed in run [#626](https://github.com/sabbirtdx/nexus-ide/actions/runs/52513592558).
+
+**Platform and data-at-rest limits:** POSIX mode enforcement is not Windows ACL enforcement; Windows ACL behavior remains unimplemented/unverified. SQLite and workspace contents are not encrypted by this change. The SQLite data directory and database file are restricted to owner-only POSIX permissions by the connection layer, but this is access control, not encryption. Full database/workspace encryption remains not implemented.
