@@ -25,7 +25,6 @@ APPROVAL_KINDS: dict[str, str] = {
     "credential_delete": "Delete a stored integration credential from the local vault.",
     "github_write": "Create or update GitHub repository content (branch, file commit, or pull request).",
     "git_write": "Create a local Git commit or remote push from an exact, reviewed snapshot.",
-    "preview_server_start": "Start a project development server in the loopback-only preview sandbox.",
     "plugin_install": "Install a plugin from the local marketplace catalog.",
 }
 
