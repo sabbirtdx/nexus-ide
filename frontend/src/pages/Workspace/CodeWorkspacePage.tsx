@@ -570,6 +570,7 @@ export default function CodeWorkspacePage() {
     if (initialFileRequestRef.current === requestKey) return
     initialFileRequestRef.current = requestKey
     void loadFile(queryFile)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryFile, projectId])
 
   function openEntry(entry: Entry) {
