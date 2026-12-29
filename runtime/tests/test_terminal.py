@@ -72,6 +72,15 @@ def test_terminal_status_reports_blocked_without_host_fallback(
     assert body["capabilities"]["streaming_output"] is False
     assert "bubblewrap" in body["blocked_reason"]
 
+    resource_safety = body["resource_safety"]
+    assert resource_safety["hard_cpu_limit"] is False
+    assert resource_safety["hard_memory_limit"] is False
+    assert resource_safety["hard_pid_limit"] is False
+    assert resource_safety["status"] == "bounded_execution_only"
+    assert resource_safety["command_timeout_seconds"] == 300
+    assert resource_safety["command_output_limit_chars"] == 200_000
+    assert resource_safety["host_shell_fallback"] is False
+
     resource_controls = body["resource_controls"]
     assert resource_controls["required_controllers"] == ["cpu", "memory", "pids"]
     assert resource_controls["delegation_verified"] is False
