@@ -28,7 +28,7 @@ function installFetchMock() {
       const path = url.pathname.replace('/api/v1', '')
       if (path === '/projects/p1/files/preview/index.html') {
         return Promise.resolve(
-          new Response('<!doctype html><html><head><title>Demo</title><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body><p>Preview body</p><script>window.parent.__pwned = true</script><a href="https://evil.example">external</a><iframe src="https://evil.example"></iframe><form action="https://evil.example"></form></body></html>', {
+          new Response('<!doctype html><html><head><title>Demo</title><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body onload="window.parent.__pwned=true"><p>Preview body</p><img src="x" onerror="window.parent.__pwned=true"><script>window.parent.__pwned = true</script><a href="https://evil.example" ping="https://evil.example/ping">external</a><iframe srcdoc="<script>parent.pwned=true</script>" src="https://evil.example"></iframe><form action="https://evil.example"></form></body></html>', {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           }),
@@ -292,6 +292,10 @@ describe('CodeWorkspacePage sandboxed preview', () => {
         expect(text).not.toContain('href="https://evil.example"')
         expect(text).not.toContain('<iframe')
         expect(text).not.toContain('<form')
+        expect(text).not.toContain('onload=')
+        expect(text).not.toContain('onerror=')
+        expect(text).not.toContain('ping=')
+        expect(text).not.toContain('srcdoc=')
       }
     } finally {
       objectUrls.restore()
