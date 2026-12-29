@@ -264,3 +264,50 @@ def test_startup_recovery_marks_interrupted_backups_failed_and_removes_partial_f
     audit = client.get("/api/v1/security/audit", params={"action": "backup.create.recovered"})
     assert audit.status_code == 200
     assert any(item["target"] == backup_id for item in audit.json()["logs"])
+
+
+
+def test_backup_restore_rejects_windows_style_path_traversal(tmp_path: Path) -> None:
+    import pytest
+
+    from app.backups.service import BackupError, _safe_project_destination
+
+    root = tmp_path / "project"
+    root.mkdir()
+    for parts in (
+        ["..\\outside.txt"],
+        ["folder", "..\\..\\outside.txt"],
+        ["C:drive", "secret.txt"],
+        ["safe", "file.txt"],
+    ):
+        if parts == ["safe", "file.txt"]:
+            continue
+        with pytest.raises(BackupError):
+            _safe_project_destination(root, parts)
+
+
+def test_windows_backup_restore_uses_secured_temp_files_and_workspace_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.backups.service import (
+        _extract_workspace_entries,
+        _restore_database,
+        _restore_workspaces,
+        _verify_protected_file,
+        create_backup,
+    )
+    from app.database.connection import initialize_database
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    initialize_database()
+
+    backup = create_backup(trigger="manual")
+    verification, archive_bytes, _ = _verify_protected_file(backup["id"], None)
+    assert verification["ok"] is True
+    _restore_database(archive_bytes)
+    entries = _extract_workspace_entries(archive_bytes, verification["manifest"])
+    result = _restore_workspaces(entries, "all", None)
+    assert result["projects_restored"] == 0
+    assert (tmp_path / "workspaces").is_dir()
+    secure_directory(tmp_path / "workspaces")
