@@ -2,19 +2,20 @@
 
 Evidence recorded on the active branch `local-foundation` (2026-12-25–27). Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
 
-## Evidence summary (this host: Android/Termux, Python 3.14, Node 24)
+## Evidence summary (latest GitHub Actions run #484, 2026-12-29)
 
-| Suite | Result | Command |
+| Suite | Result | Evidence |
 |---|---|---|
-| Backend pytest | **188 passed + 8 skipped / 33 test modules** on this host; **196 passed** in Linux CI with real bubblewrap (run 52107020206) | `cd runtime && .venv/bin/python -m pytest -q` (CI sets `NEXUS_REQUIRE_BWRAP_TESTS=1`) |
-| Frontend Vitest | **74 passed / 10 test files** | `cd frontend && node node_modules/vitest/vitest.mjs run` |
-| TypeScript | clean | `cd frontend && node node_modules/typescript/bin/tsc -b` |
-| Production build | clean | `cd frontend && node node_modules/vite/bin/vite.js build` (2283 modules) |
-| Browser E2E (Playwright) | **26/26 passed in GitHub Actions run 52107020206** | CI `e2e` job (ubuntu-latest, Chromium, report/screenshots/traces uploaded as `playwright-artifacts`); not runnable on this host (`Unsupported platform: android`) |
-| Real bubblewrap sandbox (Linux CI) | **8/8 bwrap tests passed inside the 196-test run in GitHub Actions run 52107020206** (requirement gate, status, scoped writes/host-path hiding, env clearing, network + PID isolation, 1 s timeout, plus **2 real interactive PTY tests**: TTY input/output + project-scoped write/host isolation, natural exit + SSE close event) | CI `runtime` job (`Prepare bubblewrap sandbox` + `NEXUS_REQUIRE_BWRAP_TESTS=1`) |
-| Live LAN-IP remote verification (single host) | **79/79 checks passed** via `scripts/verify-lan.py` over `http://192.0.0.4:8788` on 2026-12-27 (tokens, roles/sessions, admin-only gates, redaction, owner-scoped projects/workspace/memory/chats/workflows/approvals/usage/budgets, CORS, SPA CSP, security headers); same script **79/79 in Linux CI run 52107020206**; earlier manual boundary run 22/22 — two physical devices still unverified | disposable remote-mode runtime + `scripts/verify-lan.py` (also run in CI `e2e` job) |
-| Live GitHub read-only verification | **11/11 checks passed** against api.github.com (connect/profile, 5-repo listing, connection test, masked overview; token never echoed or logged) — writes remain mock-tested | temporary loopback runtime with `gh auth token` supplied via env only |
-| Dependency / security audit | `npm audit` (prod + full) **0 vulnerabilities**; `pip-audit --local` **no known vulnerabilities**; tracked-secret scan clean | `docs/SECURITY-AUDIT.md` |
+| Backend pytest | **245 passed, 1 warning** | CI #484 — `Local runtime tests` job; Python 3.12; real bubblewrap required by CI |
+| Frontend Vitest | **74 passed / 10 test files** | CI #484 — `Frontend typecheck and production build` job |
+| TypeScript + production build | **Passed** | CI #484 — `npm run build` |
+| Browser E2E (Playwright) | **26/26 passed** | CI #484 — Chromium against the built SPA and local runtime |
+| Remote LAN boundary verification | **79/79 passed** | CI #484 — `scripts/verify-lan.py` against a remote-mode runtime on the runner LAN address |
+| Portable Linux bundle | **Build + clean-extraction smoke test passed** | CI #484 — uploaded as the `nexus-ide-portable` workflow artifact |
+
+Run: https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363
+
+These are automated Linux CI results. They do not establish that every UI control, external provider, third-party MCP server, GitHub write, Android/Termux installation, or two-physical-device workflow has been live-tested. The current Termux device-specific limits and unverified integrations are listed below.
 
 Route smoke tests render the top-level routes against a mocked API (jsdom); they are unit-level, not real-browser tests.
 
