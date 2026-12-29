@@ -239,3 +239,22 @@ jobs:
           path: dist-portable/nexus-ide-portable-*.tar.gz
           if-no-files-found: error
           retention-days: 14
+
+
+  windows-acl:
+    name: Windows vault ACL security tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Verify Windows vault DACL enforcement
+        run: python -m pytest tests/test_windows_acl.py tests/test_vault_key_security.py -q
