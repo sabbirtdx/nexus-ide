@@ -4,6 +4,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
+from app.router.service import evaluate_candidate
 
 from .conftest import (
     configure_mock_provider,
@@ -316,3 +317,105 @@ def test_free_mode_rejects_unknown_or_paid_provider_even_after_opt_in(client: Te
 def test_free_mode_rejects_invalid_mode_value(client: TestClient) -> None:
     response = client.post("/api/v1/router/select", json={"mode": "unlimited"})
     assert response.status_code == 422
+
+
+def test_free_mode_allows_only_verified_zero_cost_models_from_free_tier_providers() -> None:
+    provider = {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 100,
+            "priority": 100,
+            "default_model": "",
+        },
+    }
+    requirement = {"task_type": "coding", "required_context": 0, "requires_tools": False}
+    settings = {
+        "allowed_models": None,
+        "blocked_models": [],
+        "local_first": True,
+        "preferred_providers": [],
+        "require_tested_providers": False,
+    }
+
+    free_model = {
+        "id": "example/free-model",
+        "name": "Free model",
+        "capabilities": ["coding"],
+        "context_window": 8192,
+        "pricing": {
+            "prompt_per_million_usd": 0,
+            "completion_per_million_usd": 0,
+        },
+    }
+    selected, reason = evaluate_candidate(provider, free_model, requirement, settings, mode="free")
+    assert selected is not None, reason
+    assert selected["model"] == "example/free-model"
+
+    paid_model = {
+        **free_model,
+        "id": "example/paid-model",
+        "pricing": {
+            "prompt_per_million_usd": 0.15,
+            "completion_per_million_usd": 0.60,
+        },
+    }
+    selected, reason = evaluate_candidate(provider, paid_model, requirement, settings, mode="free")
+    assert selected is None
+    assert "zero-cost" in reason
+
+    unknown_price_model = {**free_model, "pricing": None}
+    selected, reason = evaluate_candidate(
+        provider, unknown_price_model, requirement, settings, mode="free"
+    )
+    assert selected is None
+    assert "verified zero-cost pricing" in reason
+
+
+def test_free_mode_does_not_require_paid_opt_in_for_verified_free_tier_model() -> None:
+    provider = {
+        "id": "groq",
+        "name": "Groq",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 100,
+            "priority": 100,
+            "default_model": "",
+        },
+    }
+    model = {
+        "id": "example/free-model",
+        "name": "Free model",
+        "capabilities": ["chat"],
+        "context_window": 8192,
+        "pricing": {
+            "prompt_per_million_usd": 0,
+            "completion_per_million_usd": 0,
+        },
+    }
+    settings = {
+        "allowed_models": None,
+        "blocked_models": [],
+        "local_first": True,
+        "preferred_providers": [],
+        "require_tested_providers": False,
+    }
+    selected, reason = evaluate_candidate(
+        provider,
+        model,
+        {"task_type": "general", "required_context": 0, "requires_tools": False},
+        settings,
+        mode="free",
+    )
+    assert selected is not None, reason
