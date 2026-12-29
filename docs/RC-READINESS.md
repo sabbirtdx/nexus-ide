@@ -97,3 +97,15 @@ Latest full CI for the current capability-completion branch: [run #660](https://
 - Local runtime tests, frontend type/build, one-command local setup, Playwright E2E, LAN boundary/ownership checks, and portable Linux bundle smoke all passed.
 
 **Updated scope:** Windows vault and SQLite file access-control policy is CI-verified. This does not mean SQLite contents are encrypted. SQLCipher, workspace-content encryption, comprehensive Windows workspace ACLs, physical Windows installation, physical Termux verification, two-device LAN testing, and live third-party integrations remain separate gates. This CI result alone is not a production GA release decision.
+
+
+## Windows local-data ACL update — 2026-12-29
+
+[CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272) passed all six jobs. Windows ACL tests now cover:
+
+- Vault directory/key file.
+- SQLite data directory, database file, and pre-existing WAL/SHM/journal sidecars.
+- Workspace root, project root, traversed directories, and accessed files.
+- Backup directory and backup archives, including reparse-point rejection.
+
+The policy fails closed and grants full access only to the current user, LocalSystem, and local Administrators. This is OS-level access control, not content encryption. SQLCipher, workspace encryption, physical Windows-device verification, Termux verification, and two-device LAN testing remain open release gates.
