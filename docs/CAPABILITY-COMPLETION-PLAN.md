@@ -19,22 +19,26 @@ Base: `main` at `1c8ab5eb3af60360216711e15d76ed8651f63e51`
 **Implemented on this branch; CI verified.**
 
 - Added a bounded agent tool-call loop with a maximum of four tool calls per agent run.
-- Agents can request only permission-checked, read-only tools: workspace listing, file reading, workspace search, and project-memory search.
+- Agents can request only permission-checked, read-only tools: workspace listing, file reading, workspace search, project-memory search, local Git status, local branches, and staged/unstaged diffs.
 - Project ownership is checked before accessing workspace or memory data.
 - Tool results are bounded and secret-redacted; audit entries record tool identity and outcome without recording arguments or file contents.
 - Global Emergency Stop blocks tool execution.
 - File writes remain reviewable proposals; terminal and MCP actions are not exposed to the autonomous loop.
-- Regression coverage includes successful read-tool round-trip and rejection of terminal execution requests.
+- Regression coverage includes successful workspace/Git read-tool round-trips, secret-path diff exclusions, project ownership, and rejection of terminal execution requests.
 
-CI run #525 passed: 247 backend tests, 75 frontend tests, 26 browser E2E tests, 79 remote-boundary checks, one-command setup smoke, frontend production build, and portable Linux bundle smoke.
+CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 79 remote-boundary checks, one-command setup smoke, frontend production build, and portable Linux bundle smoke.
 
 ## Remaining implementation phases
 
-### Phase 2 — Git tools and approval-bound Git writes
+### Phase 2 — Local Git inspection and approval-bound Git writes
 
-- Implement safe Git status, branch, and diff inspection inside the selected project.
-- Use fixed argument arrays and a validated project working directory; never interpolate user input into a shell command.
-- Implement commit and push as separate, explicit actions. Approval payloads must bind the project, exact staged diff hash, commit message, remote, and target branch.
+**Read-only inspection implemented on this branch; commit/push remain pending.**
+
+- Implemented project-scoped Git status, local branch listing, and staged/unstaged diff inspection.
+- Uses fixed argument arrays (no shell), project ownership checks, timeouts, bounded output, and disables external diff/textconv/fsmonitor.
+- Git diffs exclude common secret/config paths and ignored build directories; untracked files are shown as paths only, never read into the diff.
+- Project Workspace includes the local Git inspection panel. Specialist agents may use the same permission-checked Git read tools.
+- Remaining: commit and push as separate, explicit actions. Approval payloads must bind the project, exact staged diff/tree hash, commit message, remote, and target branch.
 - Do not store Git credentials in project files or expose credentials embedded in remote URLs. Use the user's configured Git credential helper or an explicitly configured secret provider.
 - No background or automatic commit/push. Add cancellation, timeouts, audit events, and tests using isolated temporary repositories.
 
