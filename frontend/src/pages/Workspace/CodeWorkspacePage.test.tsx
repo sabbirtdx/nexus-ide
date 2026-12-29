@@ -28,7 +28,7 @@ function installFetchMock() {
       const path = url.pathname.replace('/api/v1', '')
       if (path === '/projects/p1/files/preview/index.html') {
         return Promise.resolve(
-          new Response('<!doctype html><html><head><title>Demo</title></head><body><p>Preview body</p><script>window.parent.__pwned = true</script></body></html>', {
+          new Response('<!doctype html><html><head><title>Demo</title><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body><p>Preview body</p><script>window.parent.__pwned = true</script><a href="https://evil.example">external</a><iframe src="https://evil.example"></iframe><form action="https://evil.example"></form></body></html>', {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           }),
@@ -284,8 +284,14 @@ describe('CodeWorkspacePage sandboxed preview', () => {
         const text = await blob.text()
         expect(text).toContain('http-equiv="Content-Security-Policy"')
         expect(text).toContain("default-src 'none'")
+        expect(text).toContain("navigate-to 'none'")
         expect(text).toContain('<title>Demo</title>')
         expect(text).toContain('Preview body')
+        expect(text).not.toContain('<script')
+        expect(text).not.toContain('http-equiv="refresh"')
+        expect(text).not.toContain('href="https://evil.example"')
+        expect(text).not.toContain('<iframe')
+        expect(text).not.toContain('<form')
       }
     } finally {
       objectUrls.restore()
