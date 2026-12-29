@@ -63,3 +63,22 @@ Latest full automated verification: [GitHub Actions run #511](https://github.com
 
 Windows/macOS native installers are not claimed; the portable bundle is the
 current packaging artifact.
+
+
+## New verification evidence — 2026-12-29
+
+Latest capability-branch CI run: [GitHub Actions run #626](https://github.com/sabbirtdx/nexus-ide/actions/runs/52513592558), commit `d644c0183b78627c39911a63c7c5e10bf1fbd2fe`.
+
+- Frontend unit tests, type/build job: passed.
+- Local runtime tests: passed.
+- One-command local setup smoke: passed.
+- Playwright browser E2E test command: passed.
+- LAN-boundary / ownership-isolation verification step: passed.
+- Portable Linux bundle build and smoke test: passed.
+- The browser E2E job was still completing its post-job cleanup at the time this note was written; all test and verification steps in that job had completed successfully.
+
+### Credential-vault key-file hardening
+
+The capability branch now rejects symlink and non-regular vault key paths, uses no-follow open where supported, and enforces POSIX owner-only permissions (`0700` data directory, `0600` key file). Five regression tests were added and the runtime CI job passed. Windows ACL enforcement is not verified. This does not encrypt SQLite or workspace files.
+
+This CI run is automated Linux evidence. It does not establish a real Termux device test, Windows ACL verification, two-physical-device LAN verification, live provider/MCP tests, or production-release readiness.
