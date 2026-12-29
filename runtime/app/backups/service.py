@@ -429,29 +429,45 @@ def create_backup(
             "workspace_files": [],
         }
 
-        archive_buffer = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024, mode="w+b")
+        # Keep the temporary plaintext ZIP inside the already-protected backup
+        # directory. SpooledTemporaryFile may spill into a shared OS temp folder.
+        with tempfile.NamedTemporaryFile(
+            prefix=".nexus-archive-", suffix=".tmp", dir=backups_dir, delete=False
+        ) as temp_archive:
+            archive_temp_path = Path(temp_archive.name)
+        if os.name == "nt":
+            try:
+                secure_file(archive_temp_path)
+            except WindowsACLUnavailable as exc:
+                archive_temp_path.unlink(missing_ok=True)
+                raise BackupError("The Windows temporary backup archive ACL could not be secured.") from exc
+        else:
+            os.chmod(archive_temp_path, 0o600)
         try:
-            with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr(DB_ENTRY, db_bytes)
-                for path, arcname in workspace_files:
-                    try:
-                        raw = path.read_bytes()
-                    except OSError as exc:
-                        raise BackupError(f"Could not read workspace file during backup: {exc}") from exc
-                    archive.writestr(arcname, raw)
-                    manifest["workspace_files"].append(
-                        {"path": arcname, "size": len(raw), "sha256": _sha256_hex(raw)}
-                    )
-                if include_secrets:
-                    vault_key_path = get_data_dir() / "vault.key"
-                    if vault_key_path.exists():
-                        archive.writestr(VAULT_KEY_ENTRY, vault_key_path.read_bytes())
-                        manifest["vault_key_included"] = True
-                archive.writestr(MANIFEST_ENTRY, json_dumps(manifest))
-            archive_buffer.seek(0)
-            archive_bytes = archive_buffer.read()
+            with archive_temp_path.open("w+b") as archive_buffer:
+                with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                    archive.writestr(DB_ENTRY, db_bytes)
+                    for path, arcname in workspace_files:
+                        try:
+                            raw = path.read_bytes()
+                        except OSError as exc:
+                            raise BackupError(f"Could not read workspace file during backup: {exc}") from exc
+                        archive.writestr(arcname, raw)
+                        manifest["workspace_files"].append(
+                            {"path": arcname, "size": len(raw), "sha256": _sha256_hex(raw)}
+                        )
+                    if include_secrets:
+                        vault_key_path = get_data_dir() / "vault.key"
+                        if vault_key_path.exists():
+                            archive.writestr(VAULT_KEY_ENTRY, vault_key_path.read_bytes())
+                            manifest["vault_key_included"] = True
+                    archive.writestr(MANIFEST_ENTRY, json_dumps(manifest))
+                archive_buffer.flush()
+                os.fsync(archive_buffer.fileno())
+                archive_buffer.seek(0)
+                archive_bytes = archive_buffer.read()
         finally:
-            archive_buffer.close()
+            archive_temp_path.unlink(missing_ok=True)
 
         final_bytes = _encrypt_payload(archive_bytes, passphrase) if passphrase else archive_bytes
         digest = _sha256_hex(final_bytes)
