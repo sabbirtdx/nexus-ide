@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from app.approvals.service import ApprovalError, consume_approval
@@ -24,6 +25,8 @@ from app.workspace.service import project_workspace_root
 MAX_GIT_OUTPUT_BYTES = 128 * 1024
 MAX_COMMIT_DIFF_BYTES = 512 * 1024
 MAX_COMMIT_PATHS = 200
+GIT_PUSH_TIMEOUT_SECONDS = 60
+SUPPORTED_PUSH_HOSTS = {"github.com", "gitlab.com", "bitbucket.org"}
 MAX_STATUS_ENTRIES = 100
 GIT_COMMAND_TIMEOUT_SECONDS = 8
 
@@ -76,6 +79,7 @@ async def _git(
     limit: int = MAX_GIT_OUTPUT_BYTES,
     allow_global_config: bool = False,
     extra_env: dict[str, str] | None = None,
+    timeout: float = GIT_COMMAND_TIMEOUT_SECONDS,
 ) -> bytes:
     _, root = _validated_repo(project_id)
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -104,14 +108,14 @@ async def _git(
     stdout_task = asyncio.create_task(_read_bounded(process.stdout, limit))
     stderr_task = asyncio.create_task(_read_bounded(process.stderr, 4000))
     try:
-        await asyncio.wait_for(process.wait(), timeout=GIT_COMMAND_TIMEOUT_SECONDS)
+        await asyncio.wait_for(process.wait(), timeout=timeout)
         stdout, stderr = await asyncio.gather(stdout_task, stderr_task)
     except asyncio.TimeoutError as exc:
         if process.returncode is None:
             process.kill()
         await process.wait()
         await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
-        raise GitInspectionError("Git inspection exceeded the time limit.") from exc
+        raise GitInspectionError("Git command exceeded the time limit.") from exc
     except BaseException:
         if process.returncode is None:
             process.kill()
@@ -446,4 +450,140 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
         "committed_paths": payload["staged_paths"],
         "index_refreshed": index_refreshed,
         "note": "Committed locally only. No remote push or deployment was performed.",
+    }
+
+
+
+def _validate_push_url(url: str) -> str:
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").casefold()
+        port = parsed.port
+    except ValueError as exc:
+        raise GitInspectionError("The Git remote URL is invalid.") from exc
+    if (
+        parsed.scheme.casefold() != "https"
+        or host not in SUPPORTED_PUSH_HOSTS
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith("/")
+        or len([part for part in parsed.path.split("/") if part]) < 2
+        or any(token in parsed.path.casefold() for token in ("%2f", "%5c", "%2e"))
+    ):
+        raise GitInspectionError(
+            "Remote push is limited to credential-free HTTPS URLs on github.com, gitlab.com, or bitbucket.org."
+        )
+    return host
+
+
+async def git_remotes(project_id: str) -> dict[str, Any]:
+    project, _ = _validated_repo(project_id)
+    raw = await _git(project_id, "remote", limit=16 * 1024)
+    names = [line.strip() for line in raw.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    remotes: list[dict[str, str]] = []
+    for name in names[:20]:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
+            continue
+        try:
+            push_raw = await _git(project_id, "remote", "get-url", "--push", "--all", name, limit=4096)
+            urls = [line.strip() for line in push_raw.decode("utf-8", errors="replace").splitlines() if line.strip()]
+            if len(urls) != 1:
+                remotes.append({"name": name, "host": "", "push_supported": "false"})
+                continue
+            host = _validate_push_url(urls[0])
+            remotes.append({"name": name, "host": host, "push_supported": "true"})
+        except GitInspectionError:
+            remotes.append({"name": name, "host": "", "push_supported": "false"})
+    _audit(project_id, "remotes", f"count={len(remotes)}")
+    return {"project_id": project_id, "remotes": remotes, "read_only": True}
+
+
+async def _push_snapshot(project_id: str, remote: str) -> dict[str, Any]:
+    _validated_repo(project_id)
+    if not isinstance(remote, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", remote):
+        raise GitInspectionError("Remote name is invalid.")
+    branch = (await _git(project_id, "branch", "--show-current", limit=4096)).decode("utf-8", errors="replace").strip()
+    if not branch:
+        raise GitInspectionError("Push requires an attached local branch.")
+    head_sha = (await _git(project_id, "rev-parse", "--verify", "HEAD", limit=4096)).decode("ascii", errors="strict").strip()
+    push_raw = await _git(project_id, "remote", "get-url", "--push", "--all", remote, limit=4096)
+    urls = [line.strip() for line in push_raw.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    if len(urls) != 1:
+        raise GitInspectionError("A push remote must have exactly one configured push URL.")
+    push_url = urls[0]
+    host = _validate_push_url(push_url)
+    payload = {
+        "action": "push",
+        "project_id": project_id,
+        "remote": remote,
+        "remote_url_sha256": hashlib.sha256(push_url.encode("utf-8")).hexdigest(),
+        "host": host,
+        "branch": branch,
+        "head_sha": head_sha,
+        "refspec": f"refs/heads/{branch}:refs/heads/{branch}",
+        "force": False,
+    }
+    return payload
+
+
+async def git_push_preview(project_id: str, remote: str) -> dict[str, Any]:
+    project, _ = _validated_repo(project_id)
+    payload = await _push_snapshot(project_id, remote)
+    _audit(project_id, "push.preview", f"remote={remote} branch={payload['branch']} head={payload['head_sha'][:12]}")
+    return {
+        "project_id": project_id,
+        "project_name": project["name"],
+        "remote": remote,
+        "host": payload["host"],
+        "branch": payload["branch"],
+        "head_sha": payload["head_sha"],
+        "refspec": payload["refspec"],
+        "force": False,
+        "approval_kind": "git_write",
+        "approval_payload": payload,
+        "requires_approval": True,
+        "note": "Push sends only this branch to the selected HTTPS remote. Force push and tag push are disabled.",
+    }
+
+
+async def git_push(project_id: str, remote: str, approval_id: str | None) -> dict[str, Any]:
+    if get_setting("system.global_stop", False):
+        raise GitInspectionError("Global emergency stop is active; remote Git push is blocked.")
+    payload = await _push_snapshot(project_id, remote)
+    try:
+        consume_approval(approval_id, "git_write", project_id, payload)
+    except ApprovalError as exc:
+        raise GitApprovalRequiredError(str(exc)) from exc
+    if get_setting("system.global_stop", False):
+        raise GitInspectionError("Global emergency stop became active; the Git push was stopped.")
+    # Explicit non-force refspec: no tags, no mirror, no implicit configured push refspecs.
+    await _git(
+        project_id,
+        "-c", f"remote.{remote}.mirror=false",
+        "-c", "push.followTags=false",
+        "-c", "push.default=nothing",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "http.followRedirects=false",
+        "push",
+        "--porcelain",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        remote,
+        payload["refspec"],
+        limit=32 * 1024,
+        allow_global_config=True,
+        timeout=GIT_PUSH_TIMEOUT_SECONDS,
+    )
+    _audit(project_id, "push", f"remote={remote} branch={payload['branch']} head={payload['head_sha'][:12]}")
+    return {
+        "pushed": True,
+        "remote": remote,
+        "host": payload["host"],
+        "branch": payload["branch"],
+        "commit_sha": payload["head_sha"],
+        "force": False,
+        "note": "Only the approved branch was pushed. No tags, force update, or deployment was performed.",
     }
