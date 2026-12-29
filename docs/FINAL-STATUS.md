@@ -1,6 +1,6 @@
 # NEXUS IDE — Final Status & Live-Testing Instructions
 
-Evidence recorded on the active branch `local-foundation` (2026-12-25–27). Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
+Evidence captured on `local-foundation` (2026-12-25–29) and merged into the default `main` branch via PR #1 on 2026-12-29. Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
 
 ## Evidence summary (latest GitHub Actions run #484, 2026-12-29)
 
