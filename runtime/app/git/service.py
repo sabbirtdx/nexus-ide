@@ -6,25 +6,34 @@ writes are intentionally handled by a separate, approval-bound implementation.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import shutil
 import stat
 from pathlib import Path
 from typing import Any
 
+from app.approvals.service import ApprovalError, consume_approval
 from app.core.audit import record_audit
+from app.core.settings import get_setting
 from app.core.utils import redact_text, truncate
 from app.database.connection import get_connection
 from app.projects.service import ProjectNotFoundError, get_project
 from app.workspace.service import project_workspace_root
 
 MAX_GIT_OUTPUT_BYTES = 128 * 1024
+MAX_COMMIT_DIFF_BYTES = 512 * 1024
+MAX_COMMIT_PATHS = 200
 MAX_STATUS_ENTRIES = 100
 GIT_COMMAND_TIMEOUT_SECONDS = 8
 
 
 class GitInspectionError(Exception):
     """Raised when a project Git repository cannot be inspected safely."""
+
+
+class GitApprovalRequiredError(GitInspectionError):
+    """Raised when a local Git write lacks a matching one-time approval."""
 
 
 class GitNotRepositoryError(GitInspectionError):
@@ -61,17 +70,26 @@ def _validated_repo(project_id: str) -> tuple[dict[str, str], Path]:
     return project, root
 
 
-async def _git(project_id: str, *args: str, limit: int = MAX_GIT_OUTPUT_BYTES) -> bytes:
+async def _git(
+    project_id: str,
+    *args: str,
+    limit: int = MAX_GIT_OUTPUT_BYTES,
+    allow_global_config: bool = False,
+    extra_env: dict[str, str] | None = None,
+) -> bytes:
     _, root = _validated_repo(project_id)
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update({
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_PAGER": "cat",
         "GIT_ATTR_NOSYSTEM": "1",
     })
+    if not allow_global_config:
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+    if extra_env:
+        env.update(extra_env)
     try:
         process = await asyncio.create_subprocess_exec(
             "git", "-C", str(root), "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "diff.external=", *args,
@@ -223,4 +241,158 @@ async def git_diff(project_id: str, *, staged: bool = False) -> dict[str, Any]:
         "files_included": len(paths),
         "truncated": truncated,
         "note": "Secret/config paths and ignored build directories are excluded. Untracked files appear in Git status but are not included in this diff.",
+    }
+
+
+
+def _validate_commit_message(message: str) -> str:
+    if not isinstance(message, str):
+        raise GitInspectionError("Commit message must be text.")
+    cleaned = message.strip()
+    if not cleaned or len(cleaned) > 500 or "\x00" in cleaned:
+        raise GitInspectionError("Commit message must contain 1–500 characters and no NUL bytes.")
+    return cleaned
+
+
+def _index_sha256(root: Path) -> str:
+    index_path = root / ".git" / "index"
+    try:
+        info = index_path.lstat()
+    except FileNotFoundError as exc:
+        raise GitInspectionError("The Git index is missing; stage at least one file before committing.") from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
+        raise GitInspectionError("The Git index is not a supported regular file.")
+    return hashlib.sha256(index_path.read_bytes()).hexdigest()
+
+
+async def _commit_snapshot(project_id: str, message: str) -> tuple[dict[str, Any], bytes, Path]:
+    project, root = _validated_repo(project_id)
+    clean_message = _validate_commit_message(message)
+    branch_raw = await _git(project_id, "branch", "--show-current", limit=4096)
+    branch = branch_raw.decode("utf-8", errors="replace").strip()
+    if not branch:
+        raise GitInspectionError("A commit requires an attached local branch; detached HEAD is not supported.")
+    head_raw = await _git(project_id, "rev-parse", "--verify", "HEAD", limit=4096)
+    head_sha = head_raw.decode("ascii", errors="strict").strip()
+    paths_raw = await _git(
+        project_id, "diff", "--cached", "--name-only", "-z", "--no-renames", "--", ".",
+        limit=512 * 1024,
+    )
+    raw_paths = [item for item in paths_raw.split(b"\0") if item]
+    if not raw_paths:
+        raise GitInspectionError("There are no staged changes to commit. Stage the intended files first.")
+    if len(raw_paths) > MAX_COMMIT_PATHS:
+        raise GitInspectionError(f"A single commit is limited to {MAX_COMMIT_PATHS} staged files.")
+    try:
+        paths = [item.decode("utf-8", errors="strict") for item in raw_paths]
+    except UnicodeDecodeError as exc:
+        raise GitInspectionError("Staged filenames must be valid UTF-8 for a reviewed commit.") from exc
+    unsafe_paths = [path for path in paths if not _safe_diff_path(path)]
+    if unsafe_paths:
+        preview = ", ".join(path[:100] for path in unsafe_paths[:5])
+        raise GitInspectionError("Staged changes include protected secret/config paths: " + preview)
+    diff = await _git(
+        project_id, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv",
+        "--no-color", "--no-renames", "--", ".",
+        limit=MAX_COMMIT_DIFF_BYTES + 1,
+    )
+    if len(diff) > MAX_COMMIT_DIFF_BYTES:
+        raise GitInspectionError(f"Staged diff exceeds the {MAX_COMMIT_DIFF_BYTES}-byte review limit.")
+    if not diff:
+        raise GitInspectionError("There are no staged content changes to commit.")
+    index_digest = _index_sha256(root)
+    payload: dict[str, Any] = {
+        "action": "commit",
+        "project_id": project_id,
+        "branch": branch,
+        "head_sha": head_sha,
+        "staged_diff_sha256": hashlib.sha256(diff).hexdigest(),
+        "index_sha256": index_digest,
+        "staged_paths": sorted(paths),
+        "message": clean_message,
+    }
+    return {
+        "project_id": project_id,
+        "project_name": project["name"],
+        "branch": branch,
+        "head_sha": head_sha,
+        "message": clean_message,
+        "staged_paths": sorted(paths),
+        "staged_diff_sha256": payload["staged_diff_sha256"],
+        "diff": diff.decode("utf-8", errors="replace"),
+        "requires_approval": True,
+        "approval_kind": "git_write",
+        "approval_payload": payload,
+        "read_only_preview": True,
+    }, diff, root
+
+
+async def git_commit_preview(project_id: str, message: str) -> dict[str, Any]:
+    preview, _, _ = await _commit_snapshot(project_id, message)
+    _audit(project_id, "commit.preview", f"branch={preview['branch']} files={len(preview['staged_paths'])}")
+    return preview
+
+
+async def git_commit(project_id: str, message: str, approval_id: str | None) -> dict[str, Any]:
+    if get_setting("system.global_stop", False):
+        raise GitInspectionError("Global emergency stop is active; local Git commits are blocked.")
+    preview, _, root = await _commit_snapshot(project_id, message)
+    payload = preview["approval_payload"]
+    try:
+        consume_approval(approval_id, "git_write", project_id, payload)
+    except ApprovalError as exc:
+        raise GitApprovalRequiredError(str(exc)) from exc
+
+    # Create the commit object from the approved tree, then atomically advance
+    # HEAD with compare-and-swap. This avoids committing a different staged tree
+    # if the index changes after the approval snapshot.
+    tree_raw = await _git(project_id, "write-tree", limit=4096)
+    tree_sha = tree_raw.decode("ascii", errors="strict").strip()
+    latest, _, _ = await _commit_snapshot(project_id, message)
+    if latest["approval_payload"] != payload:
+        raise GitApprovalRequiredError("Staged files or branch changed after approval. Review and approve the new snapshot.")
+    if get_setting("system.global_stop", False):
+        raise GitInspectionError("Global emergency stop became active; the Git commit was stopped.")
+
+    try:
+        author_name = (await _git(project_id, "config", "--get", "user.name", limit=2048, allow_global_config=True)).decode("utf-8").strip()
+        author_email = (await _git(project_id, "config", "--get", "user.email", limit=2048, allow_global_config=True)).decode("utf-8").strip()
+    except GitInspectionError as exc:
+        raise GitInspectionError("Configure Git user.name and user.email in your local Git settings before committing.") from exc
+    if not author_name or not author_email or len(author_name) > 200 or len(author_email) > 254:
+        raise GitInspectionError("Configure valid Git user.name and user.email values before committing.")
+
+    commit_env = {
+        "GIT_AUTHOR_NAME": author_name,
+        "GIT_AUTHOR_EMAIL": author_email,
+        "GIT_COMMITTER_NAME": author_name,
+        "GIT_COMMITTER_EMAIL": author_email,
+    }
+    commit_raw = await _git(
+        project_id, "commit-tree", tree_sha, "-p", payload["head_sha"], "-m", payload["message"],
+        limit=4096, allow_global_config=True, extra_env=commit_env,
+    )
+    commit_sha = commit_raw.decode("ascii", errors="strict").strip()
+    if get_setting("system.global_stop", False):
+        raise GitInspectionError("Global emergency stop became active; the commit object was not added to the branch.")
+    await _git(project_id, "update-ref", "HEAD", commit_sha, payload["head_sha"], limit=4096)
+
+    index_refreshed = False
+    try:
+        if _index_sha256(root) == payload["index_sha256"]:
+            await _git(project_id, "reset", "--mixed", commit_sha, limit=4096)
+            index_refreshed = True
+    except GitInspectionError:
+        index_refreshed = False
+    _audit(project_id, "commit", f"branch={payload['branch']} commit={commit_sha[:12]} files={len(payload['staged_paths'])}")
+    return {
+        "committed": True,
+        "pushed": False,
+        "project_id": project_id,
+        "branch": payload["branch"],
+        "commit_sha": commit_sha,
+        "message": payload["message"],
+        "committed_paths": payload["staged_paths"],
+        "index_refreshed": index_refreshed,
+        "note": "Committed locally only. No remote push or deployment was performed.",
     }
