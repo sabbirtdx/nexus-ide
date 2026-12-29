@@ -1090,3 +1090,10 @@ details.details-block > .plain-list { padding-left: 28px; }
   .git-commit-actions { flex-direction: column; }
   .git-commit-actions button { width: 100%; justify-content: center; }
 }
+
+
+.git-push-box { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); }
+.git-push-box > div:first-child > strong { font-size: 11px; }
+.git-push-box > div:first-child > p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.git-push-box > label { color: var(--muted); font-size: 10px; }
+.git-push-box > select { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 11px; }
