@@ -98,59 +98,71 @@ def _verify_dacl(win32security: Any, handle: Any, expected_sids: tuple[Any, ...]
         )
 
 
-def secure_directory(path: Path) -> None:
-    """Protect a directory before creating any secret files inside it."""
-    if os.name != "nt":
-        return
-    msvcrt, win32con, win32security, win32api, _win32file = _win32()
-    del msvcrt
-    if is_reparse_point(path):
-        raise WindowsACLUnavailable("The Windows vault directory must not be a reparse point.")
-    user_sid, system_sid, admins_sid = _current_user_and_trusted_sids(
-        win32security, win32con, win32api
-    )
-    sids = (user_sid, system_sid, admins_sid)
-    acl = _build_dacl(win32security, win32con, sids, directory=True)
-    flags = (
-        win32security.DACL_SECURITY_INFORMATION
-        | win32security.PROTECTED_DACL_SECURITY_INFORMATION
-        | win32security.OWNER_SECURITY_INFORMATION
+def _open_object_handle(path: Path, *, directory: bool, win32con: Any, win32file: Any):
+    access = win32con.READ_CONTROL | win32con.WRITE_DAC | win32con.WRITE_OWNER
+    flags = win32con.FILE_FLAG_OPEN_REPARSE_POINT
+    if directory:
+        flags |= win32con.FILE_FLAG_BACKUP_SEMANTICS
+    handle = win32file.CreateFile(
+        str(path), access,
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE | win32con.FILE_SHARE_DELETE,
+        None, win32con.OPEN_EXISTING, flags, None
     )
     try:
-        win32security.SetNamedSecurityInfo(
-            str(path), win32security.SE_FILE_OBJECT, flags,
-            user_sid, None, acl, None
-        )
-        handle = win32security.OpenFileForWrite(str(path))
-    except Exception as exc:
-        raise WindowsACLUnavailable("Could not apply a protected Windows DACL to the vault directory.") from exc
-    try:
-        _verify_dacl(win32security, handle, sids)
-    finally:
+        info = win32file.GetFileInformationByHandle(handle)
+        attributes = info[0]
+        if attributes & getattr(win32con, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+            raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
+        is_directory = bool(attributes & win32con.FILE_ATTRIBUTE_DIRECTORY)
+        if is_directory != directory:
+            raise WindowsACLUnavailable("Windows vault path has an unexpected file type.")
+    except Exception:
         handle.Close()
+        raise
+    return handle
 
 
-def secure_file_descriptor(fd: int) -> None:
-    """Apply and verify the protected DACL on the already-open key file."""
-    if os.name != "nt":
-        return
-    msvcrt, win32con, win32security, win32api = _win32()
+def _secure_handle(path: Path, *, directory: bool) -> None:
+    _msvcrt, win32con, win32security, win32api, win32file = _win32()
     user_sid, system_sid, admins_sid = _current_user_and_trusted_sids(
         win32security, win32con, win32api
     )
     sids = (user_sid, system_sid, admins_sid)
-    acl = _build_dacl(win32security, win32con, sids, directory=False)
-    handle = msvcrt.get_osfhandle(fd)
+    acl = _build_dacl(win32security, win32con, sids, directory=directory)
     flags = (
         win32security.DACL_SECURITY_INFORMATION
         | win32security.PROTECTED_DACL_SECURITY_INFORMATION
         | win32security.OWNER_SECURITY_INFORMATION
     )
+    handle = None
     try:
+        handle = _open_object_handle(
+            path, directory=directory, win32con=win32con, win32file=win32file
+        )
         win32security.SetSecurityInfo(
             handle, win32security.SE_FILE_OBJECT, flags,
             user_sid, None, acl, None
         )
         _verify_dacl(win32security, handle, sids)
+    except WindowsACLUnavailable:
+        raise
     except Exception as exc:
-        raise WindowsACLUnavailable("Could not apply or verify the Windows vault-key DACL.") from exc
+        kind = "directory" if directory else "key file"
+        raise WindowsACLUnavailable(
+            f"Could not apply or verify the protected Windows DACL on the vault {kind}."
+        ) from exc
+    finally:
+        if handle is not None:
+            handle.Close()
+
+
+def secure_directory(path: Path) -> None:
+    """Protect a directory before creating any secret files inside it."""
+    if os.name == "nt":
+        _secure_handle(path, directory=True)
+
+
+def secure_file(path: Path) -> None:
+    """Protect and verify an existing key file through its opened file handle."""
+    if os.name == "nt":
+        _secure_handle(path, directory=False)
