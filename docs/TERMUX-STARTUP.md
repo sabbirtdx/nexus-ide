@@ -31,7 +31,7 @@ command -v setsid
 After installing the prerequisites above, run this single command:
 
 ```bash
-git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
+git clone --branch local-foundation https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
 
 The setup script checks the Python/Node versions and required shell utilities, creates `runtime/.venv` if needed, installs the Python runtime, runs `npm ci` from the committed lockfile, and starts both local services. It is safe to rerun to repair/update the local dependency environments; it does not delete projects, credentials or the NEXUS data directory.
