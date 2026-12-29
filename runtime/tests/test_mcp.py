@@ -553,13 +553,27 @@ def test_mcp_terminate_kills_stdio_child_processes(tmp_path: Path) -> None:
     child_pid_file = tmp_path / "child.pid"
     script = tmp_path / "parent_mcp.py"
     script.write_text(
-        "import json, subprocess, sys\\n"
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\\n"
-        "open(sys.argv[1], 'w').write(str(child.pid))\\n"
-        "for line in sys.stdin:\\n"
-        " message = json.loads(line)\\n"
-        " if message.get('method') == 'initialize':\\n"
-        "  print(json.dumps({'jsonrpc':'2.0','id':message['id'],'result':{'protocolVersion':'2025-03-26','capabilities':{},'serverInfo':{'name':'parent','version':'1'}}}), flush=True)\\n",
+        """import json
+import subprocess
+import sys
+
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    handle.write(str(child.pid))
+
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("method") == "initialize":
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "serverInfo": {"name": "parent", "version": "1"},
+            },
+        }), flush=True)
+""",
         encoding="utf-8",
     )
 
