@@ -167,6 +167,16 @@ function buildStaticPreviewDocument(source: string): string {
   doc.querySelectorAll('script, link, base, form, iframe, frame, object, embed, portal').forEach(node => node.remove())
   doc.querySelectorAll('meta[http-equiv="refresh" i]').forEach(node => node.remove())
   doc.querySelectorAll('a[href], area[href]').forEach(node => node.removeAttribute('href'))
+  // Defense in depth: remove inline event handlers and document capabilities even
+  // though the sandboxed iframe and restrictive CSP already prevent script execution.
+  doc.querySelectorAll('*').forEach(node => {
+    for (const attribute of Array.from(node.attributes)) {
+      const name = attribute.name.toLowerCase()
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'ping' || name === 'formaction') {
+        node.removeAttribute(attribute.name)
+      }
+    }
+  })
   const meta = doc.createElement('meta')
   meta.setAttribute('http-equiv', 'Content-Security-Policy')
   meta.setAttribute('content', PREVIEW_BLOB_CSP)
