@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.preview.service import PreviewError, _detect_framework
-from app.terminal.service import build_preview_bwrap_command, detect_preview_sandbox
+from app.terminal.service import TerminalError, build_preview_bwrap_command, detect_preview_sandbox
 
 from .conftest import blocked_sandbox, create_project
 
@@ -49,15 +49,15 @@ def test_preview_bwrap_profile_shares_network_only_in_explicit_profile(tmp_path:
     assert "--share-net" in args
     assert args.index("--share-net") < args.index("--cap-drop")
     assert args[-3:] == ["/runtime/bin/npm", "run", "dev"]
-    assert ["--setenv", "HOST", "127.0.0.1"] == args[
-        args.index("--setenv", args.index("--setenv") + 1) : args.index("--setenv", args.index("--setenv") + 1) + 3
-    ] or "127.0.0.1" in args
+    host_index = args.index("HOST")
+    assert args[host_index - 1] == "--setenv"
+    assert args[host_index + 1] == "127.0.0.1"
 
 
 def test_preview_bwrap_rejects_invalid_command_and_environment(tmp_path: Path) -> None:
     project_root = tmp_path / "workspace"
     project_root.mkdir()
-    with pytest.raises(Exception):
+    with pytest.raises(TerminalError):
         build_preview_bwrap_command(str(project_root), ["npm", "run", "dev\x00bad"])
     with pytest.raises(Exception):
         build_preview_bwrap_command(str(project_root), ["npm"], environment={"BAD KEY": "value"})
