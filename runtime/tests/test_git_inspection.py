@@ -285,6 +285,9 @@ def test_git_push_requires_exact_approval_and_uses_non_force_branch_refspec(clie
         ["git", "-C", str(root), "config", "credential.helper", "!echo repository-helper-must-not-run"],
         check=True,
     )
+    remotes = client.get(f"/api/v1/git/projects/{project['id']}/remotes")
+    assert remotes.status_code == 200, remotes.text
+    assert remotes.json()["remotes"][0]["push_supported"] is True
     preview = client.post(
         f"/api/v1/git/projects/{project['id']}/push/preview",
         json={"remote": "origin"},
@@ -349,3 +352,55 @@ def test_git_push_rejects_non_allowlisted_host(client: TestClient) -> None:
         json={"remote": "origin"},
     )
     assert response.status_code == 409
+
+
+def test_git_push_approval_is_invalidated_when_remote_changes(client: TestClient) -> None:
+    project = create_project(client, "Git push snapshot")
+    root = _init_repo(project["id"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "add", "origin", "https://github.com/sabbirtdx/first.git"],
+        check=True,
+    )
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/push/preview",
+        json={"remote": "origin"},
+    )
+    assert preview.status_code == 200, preview.text
+    approval_id = approve(client, "git_write", project["id"], preview.json()["approval_payload"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "set-url", "origin", "https://github.com/sabbirtdx/second.git"],
+        check=True,
+    )
+    response = client.post(
+        f"/api/v1/git/projects/{project['id']}/push",
+        json={"remote": "origin", "approval_id": approval_id},
+    )
+    assert response.status_code == 403
+    assert "payload no longer matches" in response.json()["detail"].lower()
+
+
+def test_git_push_obeys_global_emergency_stop(client: TestClient) -> None:
+    from app.core.settings import set_setting
+
+    project = create_project(client, "Git push emergency stop")
+    root = _init_repo(project["id"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "add", "origin", "https://github.com/sabbirtdx/stop-test.git"],
+        check=True,
+    )
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/push/preview",
+        json={"remote": "origin"},
+    )
+    assert preview.status_code == 200, preview.text
+    approval_id = approve(client, "git_write", project["id"], preview.json()["approval_payload"])
+    set_setting("system.global_stop", True)
+    try:
+        response = client.post(
+            f"/api/v1/git/projects/{project['id']}/push",
+            json={"remote": "origin", "approval_id": approval_id},
+        )
+        assert response.status_code == 409
+        assert "emergency stop" in response.json()["detail"].lower()
+    finally:
+        set_setting("system.global_stop", False)
