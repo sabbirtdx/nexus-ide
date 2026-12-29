@@ -352,6 +352,10 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
     try:
         consume_approval(approval_id, "git_write", project_id, payload)
     except ApprovalError as exc:
+        if "payload no longer matches" in str(exc).lower():
+            raise GitApprovalRequiredError(
+                "Staged files, branch, HEAD, or commit message changed after approval. Review and approve the new snapshot."
+            ) from exc
         raise GitApprovalRequiredError(str(exc)) from exc
 
     # Create the commit object from the approved tree, then atomically advance
