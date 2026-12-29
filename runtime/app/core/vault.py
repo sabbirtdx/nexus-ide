@@ -17,7 +17,7 @@ from app.core.windows_acl import (
     is_reparse_point,
     secure_directory,
     secure_file,
-)\nfrom app.core.windows_acl import (\n    WindowsACLUnavailable, is_reparse_point, secure_directory, secure_file,\n)
+)
 from app.database.connection import get_connection, get_data_dir
 
 
