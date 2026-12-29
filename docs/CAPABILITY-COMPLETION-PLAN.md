@@ -123,3 +123,17 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 - Added Windows-only regression tests and a windows-latest CI job.
 
 **Verification:** Windows ACL tests passed in [CI run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). The same run passed the full Linux runtime suite, frontend build/tests, local setup smoke, Playwright E2E, LAN boundary checks, and portable Linux bundle smoke. This is key-file access control, not SQLite or workspace encryption. Local Administrators and SYSTEM retain access by design. Windows workspace ACL behavior and a physical Windows-device install remain separate verification gaps.
+
+
+### Phase 4 progress — Windows SQLite database ACL enforcement (2026-12-29)
+
+**Implemented and CI-verified in run #660.**
+
+- The Windows local data directory is secured before SQLite opens or creates the database, so newly created SQLite files and sidecars inherit the protected directory policy.
+- Existing database files are rejected if they are reparse points, secured before opening, and re-verified after connection.
+- ACL failures fail closed. The policy allows the current user, LocalSystem, and local Administrators.
+- Windows CI now tests SQLite database creation and reopening through the production connection helper.
+
+**Boundary:** This is Windows file access control, not SQLCipher or database-content encryption. Workspace ACL coverage remains incomplete; existing nested workspace content requires a separate safe audit/hardening pass. No database format migration was made.
+
+Latest verification: [GitHub Actions run #660](https://github.com/sabbirtdx/nexus-ide/actions/runs/52519257890), 6/6 jobs passed.
