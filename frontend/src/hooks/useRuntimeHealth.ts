@@ -37,9 +37,9 @@ export function useRuntimeHealth(): RuntimeConnectionState {
 
       try {
         await checkRuntimeHealth(controller.signal)
-        if (!disposed && !controller.signal.aborted) setState('connected')
+        if (!disposed && activeController === controller) setState('connected')
       } catch {
-        if (!disposed && !controller.signal.aborted) setState('offline')
+        if (!disposed && activeController === controller) setState('offline')
       } finally {
         window.clearTimeout(timeout)
         if (activeController === controller) activeController = undefined
