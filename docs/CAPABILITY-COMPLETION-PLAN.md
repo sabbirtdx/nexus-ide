@@ -51,6 +51,7 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 - On Linux, require a working sandbox (bubblewrap/user namespaces) for untrusted project commands. Bind the server to loopback only and proxy through the authenticated runtime; do not expose arbitrary project ports.
 - Apply resource/time limits and protect preview navigation, WebSocket upgrades, host access, DNS rebinding, and cross-project access.
 - Android/Termux hosts without the required sandbox must report the capability as blocked rather than silently weakening isolation.
+- Read-only design review confirmed that sharing the host network namespace with a project process is not sufficient: child processes could bind additional ports or interfaces beyond the preview listener. The preview prototype was removed before merge; implementation is blocked until an isolated network namespace plus an authenticated loopback proxy (including WebSocket support and DNS-rebinding/host-access defenses) is available.
 
 ### Phase 4 — Application data encryption assessment
 
