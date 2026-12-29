@@ -196,6 +196,25 @@ def get_terminal_status() -> dict[str, Any]:
         "fallback_to_host": False,
         "sandbox": sandbox,
         "resource_controls": resource_controls,
+        # These are bounded-work safeguards, not kernel CPU/RAM/PID quotas.
+        # Keep the distinction explicit so Android/Termux is never presented
+        # as having hard resource isolation when cgroup delegation is absent.
+        "resource_safety": {
+            "hard_cpu_limit": resource_controls["enforcement_ready"],
+            "hard_memory_limit": resource_controls["enforcement_ready"],
+            "hard_pid_limit": resource_controls["enforcement_ready"],
+            "command_timeout_seconds": MAX_TIMEOUT_SECONDS,
+            "command_output_limit_chars": MAX_OUTPUT_CHARS,
+            "interactive_session_limit": 4,
+            "interactive_idle_timeout_seconds": 600,
+            "interactive_max_duration_seconds": 3600,
+            "host_shell_fallback": False,
+            "status": (
+                "kernel_limits_available"
+                if resource_controls["enforcement_ready"]
+                else "bounded_execution_only"
+            ),
+        },
         "capabilities": {
             "execute": sandbox["available"],
             # Interactive sessions stream over SSE when the sandbox exists;
