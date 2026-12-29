@@ -34,7 +34,7 @@ class ApprovalError(Exception):
 
 
 _PROJECT_SUBJECT_KINDS = frozenset(
-    {"file_delete", "file_rename", "terminal_command", "terminal_interactive", "git_write", "preview_server_start"}
+    {"file_delete", "file_rename", "terminal_command", "terminal_interactive", "git_write"}
 )
 _OWNED_SUBJECT_KINDS = _PROJECT_SUBJECT_KINDS | {"proposal_apply", "workflow_gate", "run_execute"}
 
