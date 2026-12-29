@@ -267,3 +267,76 @@ def test_local_git_approval_commit_supports_first_commit(client: TestClient) -> 
         ["git", "-C", str(root), "log", "-1", "--format=%s"],
         check=True, capture_output=True, text=True,
     ).stdout.strip() == "Initial project commit"
+
+
+def test_git_push_requires_exact_approval_and_uses_non_force_branch_refspec(client: TestClient, monkeypatch) -> None:
+    import app.git.service as git_service
+
+    project = create_project(client, "Git remote push")
+    root = _init_repo(project["id"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "add", "origin", "https://github.com/sabbirtdx/nexus-demo.git"],
+        check=True,
+    )
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/push/preview",
+        json={"remote": "origin"},
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["host"] == "github.com"
+    assert body["force"] is False
+    assert "remote_url_sha256" in body["approval_payload"]
+    assert "https://github.com" not in str(body["approval_payload"])
+    approval_id = approve(client, "git_write", project["id"], body["approval_payload"])
+
+    original_git = git_service._git
+    pushed_args: list[str] = []
+
+    async def fake_git(project_id: str, *args: str, **kwargs):
+        if "push" in args:
+            pushed_args.extend(args)
+            return b""
+        return await original_git(project_id, *args, **kwargs)
+
+    monkeypatch.setattr(git_service, "_git", fake_git)
+    response = client.post(
+        f"/api/v1/git/projects/{project['id']}/push",
+        json={"remote": "origin", "approval_id": approval_id},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["pushed"] is True
+    assert response.json()["force"] is False
+    assert "refs/heads/main:refs/heads/main" in pushed_args
+    assert "--force" not in pushed_args
+    assert "--no-follow-tags" in pushed_args
+    assert "--recurse-submodules=no" in pushed_args
+
+
+def test_git_push_rejects_untrusted_or_credential_bearing_remote_urls(client: TestClient) -> None:
+    project = create_project(client, "Unsafe Git remote")
+    root = _init_repo(project["id"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "add", "origin", "https://user:token@github.com/sabbirtdx/demo.git"],
+        check=True,
+    )
+    response = client.post(
+        f"/api/v1/git/projects/{project['id']}/push/preview",
+        json={"remote": "origin"},
+    )
+    assert response.status_code == 409
+    assert "credential-free https" in response.json()["detail"].lower()
+
+
+def test_git_push_rejects_non_allowlisted_host(client: TestClient) -> None:
+    project = create_project(client, "Unlisted Git remote")
+    root = _init_repo(project["id"])
+    subprocess.run(
+        ["git", "-C", str(root), "remote", "add", "origin", "https://example.org/sabbirtdx/demo.git"],
+        check=True,
+    )
+    response = client.post(
+        f"/api/v1/git/projects/{project['id']}/push/preview",
+        json={"remote": "origin"},
+    )
+    assert response.status_code == 409
