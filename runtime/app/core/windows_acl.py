@@ -126,7 +126,7 @@ def _secure(path: Path, directory: bool) -> None:
             header, mask, sid = actual_acl.GetAce(index)
             if header[0] != win32security.ACCESS_ALLOWED_ACE_TYPE:
                 raise WindowsACLUnavailable("Windows vault DACL contains an unexpected ACE.")
-            if mask != win32con.FILE_ALL_ACCESS:
+            if mask != _FILE_ALL_ACCESS:
                 raise WindowsACLUnavailable("Windows vault DACL has an unexpected access mask.")
             actual_sids.add(win32security.ConvertSidToStringSid(sid))
         expected_sids = {
