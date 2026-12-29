@@ -458,7 +458,14 @@ def create_backup(
                         )
                     if include_secrets:
                         vault_key_path = get_data_dir() / "vault.key"
+                        if is_reparse_point(vault_key_path):
+                            raise BackupError("The vault key cannot be a symbolic link or reparse point.")
                         if vault_key_path.exists():
+                            if os.name == "nt":
+                                try:
+                                    secure_file(vault_key_path)
+                                except WindowsACLUnavailable as exc:
+                                    raise BackupError("The Windows vault key ACL could not be secured for backup.") from exc
                             archive.writestr(VAULT_KEY_ENTRY, vault_key_path.read_bytes())
                             manifest["vault_key_included"] = True
                     archive.writestr(MANIFEST_ENTRY, json_dumps(manifest))
