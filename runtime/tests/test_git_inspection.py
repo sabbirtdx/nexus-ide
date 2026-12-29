@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import subprocess
+
+from fastapi.testclient import TestClient
+
+from app.workspace.service import project_workspace_root
+
+from .conftest import create_project
+
+
+def _init_repo(project_id: str):
+    root = project_workspace_root(project_id)
+    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "NEXUS Test"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "nexus-test@example.invalid"], check=True)
+    (root / "tracked.txt").write_text("first line\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-m", "initial"], check=True, capture_output=True)
+    return root
+
+
+def test_local_git_status_branches_and_diff_are_read_only(client: TestClient) -> None:
+    project = create_project(client, "Git inspection")
+    root = _init_repo(project["id"])
+    (root / "tracked.txt").write_text("first line\nchanged line\n", encoding="utf-8")
+    (root / "untracked.txt").write_text("untracked content\n", encoding="utf-8")
+
+    status = client.get(f"/api/v1/git/projects/{project['id']}/status")
+    assert status.status_code == 200, status.text
+    body = status.json()
+    assert body["branch"] == "main"
+    assert body["change_count"] == 2
+    assert {entry["path"] for entry in body["changes"]} == {"tracked.txt", "untracked.txt"}
+    assert body["read_only"] is True
+    assert body["writes_require_approval"] is True
+
+    branches = client.get(f"/api/v1/git/projects/{project['id']}/branches")
+    assert branches.status_code == 200, branches.text
+    assert branches.json()["current"] == "main"
+    assert "main" in branches.json()["branches"]
+
+    diff = client.get(f"/api/v1/git/projects/{project['id']}/diff")
+    assert diff.status_code == 200, diff.text
+    assert "+changed line" in diff.json()["diff"]
+    assert "untracked content" not in diff.json()["diff"]
+
+    after = (root / "tracked.txt").read_text(encoding="utf-8")
+    assert after == "first line\nchanged line\n"
+
+
+def test_local_git_staged_diff_is_separate(client: TestClient) -> None:
+    project = create_project(client, "Git staged diff")
+    root = _init_repo(project["id"])
+    (root / "tracked.txt").write_text("staged change\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    response = client.get(f"/api/v1/git/projects/{project['id']}/diff", params={"staged": "true"})
+    assert response.status_code == 200, response.text
+    assert "+staged change" in response.json()["diff"]
+
+
+def test_local_git_rejects_missing_or_unsafe_repository(client: TestClient) -> None:
+    project = create_project(client, "Not a git repository")
+    missing = client.get(f"/api/v1/git/projects/{project['id']}/status")
+    assert missing.status_code == 409
+
+    root = project_workspace_root(project["id"])
+    (root / ".git").symlink_to("/tmp")
+    unsafe = client.get(f"/api/v1/git/projects/{project['id']}/status")
+    assert unsafe.status_code == 409
+    assert "symbolic" in unsafe.json()["detail"].lower()
