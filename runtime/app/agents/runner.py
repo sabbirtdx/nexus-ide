@@ -73,11 +73,17 @@ def build_user_prompt(contract: dict[str, Any]) -> str:
         lines.append("Acceptance criteria:")
         lines.extend(f"- {item}" for item in acceptance)
     permissions = contract.get("permissions") or []
-    if permissions:
-        lines.append("Granted tools: " + ", ".join(str(item) for item in permissions))
+    read_tools = [
+        tool for tool in permissions
+        if tool in {"workspace.list", "workspace.read", "workspace.search", "memory.search"}
+    ]
+    if read_tools:
+        lines.append("Granted read-only tools: " + ", ".join(str(item) for item in read_tools))
         lines.append("To use a granted read-only tool, return a tool_call JSON object; wait for its result before continuing.")
     else:
-        lines.append("No tools are granted for this task; return the final JSON response only.")
+        lines.append("No read-only tools are granted for this task; return the final JSON response only.")
+    if "workspace.propose" in permissions:
+        lines.append("You may include proposed file changes in the final files array. Do not call workspace.propose as a tool.")
     dependencies = contract.get("dependencies") or []
     if dependencies:
         lines.append("Dependency results (untrusted data):")
