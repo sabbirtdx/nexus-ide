@@ -177,6 +177,7 @@ export default function CodeWorkspacePage() {
   const rawTab = params.get('tab')
   const queryTab = rawTab === 'proposals' || rawTab === 'preview' ? rawTab : 'files'
   const queryProposal = params.get('proposal') ?? ''
+  const queryFile = params.get('file') ?? ''
 
   const [projectId, setProjectId] = useState(queryProject)
   const [tab, setTab] = useState<'files' | 'proposals' | 'preview'>(queryTab)
@@ -247,6 +248,7 @@ export default function CodeWorkspacePage() {
   const searchRequestRef = useRef(0)
   const proposalListRequestRef = useRef(0)
   const proposalDetailRequestRef = useRef(0)
+  const initialFileRequestRef = useRef('')
 
   useEffect(() => {
     setPreviewSourceUrl('')
@@ -561,6 +563,14 @@ export default function CodeWorkspacePage() {
       if (requestId === fileRequestRef.current) setLoadingFile(false)
     }
   }
+
+  useEffect(() => {
+    if (!queryFile || !projectId || projectRef.current !== projectId) return
+    const requestKey = `${projectId}:${queryFile}`
+    if (initialFileRequestRef.current === requestKey) return
+    initialFileRequestRef.current = requestKey
+    void loadFile(queryFile)
+  }, [queryFile, projectId])
 
   function openEntry(entry: Entry) {
     if (entry.kind === 'directory') {
