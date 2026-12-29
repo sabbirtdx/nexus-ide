@@ -1,0 +1,91 @@
+# Capability Completion Plan
+
+## Product boundary
+
+NEXUS IDE remains a public, Apache-2.0, local-first project. The default installation runs on the user's own PC or Android/Termux-compatible environment. No NEXUS-hosted account, paid subscription, proprietary cloud, or centrally operated relay is required to use the core IDE.
+
+Optional integrations must use accounts and credentials owned by the user. A provider may charge for hosting, API usage, DNS, certificates, or bandwidth; NEXUS must not describe those external services as universally free.
+
+No feature may silently commit, push, deploy, expose a network listener, execute an untrusted extension, or control the user's desktop. Destructive and external actions require a fresh, payload-bound approval. Global Emergency Stop must block new work and stop active work where possible.
+
+## Current branch
+
+Implementation branch: `feature/capability-completion`
+
+Base: `main` at `1c8ab5eb3af60360216711e15d76ed8651f63e51`
+
+### Phase 1 — Bounded autonomous agent read tools
+
+**Implemented on this branch; CI verified.**
+
+- Added a bounded agent tool-call loop with a maximum of four tool calls per agent run.
+- Agents can request only permission-checked, read-only tools: workspace listing, file reading, workspace search, and project-memory search.
+- Project ownership is checked before accessing workspace or memory data.
+- Tool results are bounded and secret-redacted; audit entries record tool identity and outcome without recording arguments or file contents.
+- Global Emergency Stop blocks tool execution.
+- File writes remain reviewable proposals; terminal and MCP actions are not exposed to the autonomous loop.
+- Regression coverage includes successful read-tool round-trip and rejection of terminal execution requests.
+
+CI run #525 passed: 247 backend tests, 75 frontend tests, 26 browser E2E tests, 79 remote-boundary checks, one-command setup smoke, frontend production build, and portable Linux bundle smoke.
+
+## Remaining implementation phases
+
+### Phase 2 — Git tools and approval-bound Git writes
+
+- Implement safe Git status, branch, and diff inspection inside the selected project.
+- Use fixed argument arrays and a validated project working directory; never interpolate user input into a shell command.
+- Implement commit and push as separate, explicit actions. Approval payloads must bind the project, exact staged diff hash, commit message, remote, and target branch.
+- Do not store Git credentials in project files or expose credentials embedded in remote URLs. Use the user's configured Git credential helper or an explicitly configured secret provider.
+- No background or automatic commit/push. Add cancellation, timeouts, audit events, and tests using isolated temporary repositories.
+
+### Phase 3 — Full JavaScript and development-server preview
+
+- Add a project-scoped dev-server supervisor with process identity, bounded logs, health checks, port allocation, restart/stop, idle cleanup, and owner isolation.
+- Starting a project-defined command is code execution and must require a fresh approval. Never use an unrestricted host-shell fallback.
+- On Linux, require a working sandbox (bubblewrap/user namespaces) for untrusted project commands. Bind the server to loopback only and proxy through the authenticated runtime; do not expose arbitrary project ports.
+- Apply resource/time limits and protect preview navigation, WebSocket upgrades, host access, DNS rebinding, and cross-project access.
+- Android/Termux hosts without the required sandbox must report the capability as blocked rather than silently weakening isolation.
+
+### Phase 4 — Application data encryption assessment
+
+- Full-disk encryption is an operating-system/device feature; an application cannot safely enable it or claim it is active on the user's behalf.
+- Keep AES-GCM credential-vault and encrypted-backup protections.
+- Evaluate an optional SQLCipher-backed database and an encrypted workspace storage design. Do not invent a custom cryptographic format.
+- Require an explicit migration/rollback design, key recovery and loss warnings, cross-platform packaging tests, and compatibility checks before changing the default storage format.
+- Until a supported encrypted database/workspace implementation is proven, keep full data-at-rest encryption marked not implemented and document OS-level disk-encryption guidance.
+
+### Phase 5 — Secure remote access and tunnel integration
+
+- Do not build or depend on a centrally hosted NEXUS relay.
+- Prefer documented, user-owned Tailscale/WireGuard or SSH tunnel configurations; retain the existing authenticated remote-access boundary.
+- If an optional local tunnel helper is added, it must be opt-in, bind only to the selected runtime, require approval before exposing a service, show the public endpoint, support immediate revocation, and never expose raw unauthenticated HTTP.
+- TLS certificates and tunnel-provider accounts remain user-managed. Built-in TLS termination/relay stays unimplemented unless a separately reviewed, self-hostable design is approved.
+
+### Phase 6 — User-owned cloud deployment adapters
+
+- Add provider adapters behind a common interface, starting with a narrow provider rather than claiming support for every cloud.
+- Use the user's own provider account and encrypted credential vault. Show the exact project, build command, output directory, environment-variable names, region, and target before approval.
+- Provide a dry-run/plan view and deployment logs. Require a new payload-bound approval for every deployment, rollback, DNS change, or production operation.
+- Never upload local secrets or the full workspace by default. Use allowlisted files and an explicit deployment manifest.
+- External hosting, domains, build minutes, and API usage may cost money; show provider pricing links and do not promise that all deployments are free.
+
+### Phase 7 — Native desktop packaging
+
+- Evaluate Tauri 2 with a least-privilege Python runtime sidecar; do not expose a general-purpose privileged bridge.
+- Build Linux first, then add Windows and macOS CI runners. Package and verify the runtime, data directories, migrations, process shutdown, update/rollback, and uninstall behavior.
+- Signing/notarization requires user-owned certificates and platform accounts. Keep portable Linux bundle support.
+- Do not claim Android parity from desktop CI.
+
+### Phase 8 — Optional computer-use integration
+
+- Keep computer use disabled by default and local-only.
+- Require explicit OS accessibility/screen-capture permissions and per-session consent; expose a visible active indicator and a one-action emergency stop.
+- Restrict actions to allowlisted windows and controls, redact screenshots, block password/payment/security dialogs by default, and audit actions without storing sensitive screen content.
+- No unattended desktop control, remote-control relay, or credential entry. Android support must be evaluated separately.
+
+## Verification and release policy
+
+- CI remains enabled. Do not run manual tests before the final integrated-testing phase unless separately requested.
+- Each implementation phase adds targeted automated tests and updates `GET /api/v1/capabilities` only after its behavior is actually implemented.
+- Run the full integrated suite after all planned phases and the demo applications are ready.
+- No production deployment, database migration, release, or merge to `main` is authorized by this plan alone.
