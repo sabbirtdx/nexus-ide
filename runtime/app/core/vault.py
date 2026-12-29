@@ -11,7 +11,7 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.core.utils import mask_secret, new_id, utc_now
+from app.core.utils import mask_secret, new_id, utc_now\nfrom app.core.windows_acl import (\n    WindowsACLUnavailable, is_reparse_point, secure_directory, secure_file,\n)
 from app.database.connection import get_connection, get_data_dir
 
 
