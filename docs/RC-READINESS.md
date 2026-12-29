@@ -82,3 +82,8 @@ Latest capability-branch CI run: [GitHub Actions run #626](https://github.com/sa
 The capability branch now rejects symlink and non-regular vault key paths, uses no-follow open where supported, and enforces POSIX owner-only permissions (`0700` data directory, `0600` key file). Five regression tests were added and the runtime CI job passed. Windows ACL enforcement is not verified. This does not encrypt SQLite or workspace files.
 
 This CI run is automated Linux evidence. It does not establish a real Termux device test, Windows ACL verification, two-physical-device LAN verification, live provider/MCP tests, or production-release readiness.
+
+
+### Windows credential-vault ACL work — CI pending
+
+The capability branch now applies a protected Windows DACL to the vault data directory and key file, rejects reparse-point paths, verifies the allowed principals/access masks, and fails closed on ACL errors. A dedicated windows-latest CI job runs the Windows ACL and vault key regression tests. This is not yet classified as verified: wait for the Windows job to pass. SQLite and workspace encryption remain unimplemented.
