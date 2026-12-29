@@ -9,6 +9,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from app.core.windows_acl import (
+    WindowsACLUnavailable,
+    is_reparse_point,
+    secure_directory,
+    secure_file,
+)
+
 
 def get_data_dir() -> Path:
     configured = os.getenv("NEXUS_DATA_DIR")
@@ -33,10 +40,28 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     database_path = data_dir / "nexus.sqlite3"
     if os.name != "nt":
         os.chmod(data_dir, 0o700)
+    else:
+        # SQLite contains chat history, account/session metadata, project state,
+        # and encrypted credentials. Protect the parent before SQLite can create
+        # the database or its journal/WAL sidecars, then verify the database file.
+        try:
+            secure_directory(data_dir)
+            if is_reparse_point(database_path):
+                raise WindowsACLUnavailable("The local database must not be a reparse point.")
+            if database_path.exists():
+                secure_file(database_path)
+        except WindowsACLUnavailable as exc:
+            raise RuntimeError("The Windows local database directory or file could not be secured.") from exc
     connection = sqlite3.connect(database_path, timeout=10)
     try:
         if os.name != "nt":
             os.chmod(database_path, 0o600)
+        else:
+            try:
+                secure_file(database_path)
+            except WindowsACLUnavailable as exc:
+                connection.close()
+                raise RuntimeError("The Windows local database file ACL could not be secured.") from exc
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
