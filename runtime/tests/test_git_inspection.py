@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.workspace.service import project_workspace_root
 
-from .conftest import create_project
+from .conftest import approve, create_project
 
 
 def _init_repo(project_id: str):
@@ -124,3 +124,78 @@ def test_capability_matrix_reports_local_git_and_bounded_agent_tools(client: Tes
     assert "four" in by_id["agents"]["detail"]
     assert "git.status" in by_id["tools"]["detail"]
     assert "autonomous_agent_write_execution_and_terminal_tools" in body["not_implemented"]
+
+
+def test_local_git_commit_is_bound_to_exact_approved_snapshot(client: TestClient) -> None:
+    project = create_project(client, "Git commit approval")
+    root = _init_repo(project["id"])
+    (root / "tracked.txt").write_text("approved content\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit/preview",
+        json={"message": "Add approved content"},
+    )
+    assert preview.status_code == 200, preview.text
+    snapshot = preview.json()
+    assert snapshot["requires_approval"] is True
+    assert snapshot["approval_kind"] == "git_write"
+    assert snapshot["staged_paths"] == ["tracked.txt"]
+    approval_id = approve(client, "git_write", project["id"], snapshot["approval_payload"])
+
+    # Any staged/index change after approval invalidates the exact payload.
+    (root / "tracked.txt").write_text("changed after approval\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    stale = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit",
+        json={"message": "Add approved content", "approval_id": approval_id},
+    )
+    assert stale.status_code == 403
+    assert "changed after approval" in stale.json()["detail"].lower()
+
+    refreshed = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit/preview",
+        json={"message": "Add reviewed content"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    fresh_approval = approve(client, "git_write", project["id"], refreshed.json()["approval_payload"])
+    committed = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit",
+        json={"message": "Add reviewed content", "approval_id": fresh_approval},
+    )
+    assert committed.status_code == 200, committed.text
+    body = committed.json()
+    assert body["committed"] is True
+    assert body["pushed"] is False
+    assert body["branch"] == "main"
+    assert body["index_refreshed"] is True
+    assert body["commit_sha"]
+    message = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--format=%s"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    assert message == "Add reviewed content"
+    status = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    assert status == ""
+
+
+def test_local_git_commit_rejects_staged_secret_paths(client: TestClient) -> None:
+    project = create_project(client, "Git secret commit")
+    root = _init_repo(project["id"])
+    (root / ".env").write_text("API_TOKEN=never-commit-this\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", ".env"], check=True)
+
+    response = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit/preview",
+        json={"message": "Attempt secret commit"},
+    )
+    assert response.status_code == 409
+    assert "protected secret/config paths" in response.json()["detail"].lower()
+    head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    assert head
