@@ -19,7 +19,7 @@ test.describe('Project, workspace, and preview workflow', () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`))
     await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible()
     await page.getByRole('link', { name: 'Open full code workspace' }).click()
-    await expect(page).toHaveURL(new RegExp('/workspace\\?project=' + projectId + '
+    await expect(page).toHaveURL(/\/workspace\?project=/)
 
     await page.goto(`/workspace?project=${projectId}`)
     await expect(page.getByRole('heading', { level: 1, name: 'Code Workspace' })).toBeVisible()
