@@ -162,3 +162,23 @@ def test_windows_sqlite_existing_journal_and_wal_sidecars_are_secured(tmp_path: 
     _secure_windows_database_files(data_dir, database_path)
     for path in [database_path, *sidecars]:
         secure_file(path)
+
+
+
+def test_windows_backup_create_and_verify_keep_archive_and_temp_databases_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.backups.service import _backup_path, create_backup, verify_backup
+    from app.database.connection import initialize_database
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
+    monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    initialize_database()
+
+    backup = create_backup(trigger="manual")
+    archive_path = _backup_path(backup["filename"])
+    assert archive_path.is_file()
+    secure_file(archive_path)
+
+    verification = verify_backup(backup["id"])
+    assert verification["ok"] is True
