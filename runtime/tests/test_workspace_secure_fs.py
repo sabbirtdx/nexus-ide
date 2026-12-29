@@ -102,3 +102,38 @@ def test_concurrent_writes_with_same_version_allow_only_one_winner(tmp_path: Pat
     assert sum(result == "conflict" for result in results) == 1
     assert sum(isinstance(result, tuple) for result in results) == 1
     assert (root / "shared.txt").read_bytes() in {b"version one", b"version two"}
+
+
+def test_rename_uses_native_linkat_when_os_link_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    if os.name == "nt":
+        pytest.skip("POSIX descriptor operations are not used on Windows.")
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "source.txt").write_text("source", encoding="utf-8")
+    monkeypatch.delattr(os, "link", raising=False)
+
+    digest = rename_file(root, ["source.txt"], ["renamed.txt"], hashlib.sha256(b"source").hexdigest())
+
+    assert digest == hashlib.sha256(b"source").hexdigest()
+    assert not (root / "source.txt").exists()
+    assert (root / "renamed.txt").read_text(encoding="utf-8") == "source"
+
+
+def test_rename_linkat_fallback_still_rejects_existing_destination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    if os.name == "nt":
+        pytest.skip("POSIX descriptor operations are not used on Windows.")
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "source.txt").write_text("source", encoding="utf-8")
+    (root / "destination.txt").write_text("keep", encoding="utf-8")
+    monkeypatch.delattr(os, "link", raising=False)
+
+    with pytest.raises(FileConflict):
+        rename_file(root, ["source.txt"], ["destination.txt"], hashlib.sha256(b"source").hexdigest())
+
+    assert (root / "source.txt").read_text(encoding="utf-8") == "source"
+    assert (root / "destination.txt").read_text(encoding="utf-8") == "keep"
