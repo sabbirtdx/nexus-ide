@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import shutil
 import stat
 from pathlib import Path
@@ -472,6 +473,7 @@ def _validate_push_url(url: str) -> str:
         or not parsed.path.startswith("/")
         or len([part for part in parsed.path.split("/") if part]) < 2
         or any(token in parsed.path.casefold() for token in ("%2f", "%5c", "%2e"))
+        or any(part in {".", ".."} for part in parsed.path.split("/"))
     ):
         raise GitInspectionError(
             "Remote push is limited to credential-free HTTPS URLs on github.com, gitlab.com, or bitbucket.org."
@@ -509,7 +511,10 @@ async def _push_snapshot(project_id: str, remote: str) -> dict[str, Any]:
     if not branch:
         raise GitInspectionError("Push requires an attached local branch.")
     head_sha = (await _git(project_id, "rev-parse", "--verify", "HEAD", limit=4096)).decode("ascii", errors="strict").strip()
-    push_raw = await _git(project_id, "remote", "get-url", "--push", "--all", remote, limit=4096)
+    push_raw = await _git(
+        project_id, "remote", "get-url", "--push", "--all", remote,
+        limit=4096, allow_global_config=True,
+    )
     urls = [line.strip() for line in push_raw.decode("utf-8", errors="replace").splitlines() if line.strip()]
     if len(urls) != 1:
         raise GitInspectionError("A push remote must have exactly one configured push URL.")
