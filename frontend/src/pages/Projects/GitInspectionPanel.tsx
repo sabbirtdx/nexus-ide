@@ -15,6 +15,9 @@ type GitStatus = {
   writes_require_approval: boolean
 }
 type GitBranches = { current: string; branches: string[] }
+type GitRemotes = { remotes: { name: string; host: string; push_supported: boolean }[] }
+type GitPushPreview = { remote: string; host: string; branch: string; head_sha: string; refspec: string; approval_payload: Record<string, unknown>; requires_approval: boolean }
+type GitPushResult = { pushed: boolean; remote: string; host: string; branch: string; commit_sha: string; force: boolean; note: string }
 type GitDiff = { diff: string; staged: boolean; truncated: boolean; note: string }
 type GitCommitPreview = { branch: string; head_sha: string; message: string; staged_paths: string[]; staged_diff_sha256: string; diff: string; approval_kind: string; approval_payload: Record<string, unknown>; requires_approval: boolean }
 type GitCommitResult = { committed: boolean; pushed: boolean; branch: string; commit_sha: string; committed_paths: string[]; index_refreshed: boolean; note: string }
@@ -22,6 +25,13 @@ type GitCommitResult = { committed: boolean; pushed: boolean; branch: string; co
 export default function GitInspectionPanel({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<GitStatus | null>(null)
   const [branches, setBranches] = useState<GitBranches | null>(null)
+  const [remotes, setRemotes] = useState<GitRemotes['remotes']>([])
+  const [selectedRemote, setSelectedRemote] = useState('')
+  const [pushPreview, setPushPreview] = useState<GitPushPreview | null>(null)
+  const [pushApproval, setPushApproval] = useState<ApprovalRecord | null>(null)
+  const [pushBusy, setPushBusy] = useState('')
+  const [pushError, setPushError] = useState('')
+  const [pushNotice, setPushNotice] = useState('')
   const [diff, setDiff] = useState<GitDiff | null>(null)
   const [staged, setStaged] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -38,18 +48,25 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
     setLoading(true)
     setError('')
     try {
-      const [nextStatus, nextBranches] = await Promise.all([
+      const [nextStatus, nextBranches, nextRemotes] = await Promise.all([
         api.get<GitStatus>(`/git/projects/${encodeURIComponent(projectId)}/status`, signal),
         api.get<GitBranches>(`/git/projects/${encodeURIComponent(projectId)}/branches`, signal),
+        api.get<GitRemotes>(`/git/projects/${encodeURIComponent(projectId)}/remotes`, signal),
       ])
       if (!signal?.aborted) {
         setStatus(nextStatus)
         setBranches(nextBranches)
+        setRemotes(nextRemotes.remotes)
+        setSelectedRemote(current => nextRemotes.remotes.some(remote => remote.name === current && remote.push_supported)
+          ? current
+          : nextRemotes.remotes.find(remote => remote.push_supported)?.name ?? '')
       }
     } catch (reason) {
       if (!signal?.aborted) {
         setStatus(null)
         setBranches(null)
+        setRemotes([])
+        setSelectedRemote('')
         setError(errorText(reason, 'Could not inspect this project Git repository.'))
       }
     } finally {
@@ -146,6 +163,72 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
     }
   }
 
+  async function requestPushApproval() {
+    if (!selectedRemote || pushBusy) return
+    setPushBusy('preview')
+    setPushError('')
+    setPushNotice('')
+    try {
+      const preview = await api.post<GitPushPreview>(
+        `/git/projects/${encodeURIComponent(projectId)}/push/preview`,
+        { remote: selectedRemote },
+      )
+      const approval = await createApproval(
+        'git_write',
+        projectId,
+        preview.approval_payload,
+        `Push ${preview.branch} to ${preview.remote} (${preview.host})`,
+      )
+      setPushPreview(preview)
+      setPushApproval(approval)
+      setPushNotice(`Approval ${approval.id} created for ${preview.branch} → ${preview.remote}.`)
+    } catch (reason) {
+      setPushError(errorText(reason, 'Could not prepare the remote push approval.'))
+    } finally {
+      setPushBusy('')
+    }
+  }
+
+  async function completePush(approveFirst: boolean) {
+    if (!pushPreview || !pushApproval || pushBusy) return
+    setPushBusy('push')
+    setPushError('')
+    setPushNotice('')
+    try {
+      if (approveFirst) {
+        await decideApproval(pushApproval.id, true, 'Approved this exact Git branch push from Project Workspace.')
+      }
+      const result = await api.post<GitPushResult>(
+        `/git/projects/${encodeURIComponent(projectId)}/push`,
+        { remote: pushPreview.remote, approval_id: pushApproval.id },
+      )
+      setPushNotice(`Pushed ${result.commit_sha.slice(0, 12)} to ${result.remote}/${result.branch}. No tags or force update.`)
+      setPushPreview(null)
+      setPushApproval(null)
+      setRefreshKey(value => value + 1)
+    } catch (reason) {
+      setPushError(errorText(reason, 'Remote Git push failed.'))
+    } finally {
+      setPushBusy('')
+    }
+  }
+
+  async function denyPush() {
+    if (!pushApproval || pushBusy || pushApproval.status !== 'pending') return
+    setPushBusy('deny')
+    setPushError('')
+    try {
+      await decideApproval(pushApproval.id, false, 'Denied remote Git push from Project Workspace.')
+      setPushApproval(null)
+      setPushPreview(null)
+      setPushNotice('Remote Git push approval denied. No push was performed.')
+    } catch (reason) {
+      setPushError(errorText(reason, 'Could not deny the push approval.'))
+    } finally {
+      setPushBusy('')
+    }
+  }
+
   return (
     <section className="git-inspection-panel" aria-labelledby="git-inspection-title">
       <div className="git-inspection-heading">
@@ -239,9 +322,52 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
               </div>
             )}
           </div>
+          <div className="git-push-box">
+            <div>
+              <strong>Remote push</strong>
+              <p>Push is HTTPS-only for GitHub, GitLab and Bitbucket. It requires a separate one-time approval and never force-pushes or sends tags.</p>
+            </div>
+            <label htmlFor={`git-push-remote-${projectId}`}>Remote</label>
+            <select
+              id={`git-push-remote-${projectId}`}
+              value={selectedRemote}
+              onChange={event => { setSelectedRemote(event.target.value); setPushPreview(null); setPushApproval(null); setPushError(''); setPushNotice('') }}
+              disabled={!remotes.some(remote => remote.push_supported) || Boolean(pushBusy)}
+            >
+              <option value="">Choose a supported remote</option>
+              {remotes.map(remote => <option key={remote.name} value={remote.name} disabled={!remote.push_supported}>
+                {remote.name}{remote.host ? ` · ${remote.host}` : ' · unsupported URL'}
+              </option>)}
+            </select>
+            {!remotes.length && <p className="git-inspection-muted">No Git remote configured. Add an HTTPS remote named origin before pushing.</p>}
+            {remotes.length > 0 && !remotes.some(remote => remote.push_supported) && <p className="git-inspection-muted">Configured remotes are not supported. Use a credential-free HTTPS GitHub, GitLab or Bitbucket URL.</p>}
+            <button className="secondary-button" onClick={() => void requestPushApproval()} disabled={!selectedRemote || Boolean(pushBusy)}>
+              {pushBusy === 'preview' ? 'Preparing push review…' : 'Review remote push'}
+            </button>
+            {pushNotice && <p className="git-commit-notice" role="status">{pushNotice}</p>}
+            {pushError && <p className="git-commit-error" role="alert">{pushError}</p>}
+            {pushPreview && pushApproval && (
+              <div className="git-commit-review">
+                <div className="git-commit-review-head"><strong>Push approval review</strong><span>{pushApproval.status.toUpperCase()}</span></div>
+                <p>Remote <code>{pushPreview.remote}</code> · Host <code>{pushPreview.host}</code></p>
+                <p>Branch <code>{pushPreview.branch}</code> · Commit <code>{pushPreview.head_sha.slice(0, 16)}…</code></p>
+                <p>Refspec <code>{pushPreview.refspec}</code></p>
+                <p className="git-inspection-muted">Approval binds the exact remote URL fingerprint, local HEAD and target branch. Non-fast-forward updates are rejected; force push is unavailable.</p>
+                <div className="git-commit-actions">
+                  <button className="secondary-button" onClick={() => void denyPush()} disabled={Boolean(pushBusy) || pushApproval.status !== 'pending'}>Deny</button>
+                  <button className="primary-button" onClick={() => void completePush(true)} disabled={Boolean(pushBusy) || pushApproval.status !== 'pending'}>
+                    {pushBusy === 'push' ? 'Pushing…' : 'Approve &amp; push'}
+                  </button>
+                  <button className="secondary-button" onClick={() => void completePush(false)} disabled={Boolean(pushBusy)}>
+                    I approved it in Security Center — push
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </>
       )}
-      <p className="git-inspection-safety">Git status, branches and diffs are read-only. A local commit needs explicit approval and never pushes to a remote. Secret/config paths are excluded from previews and blocked from commits.</p>
+      <p className="git-inspection-safety">Git inspection is read-only. Local commits and remote pushes each require separate approvals. Push is limited to one explicit branch on supported HTTPS hosts; no force push, tags, or deployment.</p>
     </section>
   )
 }
