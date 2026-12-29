@@ -59,7 +59,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "approvals",
             "name": "Approval gating",
             "state": "IMPLEMENTED AND VERIFIED",
-            "detail": "Applying proposals, deleting/renaming files, restoring or deleting backups, running terminal commands, MCP connections/tool calls, and credential deletion all require a single-use approval whose kind, subject, and payload must match exactly.",
+            "detail": "Applying proposals, deleting/renaming files, restoring or deleting backups, running terminal commands, MCP connections/tool calls, local Git commits, and credential deletion all require a single-use approval whose kind, subject, and payload must match exactly.",
         },
         {
             "id": "credential_vault",
