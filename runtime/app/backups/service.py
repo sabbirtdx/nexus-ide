@@ -12,7 +12,7 @@ import sqlite3
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -227,6 +227,8 @@ def _collect_workspace_files(include_secrets: bool) -> tuple[list[tuple[Path, st
     total_bytes = 0
     if not workspace_root.exists():
         return files, 0, 0
+    if is_reparse_point(workspace_root):
+        raise BackupError("Workspace root cannot be a symbolic link or reparse point.")
     if os.name == "nt":
         try:
             secure_directory(workspace_root)
@@ -716,9 +718,24 @@ def _extract_workspace_entries(archive_bytes: bytes, manifest: dict[str, Any]) -
 
 
 def _safe_project_destination(project_root: Path, relative_parts: list[str]) -> Path:
-    if any(part in {"", ".", ".."} or part.startswith("/") for part in relative_parts):
+    if any(
+        part in {"", ".", ".."}
+        or part.startswith("/")
+        or "\\" in part
+        or "\x00" in part
+        or ":" in part
+        or PureWindowsPath(part).drive
+        for part in relative_parts
+    ):
         raise BackupError("Backup contains an unsafe workspace path.")
+    cursor = project_root
+    for part in relative_parts[:-1]:
+        cursor = cursor / part
+        if is_reparse_point(cursor):
+            raise BackupError("Backup restore path contains a symbolic link or reparse point.")
     destination = project_root.joinpath(*relative_parts)
+    if is_reparse_point(destination):
+        raise BackupError("Backup restore destination cannot be a symbolic link or reparse point.")
     resolved_parent = destination.parent.resolve()
     root_resolved = project_root.resolve()
     if resolved_parent != root_resolved and root_resolved not in resolved_parent.parents:
@@ -752,6 +769,8 @@ def _secure_workspace_directory_chain(root: Path, target: Path) -> None:
 
 def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id: str | None) -> dict[str, Any]:
     workspace_root = get_workspace_root()
+    if is_reparse_point(workspace_root):
+        raise BackupError("Workspace root cannot be a symbolic link or reparse point.")
     workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         os.chmod(workspace_root, 0o700)
