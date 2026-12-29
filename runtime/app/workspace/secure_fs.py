@@ -43,12 +43,32 @@ def _raise_if_symlink_error(exc: OSError) -> None:
     if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
         raise UnsafeFilesystemPath("Symbolic links and non-directory path components are not allowed.") from exc
 
+def _secure_windows_directory(path: Path) -> None:
+    if os.name != "nt":
+        return
+    try:
+        from app.core.windows_acl import secure_directory
+        secure_directory(path)
+    except Exception as exc:
+        raise UnsafeFilesystemPath("Workspace directory ACL could not be secured.") from exc
+
+
+def _secure_windows_file(path: Path) -> None:
+    if os.name != "nt":
+        return
+    try:
+        from app.core.windows_acl import secure_file
+        secure_file(path)
+    except Exception as exc:
+        raise UnsafeFilesystemPath("Workspace file ACL could not be secured.") from exc
+
 @contextmanager
 def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iterator[tuple[int | None, str, Path]]:
     if not parts:
         raise UnsafeFilesystemPath("A file path is required.")
     fallback = root
     if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        _secure_windows_directory(fallback)
         for part in parts[:-1]:
             fallback = fallback / part
             if fallback.is_symlink():
@@ -57,6 +77,7 @@ def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iter
                 fallback.mkdir(mode=0o700)
             if not fallback.is_dir():
                 raise UnsafeFilesystemPath("A parent directory is unavailable.")
+            _secure_windows_directory(fallback)
         yield None, parts[-1], fallback
         return
     try:
@@ -91,6 +112,7 @@ def read_file(root: Path, parts: list[str], limit: int) -> bytes:
             target = parent / name
             if target.is_symlink():
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
+            _secure_windows_file(target)
             handle = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         else:
             try:
@@ -124,6 +146,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
             if target.is_symlink():
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
             if exists:
+                _secure_windows_file(target)
                 current = read_file(root, parts, 1_048_576)
                 if len(current) > 1_048_576:
                     raise ValueError("file_too_large")
@@ -139,6 +162,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 with os.fdopen(out, "wb") as stream:
                     stream.write(data); stream.flush(); os.fsync(stream.fileno())
                 os.replace(temp, target)
+                _secure_windows_file(target)
             except Exception:
                 temp.unlink(missing_ok=True)
                 raise
@@ -196,6 +220,7 @@ def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
             target = parent / name
             if target.is_symlink() or not target.is_file():
                 raise UnsafeFilesystemPath("Only regular files can be deleted.")
+            _secure_windows_file(target)
             data = read_file(root, parts, 1_048_576)
             digest = hashlib.sha256(data).hexdigest()
             if not hmac.compare_digest(expected_sha256.lower(), digest):
@@ -241,7 +266,9 @@ def rename_file(root: Path, source_parts: list[str], destination_parts: list[str
                 src = src_parent / src_name; dst = dst_parent / dst_name
                 if src.is_symlink() or dst.is_symlink() or dst.exists():
                     raise FileConflict("Destination is unavailable.")
+                _secure_windows_file(src)
                 os.rename(src, dst)
+                _secure_windows_file(dst)
             else:
                 try:
                     os.stat(dst_name, dir_fd=dst_fd, follow_symlinks=False)
@@ -265,10 +292,12 @@ def directory_handle(root: Path, parts: list[str]) -> Iterator[tuple[int | None,
     """Open a directory without following any component symlink."""
     fallback = root
     if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        _secure_windows_directory(fallback)
         for part in parts:
             fallback = fallback / part
             if fallback.is_symlink() or not fallback.is_dir():
                 raise UnsafeFilesystemPath("Workspace directory is unavailable or symbolic.")
+            _secure_windows_directory(fallback)
         yield None, fallback
         return
     try:
