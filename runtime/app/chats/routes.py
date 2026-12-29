@@ -73,7 +73,7 @@ async def delete_chat_record(chat_id: str) -> dict[str, bool]:
 async def send_chat_message(chat_id: str, payload: MessageCreate) -> dict[str, Any]:
     try:
         return await send_message(
-            chat_id, payload.content, provider_id=payload.provider_id, model=payload.model
+            chat_id, payload.content, provider_id=payload.provider_id, model=payload.model, mode=payload.mode
         )
     except ChatNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Chat not found.") from exc
@@ -95,7 +95,7 @@ async def stream_chat_message(chat_id: str, payload: MessageCreate) -> Streaming
     if not payload.content.strip():
         raise HTTPException(status_code=400, detail="Message content cannot be empty.")
     generator = stream_message(
-        chat_id, payload.content, provider_id=payload.provider_id, model=payload.model
+        chat_id, payload.content, provider_id=payload.provider_id, model=payload.model, mode=payload.mode
     )
     return StreamingResponse(
         generator,
