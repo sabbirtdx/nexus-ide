@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-class WindowsACLUnavailable(RuntimeError):
+_FILE_ALL_ACCESS = 0x001F01FF  # STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1FF\n\n\nclass WindowsACLUnavailable(RuntimeError):
     """Raised when Windows ACL protection cannot be applied or verified."""
 
 
@@ -60,7 +60,7 @@ def _make_dacl(win32con: Any, win32security: Any, sids: tuple[Any, ...], directo
     )
     for sid in sids:
         acl.AddAccessAllowedAceEx(
-            win32security.ACL_REVISION, inheritance, win32con.FILE_ALL_ACCESS, sid
+            win32security.ACL_REVISION, inheritance, _FILE_ALL_ACCESS, sid
         )
     return acl
 
