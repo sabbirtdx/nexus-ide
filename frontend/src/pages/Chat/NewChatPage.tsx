@@ -158,7 +158,7 @@ export default function NewChatPage() {
     />
   ) : (
     <ChatLanding
-      onCreated={(id, prompt, route) => {
+      onCreated={(id, prompt, route, mode) => {
         setSeedPrompt(prompt)
         setSeedRoute(route)
         setSeedMode(mode)
@@ -252,7 +252,6 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
               ))}
             </select>
           </label>
-          <ModelModeSelector mode={mode} onChange={setMode} />
           <ModelModeSelector mode={mode} onChange={setMode} />
           <RouteSelectors
             providers={providers}
@@ -739,6 +738,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
           disabled={sending}
         />
         <div className="composer-context">
+          <ModelModeSelector mode={mode} onChange={setMode} />
           <RouteSelectors
             providers={providers}
             providerId={providerId}
