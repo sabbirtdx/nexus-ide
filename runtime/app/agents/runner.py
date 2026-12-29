@@ -351,6 +351,7 @@ async def run_agent_task(
                     temperature=temperature,
                     kind="agent",
                     reference_id=task_id or workflow_run_id or run_id,
+                    mode=model_mode,
                 )
                 _add_usage(aggregate_usage, result.get("usage") or {})
                 raw_text = redact_text(result["text"])
