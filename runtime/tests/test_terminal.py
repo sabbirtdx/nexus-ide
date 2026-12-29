@@ -15,6 +15,40 @@ def blocked_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.terminal.service.detect_sandbox", blocked_sandbox)
 
 
+def test_resource_control_probe_is_read_only_and_does_not_claim_enforcement(tmp_path: Path) -> None:
+    from app.terminal.service import detect_resource_controls
+
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu memory pids\n", encoding="ascii")
+
+    result = detect_resource_controls(str(root))
+
+    assert result["cgroup_version"] == 2
+    assert result["available_controllers"] == ["cpu", "memory", "pids"]
+    assert result["missing_controllers"] == []
+    assert result["cgroup_root_writable"] is True
+    assert result["delegation_verified"] is False
+    assert result["enforcement_ready"] is False
+    assert result["status"] == "prerequisites_detected"
+    assert list(root.iterdir()) == [root / "cgroup.controllers"]
+
+
+def test_resource_control_probe_reports_missing_controllers(tmp_path: Path) -> None:
+    from app.terminal.service import detect_resource_controls
+
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu\n", encoding="ascii")
+
+    result = detect_resource_controls(str(root))
+
+    assert result["missing_controllers"] == ["memory", "pids"]
+    assert result["delegation_verified"] is False
+    assert result["enforcement_ready"] is False
+    assert result["status"] == "unavailable"
+
+
 def test_terminal_status_reports_blocked_without_host_fallback(
     client: TestClient, blocked_terminal: None
 ) -> None:
