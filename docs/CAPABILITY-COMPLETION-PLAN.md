@@ -113,7 +113,7 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 
 ### Phase 4 progress — Windows credential-vault ACL implementation (2026-12-29)
 
-**Implemented on feature/capability-completion; Windows CI verification pending.**
+**Implemented and CI-verified on feature/capability-completion (run #652).**
 
 - Added a Windows-only pywin32 dependency and a dedicated DACL helper.
 - Vault data directory and key file receive protected DACLs granting full control to the current user, LocalSystem, and local Administrators; directory entries inherit to children.
@@ -122,4 +122,4 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 - ACL setup/verification errors fail closed. No permissive fallback is introduced.
 - Added Windows-only regression tests and a windows-latest CI job.
 
-**Remaining gate:** wait for the Windows CI job and fix any platform-specific failures. This is key-file access control, not SQLite or workspace encryption. Local Administrators and SYSTEM retain access by design.
+**Verification:** Windows ACL tests passed in [CI run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). The same run passed the full Linux runtime suite, frontend build/tests, local setup smoke, Playwright E2E, LAN boundary checks, and portable Linux bundle smoke. This is key-file access control, not SQLite or workspace encryption. Local Administrators and SYSTEM retain access by design. Windows workspace ACL behavior and a physical Windows-device install remain separate verification gaps.
