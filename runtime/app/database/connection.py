@@ -39,8 +39,16 @@ def _validate_database_paths(data_dir: Path, database_path: Path) -> None:
             raise RuntimeError("The NEXUS data directory must not be a symbolic link.")
         if database_path.is_symlink():
             raise RuntimeError("The NEXUS SQLite database must not be a symbolic link.")
-        if database_path.exists() and not stat.S_ISREG(database_path.lstat().st_mode):
-            raise RuntimeError("The NEXUS SQLite database path must be a regular file.")
+        for candidate in (
+            database_path,
+            Path(str(database_path) + "-wal"),
+            Path(str(database_path) + "-shm"),
+            Path(str(database_path) + "-journal"),
+        ):
+            if candidate.is_symlink():
+                raise RuntimeError("SQLite database and sidecar paths must not be symbolic links.")
+            if candidate.exists() and not stat.S_ISREG(candidate.lstat().st_mode):
+                raise RuntimeError("SQLite database and sidecar paths must be regular files.")
     except OSError as exc:
         raise RuntimeError("The NEXUS local database path could not be validated safely.") from exc
 
@@ -140,8 +148,8 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
             schema_version = int(version_row["version"]) if version_row else 0
         except sqlite3.Error:
             schema_version = 0
-    except sqlite3.Error as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}", "schema_version": 0}
+    except (sqlite3.Error, RuntimeError, OSError) as exc:
+        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"[:500], "schema_version": 0}
     finally:
         if connection is not None:
             connection.close()
