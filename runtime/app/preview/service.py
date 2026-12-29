@@ -112,8 +112,13 @@ def _allocate_port() -> int:
 
 
 def _detect_framework(script: str) -> tuple[str, list[str], dict[str, str]]:
-    if not isinstance(script, str) or not script.strip() or len(script) > 500:
-        raise PreviewError("package.json must define a dev script containing 1–500 characters.")
+    if (
+        not isinstance(script, str)
+        or not script.strip()
+        or len(script) > 500
+        or any(ord(char) < 32 and char not in "\\t" for char in script)
+    ):
+        raise PreviewError("package.json must define a dev script containing 1–500 printable characters.")
     if re.search(r"--(?:host|hostname)(?:=|\s)", script, re.IGNORECASE):
         raise PreviewError("Remove explicit host/hostname flags from the package dev script; NEXUS supplies a loopback-only host.")
     if re.search(r"\bnext\s+dev\b", script):
@@ -166,8 +171,8 @@ def _build_plan(project_id: str, port: int | None = None) -> dict[str, Any]:
         raise PreviewError("Project node_modules must be a real directory, not a symbolic link.")
 
     npm_path = shutil.which("npm")
-    if not npm_path:
-        raise PreviewError("npm was not found on the runtime PATH.")
+    if not npm_path or not shutil.which("node"):
+        raise PreviewError("Node.js and npm must both be installed on the runtime PATH.")
     command = [npm_path, "run", "dev"]
     if args:
         command.extend(["--", *args, str(port)])
@@ -218,7 +223,7 @@ def preview_start_plan(project_id: str, port: int | None = None) -> dict[str, An
     if not sandbox["available"]:
         raise SandboxUnavailableError(sandbox["reason"])
     plan = _build_plan(project_id, port)
-    _audit(project_id, "preview.plan", f"framework={plan['framework']} port={plan['port']}")
+    _audit(project_id, "plan", f"framework={plan['framework']} port={plan['port']}")
     return plan
 
 
@@ -229,7 +234,10 @@ def _port_is_loopback_only(port: int) -> bool:
     expected_v6 = f"00000000000000000000000001000000:{port:04X}"
     for proc_path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
-            lines = open(proc_path, "r", encoding="ascii").read().splitlines()[1:]
+            with open(proc_path, "r", encoding="ascii") as handle:
+                lines = handle.read().splitlines()[1:]
+        except FileNotFoundError:
+            continue
         except OSError:
             return False
         for line in lines:
@@ -352,16 +360,17 @@ async def start_preview_server(project_id: str, port: int, approval_id: str | No
     sandbox = detect_preview_sandbox(force=True)
     if not sandbox["available"]:
         raise SandboxUnavailableError(sandbox["reason"])
-    try:
-        consume_approval(approval_id, APPROVAL_KIND, project_id, plan["approval_payload"])
-    except ApprovalError as exc:
-        raise PreviewApprovalRequiredError(str(exc)) from exc
-
     active = [item for item in _servers.values() if item.status in {"starting", "running"}]
     if len(active) >= MAX_PREVIEW_SERVERS:
         raise PreviewLimitError(f"At most {MAX_PREVIEW_SERVERS} development preview servers may run at once.")
     if any(item.project_id == project_id for item in active):
         raise PreviewLimitError("This project already has a running preview server. Stop it before starting another.")
+    try:
+        consume_approval(approval_id, APPROVAL_KIND, project_id, plan["approval_payload"])
+    except ApprovalError as exc:
+        if "payload no longer matches" in str(exc).lower():
+            raise PreviewApprovalRequiredError("package.json, dev script, port, or preview options changed after approval. Review a new launch plan.") from exc
+        raise PreviewApprovalRequiredError(str(exc)) from exc
 
     root = project_workspace_root(project_id)
     argv = build_preview_bwrap_command(
@@ -396,18 +405,21 @@ async def start_preview_server(project_id: str, port: int, approval_id: str | No
     )
     _servers[server.id] = server
     server.reader_task = asyncio.create_task(_read_output(server), name=f"nexus-preview-output-{server.id}")
+    if get_setting("system.global_stop", False):
+        await _stop_server(server, "emergency_stop")
+        raise PreviewError("Global emergency stop became active while starting preview.")
     ready = await _wait_until_ready(server)
     if not ready:
         logs = " ".join(item["text"] for item in list(server.logs)[-8:])
         await _stop_server(server, "startup_failed")
-        _audit(project_id, "preview.start.failed", f"framework={server.framework} port={port}")
+        _audit(project_id, "start.failed", f"framework={server.framework} port={port}")
         raise PreviewError(
             "Development server did not become ready on loopback within the startup limit. "
             + (truncate(logs, 700) if logs else "Check project dependencies and the dev script.")
         )
     server.status = "running"
     server.watchdog_task = asyncio.create_task(_watchdog(server), name=f"nexus-preview-watchdog-{server.id}")
-    _audit(project_id, "preview.start", f"server={server.id} framework={server.framework} port={port}")
+    _audit(project_id, "start", f"server={server.id} framework={server.framework} port={port}")
     return _server_summary(server)
 
 
@@ -450,7 +462,7 @@ async def stop_preview_server(server_id: str) -> dict[str, Any]:
     if server.status in {"stopped", "stopping"}:
         return _server_summary(server)
     result = await _stop_server(server, "user_stop")
-    _audit(server.project_id, "preview.stop", f"server={server.id}")
+    _audit(server.project_id, "stop", f"server={server.id}")
     return result
 
 
