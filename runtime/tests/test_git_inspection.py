@@ -278,6 +278,10 @@ def test_git_push_requires_exact_approval_and_uses_non_force_branch_refspec(clie
         ["git", "-C", str(root), "remote", "add", "origin", "https://github.com/sabbirtdx/nexus-demo.git"],
         check=True,
     )
+    subprocess.run(
+        ["git", "-C", str(root), "config", "credential.helper", "!echo repository-helper-must-not-run"],
+        check=True,
+    )
     preview = client.post(
         f"/api/v1/git/projects/{project['id']}/push/preview",
         json={"remote": "origin"},
@@ -311,6 +315,8 @@ def test_git_push_requires_exact_approval_and_uses_non_force_branch_refspec(clie
     assert "--force" not in pushed_args
     assert "--no-follow-tags" in pushed_args
     assert "--recurse-submodules=no" in pushed_args
+    assert "credential.helper=" in pushed_args
+    assert not any("repository-helper-must-not-run" in arg for arg in pushed_args)
 
 
 def test_git_push_rejects_untrusted_or_credential_bearing_remote_urls(client: TestClient) -> None:
