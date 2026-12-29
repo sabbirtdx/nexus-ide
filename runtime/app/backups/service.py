@@ -290,6 +290,14 @@ def _snapshot_database(include_secrets: bool) -> bytes:
     source_path = get_database_path()
     with tempfile.NamedTemporaryFile(prefix="nexus-db-snapshot-", suffix=".sqlite3", delete=False) as handle:
         temp_path = Path(handle.name)
+    if os.name == "nt":
+        try:
+            secure_file(temp_path)
+        except WindowsACLUnavailable as exc:
+            temp_path.unlink(missing_ok=True)
+            raise BackupError("The Windows database snapshot ACL could not be secured.") from exc
+    else:
+        os.chmod(temp_path, 0o600)
     try:
         source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
         destination = sqlite3.connect(str(temp_path))
@@ -596,8 +604,19 @@ def _verify_protected_file(backup_id: str, passphrase: str | None) -> tuple[dict
                 add("vault_key", VAULT_KEY_ENTRY in names, "Vault key entry is present.")
 
             with tempfile.NamedTemporaryFile(prefix="nexus-verify-", suffix=".sqlite3", delete=False) as handle:
-                handle.write(db_raw)
                 verify_db_path = Path(handle.name)
+            if os.name == "nt":
+                try:
+                    secure_file(verify_db_path)
+                except WindowsACLUnavailable as exc:
+                    verify_db_path.unlink(missing_ok=True)
+                    raise BackupError("The Windows backup verification database ACL could not be secured.") from exc
+            else:
+                os.chmod(verify_db_path, 0o600)
+            with verify_db_path.open("wb") as handle:
+                handle.write(db_raw)
+                handle.flush()
+                os.fsync(handle.fileno())
             try:
                 conn = sqlite3.connect(str(verify_db_path))
                 try:
