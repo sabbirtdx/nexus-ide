@@ -325,7 +325,7 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
           <div className="git-push-box">
             <div>
               <strong>Remote push</strong>
-              <p>Push is HTTPS-only for GitHub, GitLab and Bitbucket. It requires a separate one-time approval and never force-pushes or sends tags.</p>
+              <p>Push is HTTPS-only for GitHub, GitLab and Bitbucket. Configure your own global Git credential helper first. It requires a separate one-time approval and never force-pushes or sends tags.</p>
             </div>
             <label htmlFor={`git-push-remote-${projectId}`}>Remote</label>
             <select
