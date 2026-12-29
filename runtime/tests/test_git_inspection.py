@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 
 from fastapi.testclient import TestClient
@@ -69,3 +70,26 @@ def test_local_git_rejects_missing_or_unsafe_repository(client: TestClient) -> N
     unsafe = client.get(f"/api/v1/git/projects/{project['id']}/status")
     assert unsafe.status_code == 409
     assert "symbolic" in unsafe.json()["detail"].lower()
+
+
+
+def test_agent_git_read_tools_use_the_same_project_scoped_inspection(client: TestClient) -> None:
+    from app.agents.tool_executor import execute_agent_tool
+
+    project = create_project(client, "Agent Git inspection")
+    root = _init_repo(project["id"])
+    (root / "tracked.txt").write_text("agent-visible change\n", encoding="utf-8")
+
+    status = asyncio.run(execute_agent_tool("frontend", project["id"], "git.status", {}))
+    assert status["branch"] == "main"
+    assert status["change_count"] == 1
+    assert status["read_only"] is True
+
+    diff = asyncio.run(execute_agent_tool("frontend", project["id"], "git.diff", {"staged": False}))
+    assert "+agent-visible change" in diff["diff"]
+    assert diff["read_only"] is True
+
+    from app.tools.service import is_tool_allowed
+    assert is_tool_allowed("agent_role", "frontend", "git.status") is True
+    assert is_tool_allowed("agent_role", "frontend", "git.branches") is True
+    assert is_tool_allowed("agent_role", "frontend", "git.diff") is True
