@@ -109,3 +109,10 @@ The capability-completion branch adds defense-in-depth to the AES-GCM credential
 - Five regression tests were added in `runtime/tests/test_vault_key_security.py`; runtime CI passed in run [#626](https://github.com/sabbirtdx/nexus-ide/actions/runs/52513592558).
 
 **Platform and data-at-rest limits:** POSIX mode enforcement is not Windows ACL enforcement; Windows ACL behavior remains unimplemented/unverified. SQLite and workspace contents are not encrypted by this change. The SQLite data directory and database file are restricted to owner-only POSIX permissions by the connection layer, but this is access control, not encryption. Full database/workspace encryption remains not implemented.
+
+
+## Follow-up verification — workspace file permissions (2026-12-29)
+
+The POSIX descriptor-based workspace writer now prevents a file's group/other permission bits from being carried forward during an atomic rewrite. It preserves only the owner's permission bits (including owner execute when present). This closes a gap where an existing workspace file created with permissive mode bits could retain those bits after an API rewrite.
+
+Two regression tests cover rewriting a group/world-readable file to owner-only mode and preserving owner execute while stripping group/other access. These tests are pending CI verification on the current branch. This is POSIX filesystem access control, not file-content encryption; Windows ACL behavior remains unverified.
