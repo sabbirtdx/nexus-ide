@@ -276,3 +276,43 @@ def test_clearing_enabled_provider_key_preserves_credential_on_rejection(
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["has_api_key"] is False
     assert cleared.json()["config"]["enabled"] is False
+
+
+def test_free_mode_rejects_unknown_or_paid_provider_even_after_opt_in(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/openai_compatible",
+        json={
+            "enabled": True,
+            "base_url": "https://8.8.8.8/v1",
+            "default_model": "remote-model",
+            "api_key": "sk-free-mode-policy-test",
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    free_selection = client.post("/api/v1/router/select", json={"task_type": "coding", "mode": "free"})
+    assert free_selection.status_code == 200
+    body = free_selection.json()
+    assert body["selected"] is None
+    assert any(
+        item["reason"] == "Free mode only allows verified local or free providers."
+        for item in body["rejected"]
+    )
+
+    manual_free_selection = client.post(
+        "/api/v1/router/select",
+        json={
+            "task_type": "coding",
+            "mode": "free",
+            "manual_provider": "openai_compatible",
+            "manual_model": "remote-model",
+        },
+    )
+    assert manual_free_selection.status_code == 200
+    assert manual_free_selection.json()["selected"] is None
+
+
+def test_free_mode_rejects_invalid_mode_value(client: TestClient) -> None:
+    response = client.post("/api/v1/router/select", json={"mode": "unlimited"})
+    assert response.status_code == 422
