@@ -96,3 +96,16 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 - Each implementation phase adds targeted automated tests and updates `GET /api/v1/capabilities` only after its behavior is actually implemented.
 - Run the full integrated suite after all planned phases and the demo applications are ready.
 - No production deployment, database migration, release, or merge to `main` is authorized by this plan alone.
+
+
+### Phase 4 progress — credential-vault key-file hardening (2026-12-29)
+
+**Implemented and CI-verified on `feature/capability-completion`.**
+
+- Vault master-key reads reject symbolic links and non-regular files; reads use `O_NOFOLLOW` where the platform provides it.
+- On POSIX systems, the vault data directory is restricted to mode `0700` and the key file to `0600`; pre-existing key permissions are tightened.
+- New key creation uses exclusive file creation, writes and flushes the key, and calls `fsync`; concurrent creation is handled by safely re-reading the winner's file.
+- A missing key in read-only lookup mode remains non-creating.
+- Regression tests cover missing-key behavior, owner-only permissions, symlink rejection, non-regular-file rejection, and permission tightening.
+
+**Security boundary / remaining work:** This protects the credential-vault key file on POSIX. It does not encrypt the SQLite database or workspace files. Windows ACL protection has not been implemented or verified. SQLCipher and workspace encryption remain design/evaluation work and must not be treated as complete. No database migration or storage-format change was made.
