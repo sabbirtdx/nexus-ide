@@ -116,3 +116,8 @@ The policy fails closed and grants full access only to the current user, LocalSy
 - Static HTML preview sanitization and frontend regression tests passed in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
 - SQLCipher, workspace-content encryption, and dynamic Vite/React preview remain open. Their platform, key-management, backup/restore, and network-isolation gates are documented in [ENCRYPTION-AND-PREVIEW-DECISIONS.md](ENCRYPTION-AND-PREVIEW-DECISIONS.md).
 - No storage migration or public network exposure was introduced.
+
+
+## Backup/restore hardening update — 2026-12-29
+
+[CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190) passed all six jobs. Backup/restore now protects temporary plaintext ZIP and SQLite files, secures Windows restore staging and vault-key files, uses the protected database connection during restore, and rejects cross-platform traversal/reparse paths. These controls do not encrypt SQLite or workspace contents. SQLCipher and workspace-content encryption remain release gates.
