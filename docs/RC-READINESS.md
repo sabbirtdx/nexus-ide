@@ -109,3 +109,10 @@ Latest full CI for the current capability-completion branch: [run #660](https://
 - Backup directory and backup archives, including reparse-point rejection.
 
 The policy fails closed and grants full access only to the current user, LocalSystem, and local Administrators. This is OS-level access control, not content encryption. SQLCipher, workspace encryption, physical Windows-device verification, Termux verification, and two-device LAN testing remain open release gates.
+
+
+## Preview and encryption decision update — 2026-12-29
+
+- Static HTML preview sanitization and frontend regression tests passed in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
+- SQLCipher, workspace-content encryption, and dynamic Vite/React preview remain open. Their platform, key-management, backup/restore, and network-isolation gates are documented in [ENCRYPTION-AND-PREVIEW-DECISIONS.md](ENCRYPTION-AND-PREVIEW-DECISIONS.md).
+- No storage migration or public network exposure was introduced.
