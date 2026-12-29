@@ -171,7 +171,7 @@ function buildStaticPreviewDocument(source: string): string {
   meta.setAttribute('http-equiv', 'Content-Security-Policy')
   meta.setAttribute('content', PREVIEW_BLOB_CSP)
   doc.head.prepend(meta)
-  return `<!doctype html>\\n${doc.documentElement.outerHTML}`
+  return `<!doctype html>\n${doc.documentElement.outerHTML}`
 }
 
 function parentOf(path: string): string {
