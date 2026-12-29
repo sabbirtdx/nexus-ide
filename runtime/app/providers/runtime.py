@@ -53,6 +53,7 @@ async def complete_with_router(
     temperature: float = 0.2,
     kind: str = "chat",
     reference_id: str | None = None,
+    mode: str = "pro",
 ) -> dict[str, Any]:
     if get_setting("system.global_stop", False):
         raise ProviderError(
@@ -67,6 +68,7 @@ async def complete_with_router(
         requires_tools=requires_tools,
         manual_provider=manual_provider,
         manual_model=manual_model,
+        mode=mode,
     )
     selected = decision.get("selected")
     if selected is None:
@@ -146,6 +148,7 @@ async def stream_with_router(
     temperature: float = 0.2,
     kind: str = "chat",
     reference_id: str | None = None,
+    mode: str = "pro",
 ) -> AsyncIterator[dict[str, Any]]:
     if get_setting("system.global_stop", False):
         yield {
@@ -159,6 +162,7 @@ async def stream_with_router(
         project_id=project_id,
         manual_provider=manual_provider,
         manual_model=manual_model,
+        mode=mode,
     )
     selected = decision.get("selected")
     if selected is None:
