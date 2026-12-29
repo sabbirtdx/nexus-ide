@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, GitBranch, RefreshCw } from 'lucide-react'
-import { api, errorText } from '../../services/api'
+import { AlertTriangle, GitBranch, GitCommit, Lock, RefreshCw, ShieldCheck } from 'lucide-react'
+import { api, createApproval, decideApproval, errorText } from '../../services/api'
+import type { ApprovalRecord } from '../../services/api'
 
 type GitChange = { index_status: string; worktree_status: string; path: string }
 type GitStatus = {
@@ -15,6 +16,8 @@ type GitStatus = {
 }
 type GitBranches = { current: string; branches: string[] }
 type GitDiff = { diff: string; staged: boolean; truncated: boolean; note: string }
+type GitCommitPreview = { branch: string; head_sha: string; message: string; staged_paths: string[]; staged_diff_sha256: string; diff: string; approval_kind: string; approval_payload: Record<string, unknown>; requires_approval: boolean }
+type GitCommitResult = { committed: boolean; pushed: boolean; branch: string; commit_sha: string; committed_paths: string[]; index_refreshed: boolean; note: string }
 
 export default function GitInspectionPanel({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<GitStatus | null>(null)
@@ -24,6 +27,12 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [commitMessage, setCommitMessage] = useState('')
+  const [commitPreview, setCommitPreview] = useState<GitCommitPreview | null>(null)
+  const [commitApproval, setCommitApproval] = useState<ApprovalRecord | null>(null)
+  const [commitBusy, setCommitBusy] = useState('')
+  const [commitError, setCommitError] = useState('')
+  const [commitNotice, setCommitNotice] = useState('')
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
@@ -66,6 +75,74 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
       setError(errorText(reason, 'Could not load the Git diff.'))
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function requestCommitApproval() {
+    if (!commitMessage.trim() || commitBusy) return
+    setCommitBusy('preview')
+    setCommitError('')
+    setCommitNotice('')
+    try {
+      const preview = await api.post<GitCommitPreview>(
+        `/git/projects/${encodeURIComponent(projectId)}/commit/preview`,
+        { message: commitMessage.trim() },
+      )
+      const approval = await createApproval(
+        'git_write',
+        projectId,
+        preview.approval_payload,
+        `Local Git commit on ${preview.branch}: ${preview.staged_paths.join(', ')}`,
+      )
+      setCommitPreview(preview)
+      setCommitApproval(approval)
+      setCommitNotice(`Approval ${approval.id} created. Review the exact staged snapshot before committing.`)
+    } catch (reason) {
+      setCommitError(errorText(reason, 'Could not prepare the local commit approval.'))
+    } finally {
+      setCommitBusy('')
+    }
+  }
+
+  async function completeCommit(approveFirst: boolean) {
+    if (!commitPreview || !commitApproval || commitBusy) return
+    setCommitBusy('commit')
+    setCommitError('')
+    setCommitNotice('')
+    try {
+      if (approveFirst) {
+        await decideApproval(commitApproval.id, true, 'Approved this exact local Git commit from Project Workspace.')
+      }
+      const result = await api.post<GitCommitResult>(
+        `/git/projects/${encodeURIComponent(projectId)}/commit`,
+        { message: commitPreview.message, approval_id: commitApproval.id },
+      )
+      setCommitNotice(`Committed ${result.commit_sha.slice(0, 12)} on ${result.branch}. No remote push was performed.`)
+      setCommitPreview(null)
+      setCommitApproval(null)
+      setCommitMessage('')
+      setDiff(null)
+      setRefreshKey(value => value + 1)
+    } catch (reason) {
+      setCommitError(errorText(reason, 'Local Git commit failed.'))
+    } finally {
+      setCommitBusy('')
+    }
+  }
+
+  async function denyCommit() {
+    if (!commitApproval || commitBusy || commitApproval.status !== 'pending') return
+    setCommitBusy('deny')
+    setCommitError('')
+    try {
+      await decideApproval(commitApproval.id, false, 'Denied local Git commit from Project Workspace.')
+      setCommitApproval(null)
+      setCommitPreview(null)
+      setCommitNotice('Local Git commit approval denied. No commit was created.')
+    } catch (reason) {
+      setCommitError(errorText(reason, 'Could not deny the commit approval.'))
+    } finally {
+      setCommitBusy('')
     }
   }
 
@@ -121,9 +198,47 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
               <p className="git-inspection-muted">{diff.note}</p>
             </div>
           )}
+          <div className="git-commit-box">
+            <div>
+              <strong><GitCommit size={15} /> Local commit</strong>
+              <p>Only staged changes can be committed. A one-time approval is required; push is separate and is not available yet.</p>
+            </div>
+            <label htmlFor={`git-commit-message-${projectId}`}>Commit message</label>
+            <input
+              id={`git-commit-message-${projectId}`}
+              value={commitMessage}
+              onChange={event => { setCommitMessage(event.target.value); setCommitError(''); setCommitNotice('') }}
+              maxLength={500}
+              placeholder="Describe the staged changes"
+            />
+            <button className="secondary-button" onClick={() => void requestCommitApproval()} disabled={!commitMessage.trim() || Boolean(commitBusy)}>
+              {commitBusy === 'preview' ? 'Preparing review…' : <><ShieldCheck size={14} /> Review staged commit</>}
+            </button>
+            {commitNotice && <p className="git-commit-notice" role="status">{commitNotice}</p>}
+            {commitError && <p className="git-commit-error" role="alert">{commitError}</p>}
+            {commitPreview && commitApproval && (
+              <div className="git-commit-review">
+                <div className="git-commit-review-head">
+                  <strong>Approval review</strong>
+                  <span>{commitApproval.status.toUpperCase()}</span>
+                </div>
+                <p>Branch <code>{commitPreview.branch}</code> · {commitPreview.staged_paths.length} staged file(s)</p>
+                <p>Snapshot <code>{commitPreview.staged_diff_sha256.slice(0, 20)}…</code></p>
+                <ul>{commitPreview.staged_paths.map(file => <li key={file}><code>{file}</code></li>)}</ul>
+                <pre>{commitPreview.diff}</pre>
+                <p className="git-inspection-muted">The approval is bound to the exact branch, HEAD, index, staged diff and commit message. Any staged change invalidates it.</p>
+                <div className="git-commit-actions">
+                  <button className="secondary-button" onClick={() => void denyCommit()} disabled={Boolean(commitBusy) || commitApproval.status !== 'pending'}>Deny</button>
+                  <button className="primary-button" onClick={() => void completeCommit(commitApproval.status === 'pending')} disabled={Boolean(commitBusy)}>
+                    {commitBusy === 'commit' ? 'Committing…' : <><Lock size={13} /> {commitApproval.status === 'pending' ? 'Approve & commit' : 'I approved it — commit'}</>}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </>
       )}
-      <p className="git-inspection-safety">Inspection does not modify Git state or contact a remote. Untracked files appear in status but not in the diff.</p>
+      <p className="git-inspection-safety">Git status, branches and diffs are read-only. A local commit needs explicit approval and never pushes to a remote. Secret/config paths are excluded from previews and blocked from commits.</p>
     </section>
   )
 }
