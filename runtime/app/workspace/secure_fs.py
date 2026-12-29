@@ -163,7 +163,10 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
                     raise FileConflict("File changed since it was loaded.")
                 exists = True
-                mode = stat.S_IMODE(info.st_mode)
+                # Workspace files are private to the runtime owner. Preserve
+                # owner execute/read/write bits, but never carry group/other
+                # permissions forward when atomically replacing a file.
+                mode = stat.S_IMODE(info.st_mode) & 0o700
             except FileNotFoundError:
                 if expected_sha256 is not None:
                     raise FileConflict("File no longer exists.")
