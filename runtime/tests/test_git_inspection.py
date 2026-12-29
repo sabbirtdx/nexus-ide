@@ -238,3 +238,32 @@ def test_local_git_commit_obeys_global_emergency_stop(client: TestClient) -> Non
         check=True, capture_output=True, text=True,
     ).stdout.strip()
     assert head_after == head_before
+
+
+def test_local_git_approval_commit_supports_first_commit(client: TestClient) -> None:
+    project = create_project(client, "Git first commit")
+    root = project_workspace_root(project["id"])
+    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "NEXUS Test"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "nexus-test@example.invalid"], check=True)
+    (root / "README.md").write_text("# First commit\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "README.md"], check=True)
+
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit/preview",
+        json={"message": "Initial project commit"},
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["head_sha"] == ""
+    approval_id = approve(client, "git_write", project["id"], preview.json()["approval_payload"])
+    committed = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit",
+        json={"message": "Initial project commit", "approval_id": approval_id},
+    )
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["committed"] is True
+    assert committed.json()["index_refreshed"] is True
+    assert subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--format=%s"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip() == "Initial project commit"
