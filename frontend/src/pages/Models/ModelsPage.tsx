@@ -331,7 +331,7 @@ export default function ModelsPage() {
                         </span>
                         <input
                           className="input mono"
-                          value={provider.config.fixed_base_url ? provider.config.fixed_base_url : draft.base_url}
+                          value={provider.config.fixed_base_url ? provider.config.effective_base_url : draft.base_url}
                           onChange={event => patchDraft(provider.id, { base_url: event.target.value })}
                           disabled={Boolean(provider.config.fixed_base_url)}
                           placeholder={provider.config.fixed_base_url ? '' : 'https://… or http://127.0.0.1:…'}
