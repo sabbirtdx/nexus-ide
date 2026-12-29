@@ -58,6 +58,7 @@ type PermissionReport = {
 }
 
 type RoleItem = { id: string; name: string }
+type ToolCatalog = { tools: { id: string; implemented: boolean }[] }
 
 type PendingInstall = { approval: ApprovalRecord; item: CatalogItem }
 
@@ -65,6 +66,7 @@ export default function MarketplacePage() {
   const { projects } = useProjects()
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [roles, setRoles] = useState<RoleItem[]>([])
+  const [implementedTools, setImplementedTools] = useState<string[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -92,6 +94,17 @@ export default function MarketplacePage() {
         trust_note: catalogResult?.trust_note ?? '',
       })
       setRoles(Array.isArray(rolesResult) ? rolesResult : [])
+      try {
+        const toolCatalog = await api.get<ToolCatalog>('/tools')
+        setImplementedTools(
+          Array.isArray(toolCatalog?.tools)
+            ? toolCatalog.tools.filter(tool => tool.implemented).map(tool => tool.id)
+            : null,
+        )
+      } catch {
+        // Keep the backend as the final permission validator if the tool catalog is unavailable.
+        setImplementedTools(null)
+      }
     } catch (reason) {
       setError(errorText(reason, 'Could not load the local plugin catalog.'))
     } finally {
@@ -219,6 +232,10 @@ export default function MarketplacePage() {
   async function grantPermission() {
     if (!selectedId || !report || report.requested.length === 0 || !subjectId) return
     const requested = report.requested[Math.min(requestedIndex, report.requested.length - 1)]
+    if (implementedTools && !implementedTools.includes(requested.tool_name)) {
+      setError('This tool is not implemented. Permission grants are unavailable until it is implemented.')
+      return
+    }
     setBusy('grant')
     setError('')
     setNotice('')
@@ -493,15 +510,26 @@ export default function MarketplacePage() {
                       value={requestedIndex}
                       onChange={event => setRequestedIndex(Number(event.target.value))}
                     >
-                      {report.requested.map((entry, index) => (
-                        <option key={`${entry.tool_name}-${entry.permission}`} value={index}>
-                          {entry.tool_name} → {entry.permission}
-                        </option>
-                      ))}
+                      {report.requested.map((entry, index) => {
+                        const unavailable = implementedTools !== null && !implementedTools.includes(entry.tool_name)
+                        return (
+                          <option key={`${entry.tool_name}-${entry.permission}`} value={index} disabled={unavailable}>
+                            {entry.tool_name} → {entry.permission}{unavailable ? ' (not implemented — unavailable)' : ''}
+                          </option>
+                        )
+                      })}
                     </select>
                   </label>
                   <div className="form-actions">
-                    <button className="primary-button" type="submit" disabled={busy === 'grant' || !subjectId}>
+                    <button
+                      className="primary-button"
+                      type="submit"
+                      disabled={
+                        busy === 'grant' ||
+                        !subjectId ||
+                        Boolean(report.requested[Math.min(requestedIndex, report.requested.length - 1)] && implementedTools && !implementedTools.includes(report.requested[Math.min(requestedIndex, report.requested.length - 1)].tool_name))
+                      }
+                    >
                       {busy === 'grant' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} Grant
                     </button>
                   </div>
