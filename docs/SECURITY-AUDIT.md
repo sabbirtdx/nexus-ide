@@ -167,3 +167,15 @@ The DACL grants full access only to the current user, LocalSystem, and local Adm
 ## Static preview hardening — 2026-12-29
 
 The HTML preview path now removes script nodes, stylesheet links, base elements, forms, nested frames/objects/embeds, meta refresh redirects, and navigable anchor targets before creating the sandboxed blob document. The blob CSP adds a navigation restriction. The iframe remains sandboxed without script, form, popup, or top-navigation permissions. Frontend regression tests exercise malicious script, refresh, anchor, iframe, and form content. Verified in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
+
+
+## Backup/restore temporary-file hardening — 2026-12-29
+
+- Temporary plaintext ZIP archives are now created inside the protected backups directory, not the shared OS temporary directory; POSIX mode is 0600 and Windows DACL is verified before writing.
+- SQLite snapshot, verification, and restore temporary files receive restrictive POSIX permissions or a protected Windows DACL before database content is written.
+- Database restore uses the normal protected database connection helper.
+- Workspace restore protects the root, staging tree, nested directories, and restored files; failed full-tree swaps attempt to restore the original workspace.
+- Vault-key restore protects its temporary and final files.
+- Archive manifest and restore paths reject Windows-style traversal, drive syntax, symbolic links, and reparse points.
+
+**Verification:** [CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190) passed all six jobs, including Windows backup creation/verification/restore and cross-platform runtime tests. This is filesystem access control, not encrypted SQLite or workspace content.
