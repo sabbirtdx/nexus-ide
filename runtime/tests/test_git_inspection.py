@@ -199,3 +199,39 @@ def test_local_git_commit_rejects_staged_secret_paths(client: TestClient) -> Non
         check=True, capture_output=True, text=True,
     ).stdout.strip()
     assert head
+
+
+def test_local_git_commit_obeys_global_emergency_stop(client: TestClient) -> None:
+    from app.core.settings import set_setting
+
+    project = create_project(client, "Git emergency stop")
+    root = _init_repo(project["id"])
+    (root / "tracked.txt").write_text("stop test\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    preview = client.post(
+        f"/api/v1/git/projects/{project['id']}/commit/preview",
+        json={"message": "Must not commit during emergency stop"},
+    )
+    assert preview.status_code == 200, preview.text
+    approval_id = approve(client, "git_write", project["id"], preview.json()["approval_payload"])
+    head_before = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+    set_setting("system.global_stop", True)
+    try:
+        response = client.post(
+            f"/api/v1/git/projects/{project['id']}/commit",
+            json={"message": "Must not commit during emergency stop", "approval_id": approval_id},
+        )
+        assert response.status_code == 409
+        assert "emergency stop" in response.json()["detail"].lower()
+    finally:
+        set_setting("system.global_stop", False)
+
+    head_after = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    assert head_after == head_before
