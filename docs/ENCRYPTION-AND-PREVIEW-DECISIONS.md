@@ -88,3 +88,38 @@ Windows ACL coverage is CI-verified, but ACLs are not content encryption. SQLCip
 - SQLCipher plaintext-to-encrypted migration: https://www.zetetic.net/sqlcipher/encrypting-plaintext-databases/
 - SQLCipher API and export behavior: https://www.zetetic.net/sqlcipher/sqlcipher-api/
 - Python SQLCipher bindings and platform wheel details: https://pypi.org/project/sqlcipher3-binary/
+
+## 5. Dynamic preview bridge feasibility — candidate, not approved for runtime
+
+Date: 2026-12-29
+
+A host-network-bound Vite port is rejected. A possible alternative for a future prototype is a per-preview Unix-domain socket (UDS) bridge:
+
+1. The runtime creates a private per-preview directory and a random preview capability.
+2. The preview process runs inside its own sandbox and listens only on a UDS located in that preview's private directory. No TCP listener is exposed by the preview process.
+3. The host runtime owns the browser-facing HTTP/WebSocket endpoint and proxies only to that preview's exact UDS. It must never accept a caller-supplied socket path, project path, host, or upstream URL.
+4. The UDS directory is mounted into only the selected preview sandbox. The socket path and capability are unique per preview and are removed during every cleanup path.
+5. Browser access requires a short-lived, unguessable capability bound to the preview and project. Responses must enforce an isolated origin, strict no-store/no-referrer behavior, and restrictive response headers. The capability must not be placed in query strings where it can leak through logs or referrers.
+6. HTTP and WebSocket proxying must apply the same authentication, project binding, size limits, timeouts, and lifecycle checks. WebSocket upgrade must not bypass authorization.
+7. The proxy must reject absolute-form URLs, hop-by-hop header abuse, path traversal, host override headers, cross-project identifiers, and requests after the preview is stopped.
+
+### Threats that remain to be proven
+
+- A malicious project process can speak directly to its own mounted UDS. The proxy protocol must therefore expose only a narrow byte-stream relay to that one preview, not privileged host operations.
+- A preview server can serve malicious HTML/JavaScript to the browser. It must run on a dedicated isolated origin with no ambient runtime credentials, no parent-origin access, and no permissive CORS.
+- WebSocket and hot-module-reload traffic must not create an alternate route to host services.
+- The host proxy must not become a general-purpose SSRF/open-proxy endpoint.
+- A compromised preview must not access another preview's socket or capability.
+- The design must work without Linux network namespaces only if the process/filesystem sandbox still provides adequate isolation. If Termux cannot provide the required process and filesystem isolation, Dynamic Preview must remain unavailable there.
+
+### Prototype acceptance gates
+
+- Unit tests for capability generation, expiry, project binding, revocation, path normalization, header filtering, and request-size limits.
+- Integration tests proving a preview cannot connect to host loopback services, cloud metadata endpoints, arbitrary internet destinations, or another project's socket.
+- WebSocket/HMR authentication and cross-project isolation tests.
+- Process-tree cleanup tests for normal stop, timeout, crash, project switch, and runtime shutdown.
+- Resource limits for CPU, memory, process count, output, and wall-clock time.
+- CI on Linux plus a documented Termux capability check. No host-network fallback.
+- Security review before enabling the feature in the UI or marking it as supported.
+
+**Decision:** This is a feasibility candidate only. No preview bridge, TCP port exposure, runtime behavior, or terminal sandbox change is approved by this section. Keep static HTML/SVG preview as the only supported preview until every acceptance gate passes.
