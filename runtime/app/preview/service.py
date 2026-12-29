@@ -391,7 +391,7 @@ async def start_preview_server(project_id: str, port: int, approval_id: str | No
         raise PreviewError(f"Could not start the sandboxed preview process: {type(exc).__name__}.") from exc
 
     server = PreviewServer(
-        id=new_id("preview"),
+        id=new_id(),
         project_id=project_id,
         owner_id=owner_scope_id(),
         port=port,
@@ -480,4 +480,4 @@ async def close_all_preview_servers(reason: str = "shutdown") -> int:
 
 def _audit(project_id: str, action: str, detail: str) -> None:
     with get_connection() as connection:
-        record_audit(connection, f"preview.{action}", project_id, truncate(detail, 300))
+        record_audit(connection, action, project_id, truncate(detail, 300))
