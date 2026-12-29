@@ -41,7 +41,7 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 - Local commit requires staged changes and a fresh, single-use `git_write` approval bound to the project, current branch, HEAD SHA, Git index digest, staged diff SHA-256, staged paths, and exact commit message. It uses `git commit-tree` and a compare-and-swap branch ref update; the index is refreshed only when its post-snapshot digest is unchanged.
 - Secret/config paths are rejected and the global emergency stop blocks commits. Git identity is read from the user's local/global Git configuration. Commit hooks and automatic signing are not invoked by this low-level commit path.
 - Remote push is a separate one-time approval bound to the effective push-URL fingerprint, local HEAD, branch, and explicit branch-to-same-branch refspec. It is HTTPS-only for GitHub, GitLab, and Bitbucket; credential-bearing URLs are rejected; repository-local credential helpers and hooks are disabled; only the user's global credential helpers may run.
-- Push never uses force, tags, mirror mode, implicit refspecs, or deployment. Non-fast-forward updates are rejected by Git.
+- Push never uses force, tags, mirror mode, implicit refspecs, or deployment. Non-fast-forward updates are rejected by Git. CI tests the approval and command boundary with a mocked transport; a real third-party remote and user credential helper have not yet been live-tested.
 - Remaining: automatic background commits/pushes remain intentionally unsupported. Expand remote-host support only with an explicit allowlist and security review.
 
 ### Phase 3 — Full JavaScript and development-server preview
