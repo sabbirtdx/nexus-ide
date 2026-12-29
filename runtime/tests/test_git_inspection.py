@@ -112,3 +112,15 @@ def test_local_git_diff_excludes_secret_paths(client: TestClient) -> None:
     assert "changed-secret" not in diff
     assert "PRIVATE_KEY" not in diff
     assert response.json()["files_included"] == 0
+
+
+def test_capability_matrix_reports_local_git_and_bounded_agent_tools(client: TestClient) -> None:
+    response = client.get("/api/v1/capabilities")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    by_id = {item["id"]: item for item in body["capabilities"]}
+    assert by_id["local_git_inspection"]["state"] == "IMPLEMENTED AND VERIFIED"
+    assert "read-only" in by_id["local_git_inspection"]["detail"]
+    assert "four" in by_id["agents"]["detail"]
+    assert "git.status" in by_id["tools"]["detail"]
+    assert "autonomous_agent_write_execution_and_terminal_tools" in body["not_implemented"]
