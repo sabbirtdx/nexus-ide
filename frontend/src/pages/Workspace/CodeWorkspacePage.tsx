@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -241,6 +241,12 @@ export default function CodeWorkspacePage() {
   const [previewSourceUrl, setPreviewSourceUrl] = useState('')
   const [previewKind, setPreviewKind] = useState<'html' | 'svg' | ''>('')
   const [previewError, setPreviewError] = useState('')
+  const projectRef = useRef(projectId)
+  const listingRequestRef = useRef(0)
+  const fileRequestRef = useRef(0)
+  const searchRequestRef = useRef(0)
+  const proposalListRequestRef = useRef(0)
+  const proposalDetailRequestRef = useRef(0)
 
   useEffect(() => {
     setPreviewSourceUrl('')
@@ -356,6 +362,29 @@ export default function CodeWorkspacePage() {
   }
 
   const resetWorkspace = useCallback(() => {
+    listingRequestRef.current += 1
+    fileRequestRef.current += 1
+    searchRequestRef.current += 1
+    proposalListRequestRef.current += 1
+    proposalDetailRequestRef.current += 1
+    setLoadingListing(false)
+    setLoadingFile(false)
+    setSearchBusy(false)
+    setProposalsLoading(false)
+    setDetailLoading(false)
+    setNewFileOpen(false)
+    setNewFileBusy(false)
+    setNewFileError('')
+    setNewFolderOpen(false)
+    setNewFolderBusy(false)
+    setNewFolderError('')
+    setRenameOpen(false)
+    setRenameBusy(false)
+    setRenameError('')
+    setDeleteOpen(false)
+    setPendingBusy('')
+    setApplyBusy('')
+    setRejectBusy(false)
     setListing(null)
     setCurrentPath('')
     setOpenTabs([])
@@ -372,10 +401,13 @@ export default function CodeWorkspacePage() {
     setDetailError('')
     setApplyPending(null)
     setApplyResult(null)
+    setApplyBusy('')
+    setRejectBusy(false)
   }, [])
 
   useEffect(() => {
     if (queryProject !== projectId) {
+      projectRef.current = queryProject
       setProjectId(queryProject)
       resetWorkspace()
       setListingError('')
@@ -391,16 +423,20 @@ export default function CodeWorkspacePage() {
 
   const loadListing = useCallback(
     async (project: string, path: string) => {
-      if (!project) return
+      if (!project || projectRef.current !== project) return
+      const requestId = ++listingRequestRef.current
       setLoadingListing(true)
       setListingError('')
       try {
         const data = await api.get<Listing>(withQuery(`/projects/${encodeURIComponent(project)}/files`, { path }))
+        if (requestId !== listingRequestRef.current || projectRef.current !== project) return
         setListing(data)
       } catch (reason) {
-        setListingError(errorText(reason, 'Could not read the project workspace.'))
+        if (requestId === listingRequestRef.current && projectRef.current === project) {
+          setListingError(errorText(reason, 'Could not read the project workspace.'))
+        }
       } finally {
-        setLoadingListing(false)
+        if (requestId === listingRequestRef.current) setLoadingListing(false)
       }
     },
     [],
@@ -412,18 +448,23 @@ export default function CodeWorkspacePage() {
   }, [projectId, currentPath, loadListing])
 
   const loadProposals = useCallback(async (silent = false) => {
-    if (!projectId) return
+    const targetProject = projectId
+    if (!targetProject || projectRef.current !== targetProject) return
+    const requestId = ++proposalListRequestRef.current
     if (!silent) setProposalsLoading(true)
     setProposalsError('')
     try {
       const data = await api.get<ProposalSummary[]>(
-        withQuery('/proposals', { project_id: projectId, status: proposalFilter || undefined, limit: 100 }),
+        withQuery('/proposals', { project_id: targetProject, status: proposalFilter || undefined, limit: 100 }),
       )
+      if (requestId !== proposalListRequestRef.current || projectRef.current !== targetProject) return
       setProposals(data)
     } catch (reason) {
-      setProposalsError(errorText(reason, 'Could not load proposals.'))
+      if (requestId === proposalListRequestRef.current && projectRef.current === targetProject) {
+        setProposalsError(errorText(reason, 'Could not load proposals.'))
+      }
     } finally {
-      if (!silent) setProposalsLoading(false)
+      if (requestId === proposalListRequestRef.current && !silent) setProposalsLoading(false)
     }
   }, [projectId, proposalFilter])
 
@@ -433,6 +474,8 @@ export default function CodeWorkspacePage() {
   }, [projectId, tab, loadProposals])
 
   const loadProposalDetail = useCallback(async (proposalId: string) => {
+    const targetProject = projectRef.current
+    const requestId = ++proposalDetailRequestRef.current
     setDetailLoading(true)
     setDetailError('')
     setApplyPending(null)
@@ -442,14 +485,17 @@ export default function CodeWorkspacePage() {
         api.get<ProposalDetail>(`/proposals/${encodeURIComponent(proposalId)}`),
         api.get<ProposalPreview>(`/proposals/${encodeURIComponent(proposalId)}/preview`),
       ])
+      if (requestId !== proposalDetailRequestRef.current || projectRef.current !== targetProject) return
       setDetail(record)
       setPreview(previewData)
     } catch (reason) {
-      setDetail(null)
-      setPreview(null)
-      setDetailError(errorText(reason, 'Could not load the proposal.'))
+      if (requestId === proposalDetailRequestRef.current && projectRef.current === targetProject) {
+        setDetail(null)
+        setPreview(null)
+        setDetailError(errorText(reason, 'Could not load the proposal.'))
+      }
     } finally {
-      setDetailLoading(false)
+      if (requestId === proposalDetailRequestRef.current) setDetailLoading(false)
     }
   }, [])
 
@@ -462,6 +508,7 @@ export default function CodeWorkspacePage() {
 
   function changeProject(nextProject: string) {
     if (hasUnsaved && !window.confirm('Discard unsaved file changes and switch projects?')) return
+    projectRef.current = nextProject
     setProjectId(nextProject)
     resetWorkspace()
     setListingError('')
@@ -482,13 +529,16 @@ export default function CodeWorkspacePage() {
   }
 
   async function loadFile(path: string) {
-    if (!projectId || !path) return
+    const targetProject = projectRef.current
+    if (!targetProject || !path) return
+    const requestId = ++fileRequestRef.current
     setLoadingFile(true)
     setSaveError('')
     setSaveNotice('')
     setPendingAction(null)
     try {
-      const data = await api.get<FileContent>(withQuery(`/projects/${encodeURIComponent(projectId)}/files/content`, { path }))
+      const data = await api.get<FileContent>(withQuery(`/projects/${encodeURIComponent(targetProject)}/files/content`, { path }))
+      if (requestId !== fileRequestRef.current || projectRef.current !== targetProject) return
       setActivePath(data.path)
       upsertTab(data.path, {
         content: data.content,
@@ -498,6 +548,7 @@ export default function CodeWorkspacePage() {
         error: '',
       })
     } catch (reason) {
+      if (requestId !== fileRequestRef.current || projectRef.current !== targetProject) return
       setActivePath(path)
       const message = errorText(reason, 'Could not open this file as UTF-8 text.')
       setOpenTabs(tabsNow =>
@@ -506,7 +557,7 @@ export default function CodeWorkspacePage() {
           : [...tabsNow, { path, content: '', draft: '', sha: '', size: 0, error: message }],
       )
     } finally {
-      setLoadingFile(false)
+      if (requestId === fileRequestRef.current) setLoadingFile(false)
     }
   }
 
@@ -524,23 +575,28 @@ export default function CodeWorkspacePage() {
 
   async function runSearch(event: FormEvent) {
     event.preventDefault()
-    if (!projectId || searchBusy) return
+    const targetProject = projectRef.current
+    if (!targetProject || searchBusy) return
     const query = searchInput.trim()
     if (query.length < 2) {
       setSearchError('Enter at least 2 characters to search.')
       return
     }
+    const requestId = ++searchRequestRef.current
     setSearchBusy(true)
     setSearchError('')
     try {
       const data = await api.get<SearchResult>(
-        withQuery(`/projects/${encodeURIComponent(projectId)}/files/search`, { q: query }),
+        withQuery(`/projects/${encodeURIComponent(targetProject)}/files/search`, { q: query }),
       )
+      if (requestId !== searchRequestRef.current || projectRef.current !== targetProject) return
       setSearchResult(data)
     } catch (reason) {
-      setSearchError(errorText(reason, 'Search failed.'))
+      if (requestId === searchRequestRef.current && projectRef.current === targetProject) {
+        setSearchError(errorText(reason, 'Search failed.'))
+      }
     } finally {
-      setSearchBusy(false)
+      if (requestId === searchRequestRef.current) setSearchBusy(false)
     }
   }
 
@@ -553,26 +609,28 @@ export default function CodeWorkspacePage() {
 
   async function saveFile(event?: FormEvent) {
     event?.preventDefault()
+    const targetProject = projectRef.current
     const path = activePath
-    if (!projectId || !path || !activeTab || activeTab.draft === activeTab.content || saving) return
+    if (!targetProject || !path || !activeTab || activeTab.draft === activeTab.content || saving) return
     const snapshot = activeTab.draft
     setSaving(true)
     setSaveError('')
     setSaveNotice('')
     try {
-      const result = await api.put<WriteResult>(`/projects/${encodeURIComponent(projectId)}/files/content`, {
+      const result = await api.put<WriteResult>(`/projects/${encodeURIComponent(targetProject)}/files/content`, {
         path,
         content: snapshot,
         expected_sha256: activeTab.sha,
       })
+      if (projectRef.current !== targetProject) return
       upsertTab(path, { content: snapshot, sha: result.sha256, size: result.size_bytes })
       setSaveNotice('Saved locally. The file hash was checked before writing.')
       setNotice('')
-      void loadListing(projectId, currentPath)
+      void loadListing(targetProject, currentPath)
     } catch (reason) {
-      setSaveError(errorText(reason, 'Save failed.'))
+      if (projectRef.current === targetProject) setSaveError(errorText(reason, 'Save failed.'))
     } finally {
-      setSaving(false)
+      if (projectRef.current === targetProject) setSaving(false)
     }
   }
 
