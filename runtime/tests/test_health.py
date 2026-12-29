@@ -113,7 +113,8 @@ def test_capability_states_are_truthful_and_exhaustive(client: TestClient) -> No
     for missing in (
         "tls_tunnels_and_relay",
         "full_disk_encryption",
-        "auto_commit_or_push",
+        "git_remote_push_and_automatic_commits",
+        "autonomous_agent_write_execution_and_terminal_tools",
         "browser_preview_sandbox",
         "desktop_packaging_installer",
         "computer_use",
