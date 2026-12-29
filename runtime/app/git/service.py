@@ -156,27 +156,71 @@ async def git_branches(project_id: str) -> dict[str, Any]:
     return {"project_id": project_id, "project_name": project["name"], "current": current, "branches": branches, "read_only": True}
 
 
+def _safe_diff_path(path: str) -> bool:
+    parts = [part.casefold() for part in path.replace("\\", "/").split("/") if part]
+    if not parts:
+        return False
+    ignored = {".git", ".ssh", ".aws", ".nexus", "node_modules", ".venv", "__pycache__", "dist", "build"}
+    if any(part in ignored or part.startswith(".env") for part in parts):
+        return False
+    filename = parts[-1]
+    if filename in {"credentials", "credentials.json", "secrets", "secrets.json", "id_rsa", "id_ed25519"}:
+        return False
+    if filename.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")):
+        return False
+    if filename.startswith(("id_rsa.", "id_ed25519.")):
+        return False
+    return True
+
+
+async def _diff_paths(project_id: str, *, staged: bool) -> tuple[list[str], bool]:
+    args = ["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv"]
+    if staged:
+        args.append("--cached")
+    args.extend(["--", "."])
+    raw = await _git(project_id, *args, limit=512 * 1024)
+    decoded = [item.decode("utf-8", errors="replace") for item in raw.split(b"\\0") if item]
+    safe = [path for path in decoded if _safe_diff_path(path)]
+    return safe[:200], len(safe) > 200
+
+
+async def _diff_for_paths(project_id: str, paths: list[str], *, staged: bool, limit: int) -> bytes:
+    if not paths or limit <= 0:
+        return b""
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]
+    if staged:
+        args.append("--cached")
+    args.append("--")
+    # Literal pathspecs prevent filenames beginning with ':' from becoming Git pathspec syntax.
+    args.extend(f":(literal){path}" for path in paths)
+    return await _git(project_id, *args, limit=limit)
+
+
 async def git_diff(project_id: str, *, staged: bool = False) -> dict[str, Any]:
     project, _ = _validated_repo(project_id)
-    common = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]
     if staged:
-        raw = await _git(project_id, *common, "--cached", "--", ".", limit=MAX_GIT_OUTPUT_BYTES + 1)
+        paths, paths_truncated = await _diff_paths(project_id, staged=True)
+        raw = await _diff_for_paths(project_id, paths, staged=True, limit=MAX_GIT_OUTPUT_BYTES + 1)
     else:
-        # Separate index and worktree diffs also work for a repository with no first commit.
-        staged_raw = await _git(project_id, *common, "--cached", "--", ".", limit=MAX_GIT_OUTPUT_BYTES + 1)
+        staged_paths, staged_truncated = await _diff_paths(project_id, staged=True)
+        worktree_paths, worktree_truncated = await _diff_paths(project_id, staged=False)
+        paths = list(dict.fromkeys(staged_paths + worktree_paths))
+        paths_truncated = staged_truncated or worktree_truncated or len(paths) > 200
+        paths = paths[:200]
+        staged_raw = await _diff_for_paths(project_id, staged_paths, staged=True, limit=MAX_GIT_OUTPUT_BYTES + 1)
         remaining = max(1, MAX_GIT_OUTPUT_BYTES + 1 - len(staged_raw))
-        worktree_raw = await _git(project_id, *common, "--", ".", limit=remaining)
-        raw = staged_raw + (b"\n" if staged_raw and worktree_raw else b"") + worktree_raw
-    truncated = len(raw) > MAX_GIT_OUTPUT_BYTES
+        worktree_raw = await _diff_for_paths(project_id, worktree_paths, staged=False, limit=remaining)
+        raw = staged_raw + (b"\\n" if staged_raw and worktree_raw else b"") + worktree_raw
+    truncated = len(raw) > MAX_GIT_OUTPUT_BYTES or paths_truncated
     preview = raw[:MAX_GIT_OUTPUT_BYTES].decode("utf-8", errors="replace")
-    _audit(project_id, "diff", f"staged={staged} bytes={len(raw)}")
+    _audit(project_id, "diff", f"staged={staged} files={len(paths)} bytes={len(raw)}")
     return {
         "project_id": project_id,
         "project_name": project["name"],
         "staged": staged,
         "diff": preview,
         "bytes": min(len(raw), MAX_GIT_OUTPUT_BYTES),
+        "files_included": len(paths),
         "truncated": truncated,
-        "read_only": True,
-        "note": "Untracked files are listed in Git status but are not included in this diff.",
+        "note": "Secret/config paths and ignored build directories are excluded. Untracked files appear in Git status but are not included in this diff.",
     }
