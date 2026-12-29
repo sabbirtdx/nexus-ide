@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 from app.core.audit import record_audit
+from app.core.settings import get_setting
 from app.core.utils import redact_text, truncate
 from app.database.connection import get_connection
 from app.memory.service import search_memory
@@ -53,6 +54,8 @@ def execute_agent_tool(
         raise AgentToolError("A project is required for this tool.")
     if not is_tool_allowed("agent_role", role_id, tool_name):
         raise AgentToolError(f"Agent role '{role_id}' is not permitted to use {tool_name}.")
+    if get_setting("system.global_stop", False):
+        raise AgentToolError("Global emergency stop is active; agent tool execution is blocked.")
 
     # get_project enforces per-owner visibility before any workspace or memory access.
     get_project(project_id)
