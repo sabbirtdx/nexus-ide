@@ -37,6 +37,8 @@ def _read_master_key(path: Path) -> bytes | None:
     if is_reparse_point(path):
         raise VaultError("The local vault key must not be a symbolic link or reparse point.")
     if os.name == "nt" and path.exists():
+        if not path.is_file():
+            raise VaultError("The local vault key must be a regular file.")
         try:
             secure_file(path)
         except WindowsACLUnavailable as exc:
