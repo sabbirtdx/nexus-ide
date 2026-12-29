@@ -137,7 +137,7 @@ export default function ProjectWorkspacePage() {
           <h1>{project?.name ?? 'Project workspace'}</h1>
           <p>{project?.description || 'Browse and edit files in this local project.'}</p>
         </div>
-        <button className="secondary-button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} /> Refresh files</button>
+        <div className="workspace-heading-actions"><Link to={`/workspace?project=${encodeURIComponent(projectId)}`} className="secondary-button"><File size={14} /> Open full code workspace</Link><button className="secondary-button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} /> Refresh files</button></div>
       </div>
 
       {error && <div className="project-error" role="alert"><strong>Workspace unavailable</strong><span>{error}</span><small>Check that the local runtime is running and the project workspace still exists.</small></div>}
