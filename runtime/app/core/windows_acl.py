@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 
-_FILE_ALL_ACCESS = 0x001F01FF  # STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1FF\n\n\nclass WindowsACLUnavailable(RuntimeError):
+_FILE_ALL_ACCESS = 0x001F01FF  # STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1FF
+
+
+class WindowsACLUnavailable(RuntimeError):
     """Raised when Windows ACL protection cannot be applied or verified."""
 
 
