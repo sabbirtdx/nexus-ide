@@ -321,8 +321,6 @@ async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
     # Import lazily to avoid the security <-> interactive terminal import cycle.
     from app.terminal.interactive import close_all_sessions
     interactive_stopped = await close_all_sessions(reason="emergency_stop")
-    from app.preview.service import close_all_preview_servers
-    preview_stopped = await close_all_preview_servers(reason="emergency_stop")
     workflow_cancelled = await cancel_all_workflow_runs()
     run_cancelled = await cancel_all_runs()
     return {
@@ -332,7 +330,6 @@ async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
             "chat_streams": chat_cancelled,
             "terminal_processes": terminal_stopped,
             "interactive_sessions": interactive_stopped,
-            "preview_servers": preview_stopped,
         },
         "overview": get_security_overview(),
     }
