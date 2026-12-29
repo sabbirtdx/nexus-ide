@@ -4,6 +4,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
+from app.proposals import service as proposal_service
+from app.workspace.service import write_workspace_text_file
 
 from .conftest import (
     configure_mock_provider,
@@ -231,3 +233,67 @@ def test_approval_kinds_and_decision_lifecycle(client: TestClient) -> None:
 
     unknown_approval = client.get("/api/v1/approvals/00000000-0000-4000-8000-000000000000")
     assert unknown_approval.status_code == 404
+
+
+
+def test_partial_proposal_retry_skips_files_already_applied(client: TestClient, monkeypatch) -> None:
+    project = create_project(client, "Partial proposal retry")
+    project_id = project["id"]
+    write_workspace_text_file(project_id, "one.txt", "old one", None, create_parents=True)
+    write_workspace_text_file(project_id, "two.txt", "old two", None, create_parents=True)
+    proposal = proposal_service.create_proposal(
+        project_id,
+        "Two file change",
+        [
+            {"path": "one.txt", "content": "new one"},
+            {"path": "two.txt", "content": "new two"},
+        ],
+    )
+
+    original_write = proposal_service.write_workspace_text_file
+    fail_second = True
+    calls: list[str] = []
+
+    def flaky_write(project_id_arg, path, content, expected_sha256, *, create_parents=False):
+        nonlocal fail_second
+        calls.append(path)
+        if path == "two.txt" and fail_second:
+            raise OSError("simulated disk interruption")
+        return original_write(
+            project_id_arg, path, content, expected_sha256, create_parents=create_parents
+        )
+
+    monkeypatch.setattr(proposal_service, "write_workspace_text_file", flaky_write)
+
+    first_approval = client.post(
+        "/api/v1/approvals",
+        json={"kind": "proposal_apply", "subject_id": proposal["id"], "payload": {}},
+    ).json()
+    decided = client.post(
+        f"/api/v1/approvals/{first_approval['id']}/decision",
+        json={"approved": True, "note": "reviewed"},
+    )
+    assert decided.status_code == 200
+
+    first_result = proposal_service.apply_proposal(proposal["id"], first_approval["id"])
+    assert first_result["status"] == "partially_applied"
+    assert {item["path"]: item["status"] for item in first_result["changes"]} == {
+        "one.txt": "applied",
+        "two.txt": "failed",
+    }
+
+    fail_second = False
+    second_approval = client.post(
+        "/api/v1/approvals",
+        json={"kind": "proposal_apply", "subject_id": proposal["id"], "payload": {}},
+    ).json()
+    decided = client.post(
+        f"/api/v1/approvals/{second_approval['id']}/decision",
+        json={"approved": True, "note": "retry reviewed"},
+    )
+    assert decided.status_code == 200
+
+    second_result = proposal_service.apply_proposal(proposal["id"], second_approval["id"])
+    assert second_result["status"] == "applied"
+    assert calls.count("one.txt") == 1
+    assert calls.count("two.txt") == 2
