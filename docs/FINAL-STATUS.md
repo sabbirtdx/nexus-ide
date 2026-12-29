@@ -2,18 +2,18 @@
 
 Evidence captured on `local-foundation` (2026-12-25–29) and merged into the default `main` branch via PR #1 on 2026-12-29. Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
 
-## Evidence summary (latest GitHub Actions run #484, 2026-12-29)
+## Evidence summary (latest GitHub Actions run #505, 2026-12-29)
 
 | Suite | Result | Evidence |
 |---|---|---|
-| Backend pytest | **245 passed, 1 warning** | CI #484 — `Local runtime tests` job; Python 3.12; real bubblewrap required by CI |
-| Frontend Vitest | **74 passed / 10 test files** | CI #484 — `Frontend typecheck and production build` job |
-| TypeScript + production build | **Passed** | CI #484 — `npm run build` |
-| Browser E2E (Playwright) | **26/26 passed** | CI #484 — Chromium against the built SPA and local runtime |
-| Remote LAN boundary verification | **79/79 passed** | CI #484 — `scripts/verify-lan.py` against a remote-mode runtime on the runner LAN address |
-| Portable Linux bundle | **Build + clean-extraction smoke test passed** | CI #484 — uploaded as the `nexus-ide-portable` workflow artifact |
+| Backend pytest | **245 passed, 1 warning** | CI #505 — `Local runtime tests` job; Python 3.12; real bubblewrap required by CI |
+| Frontend Vitest | **74 passed / 10 test files** | CI #505 — `Frontend typecheck and production build` job |
+| TypeScript + production build | **Passed** | CI #505 — `npm run build` |
+| Browser E2E (Playwright) | **26/26 passed** | CI #505 — Chromium against the built SPA and local runtime |
+| Remote LAN boundary verification | **79/79 passed** | CI #505 — `scripts/verify-lan.py` against a remote-mode runtime on the runner LAN address |
+| Portable Linux bundle | **Build + clean-extraction smoke test passed** | CI #505 — uploaded as the `nexus-ide-portable` workflow artifact |
 
-Run: https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363
+Run: https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52466557951
 
 These are automated Linux CI results. They do not establish that every UI control, external provider, third-party MCP server, GitHub write, Android/Termux installation, or two-physical-device workflow has been live-tested. The current Termux device-specific limits and unverified integrations are listed below.
 
