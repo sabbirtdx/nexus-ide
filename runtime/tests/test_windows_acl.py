@@ -73,3 +73,41 @@ def test_windows_sqlite_database_receives_verified_protected_dacl(tmp_path: Path
     with get_connection() as connection:
         connection.execute("SELECT COUNT(*) FROM acl_probe").fetchone()
     secure_file(database_path)
+
+
+
+def test_windows_workspace_directory_and_file_acl_are_enforced_on_reads_and_writes(tmp_path: Path) -> None:
+    from app.workspace.secure_fs import atomic_write, read_file
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    secure_directory(workspace)
+
+    created, digest = atomic_write(workspace, ["src", "main.py"], b"print('secure')\\n", None, create_parents=True)
+    assert created is True
+    target = workspace / "src" / "main.py"
+    assert target.is_file()
+    # Reads re-apply and verify the ACL on each existing path component/file.
+    assert read_file(workspace, ["src", "main.py"], 100) == b"print('secure')\\n"
+    # Rewriting the file keeps the verified protected ACL.
+    _, next_digest = atomic_write(workspace, ["src", "main.py"], b"print('updated')\\n", digest)
+    assert next_digest
+    secure_file(target)
+
+
+def test_windows_workspace_rejects_reparse_point_in_nested_directory(tmp_path: Path) -> None:
+    from app.workspace.secure_fs import read_file
+
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret", encoding="utf-8")
+    link = workspace / "linked"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating a Windows directory symlink requires additional privileges.")
+
+    with pytest.raises((WindowsACLUnavailable, OSError)):
+        read_file(workspace, ["linked", "secret.txt"], 100)
