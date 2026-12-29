@@ -104,3 +104,59 @@ def test_attach_rejects_invalid_process_id(tmp_path: Path, pid: object) -> None:
 
     with pytest.raises(PreviewCgroupError, match="process ID"):
         attach_process_to_preview_cgroup(child, pid)  # type: ignore[arg-type]
+
+
+def test_real_linux_delegated_cgroup_enforcement_opt_in() -> None:
+    """Exercise actual kernel cgroups only when an operator supplies a delegated root.
+
+    Set NEXUS_TEST_DELEGATED_CGROUP to a disposable cgroup-v2 directory already
+    delegated to this test process. The test never changes the host cgroup root.
+    """
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    delegated = os.environ.get("NEXUS_TEST_DELEGATED_CGROUP")
+    if not delegated:
+        pytest.skip("Set NEXUS_TEST_DELEGATED_CGROUP to an explicitly delegated disposable cgroup.")
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Real cgroup enforcement test requires Linux.")
+
+    preview_id = "9" * 32
+    child = None
+    worker = None
+    try:
+        child = configure_preview_cgroup(
+            delegated,
+            preview_id,
+            PreviewLimits(cpu_quota_us=20_000, cpu_period_us=100_000,
+                          memory_max_bytes=128 * 1024 * 1024, pids_max=8),
+        )
+        # Worker waits on stdin, so no untrusted workload runs before migration.
+        worker = subprocess.Popen(
+            [sys.executable, "-c",
+             "import sys; sys.stdin.readline(); print(open('/proc/self/cgroup').read(), flush=True)"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
+        )
+        attach_process_to_preview_cgroup(child, worker.pid)
+        assert str(worker.pid) in (child / "cgroup.procs").read_text(encoding="ascii").split()
+        assert (child / "cpu.max").read_text(encoding="ascii").strip() == "20000 100000"
+        assert (child / "memory.max").read_text(encoding="ascii").strip() == str(128 * 1024 * 1024)
+        assert (child / "pids.max").read_text(encoding="ascii").strip() == "8"
+
+        assert worker.stdin is not None
+        worker.stdin.write("\\n")
+        worker.stdin.flush()
+        output, _ = worker.communicate(timeout=5)
+        assert "9" * 32 in output
+        assert worker.returncode == 0
+    finally:
+        if worker is not None and worker.poll() is None:
+            worker.kill()
+            worker.wait(timeout=5)
+        if child is not None:
+            # A failed worker cleanup must not be hidden; rmdir refuses non-empty cgroups.
+            remove_empty_preview_cgroup(child)
