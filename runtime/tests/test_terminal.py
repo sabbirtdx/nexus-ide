@@ -63,6 +63,12 @@ def test_terminal_status_reports_blocked_without_host_fallback(
     assert body["capabilities"]["streaming_output"] is False
     assert "bubblewrap" in body["blocked_reason"]
 
+    resource_controls = body["resource_controls"]
+    assert resource_controls["required_controllers"] == ["cpu", "memory", "pids"]
+    assert resource_controls["delegation_verified"] is False
+    assert resource_controls["enforcement_ready"] is False
+    assert resource_controls["status"] in {"unavailable", "prerequisites_detected"}
+
     probed = client.post("/api/v1/terminal/status/probe")
     assert probed.status_code == 200
     assert probed.json()["status"] == "blocked"
