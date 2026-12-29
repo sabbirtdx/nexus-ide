@@ -93,6 +93,7 @@ export default function TasksPage() {
   const [formProjectId, setFormProjectId] = useState('')
   const [goal, setGoal] = useState('')
   const [mode, setMode] = useState<'quick' | 'full'>('full')
+  const [modelMode, setModelMode] = useState<'free' | 'pro'>('free')
   const [creating, setCreating] = useState(false)
   const [formError, setFormError] = useState('')
 
@@ -188,7 +189,7 @@ export default function TasksPage() {
     }
     setCreating(true)
     try {
-      const run = await api.post<TaskRun>('/runs', { project_id: formProjectId, goal: goal.trim(), mode })
+      const run = await api.post<TaskRun>('/runs', { project_id: formProjectId, goal: goal.trim(), mode, model_mode: modelMode })
       setShowForm(false)
       setGoal('')
       setNotice(
@@ -267,7 +268,7 @@ export default function TasksPage() {
             <div>
               <h2>Start an autonomous run</h2>
               <p>
-                The deterministic planner creates specialist tasks and executes them sequentially through the Model Router. Nothing is written to
+                The planner assigns specialist tasks and coordinates dependency-aware execution through the Model Router. Nothing is written to
                 project files automatically; builder agents produce proposals.
               </p>
             </div>
@@ -295,6 +296,14 @@ export default function TasksPage() {
                   : 'Architecture, planning, implementation, security, QA, review, and documentation tasks.'}
               </p>
             </div>
+            <label className="form-field">
+              <span>AI model policy</span>
+              <select className="select" value={modelMode} onChange={event => setModelMode(event.target.value as 'free' | 'pro')}>
+                <option value="free">Free · verified free/local models only</option>
+                <option value="pro">Pro · eligible paid models with approval</option>
+              </select>
+              <p className="field-hint">Free is the default. Pro never bypasses provider paid-use approval.</p>
+            </label>
             <label className="form-field span-2">
               <span>Goal</span>
               <textarea
