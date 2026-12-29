@@ -25,6 +25,7 @@ command -v npm >/dev/null 2>&1 || fail "npm is required. Install npm with Node.j
 command -v curl >/dev/null 2>&1 || fail "curl is required."
 command -v setsid >/dev/null 2>&1 || fail "setsid is required (Termux: pkg install util-linux; Debian/Ubuntu: apt install util-linux)."
 command -v ps >/dev/null 2>&1 || fail "ps is required."
+ps -eo pgid=,stat= >/dev/null 2>&1 || fail "ps must support process-group listing (Termux: install procps)."
 command -v awk >/dev/null 2>&1 || fail "awk is required."
 command -v sed >/dev/null 2>&1 || fail "sed is required."
 command -v seq >/dev/null 2>&1 || fail "seq is required."
