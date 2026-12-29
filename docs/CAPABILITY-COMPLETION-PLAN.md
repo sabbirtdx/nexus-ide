@@ -137,3 +137,15 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 **Boundary:** This is Windows file access control, not SQLCipher or database-content encryption. Workspace ACL coverage remains incomplete; existing nested workspace content requires a separate safe audit/hardening pass. No database format migration was made.
 
 Latest verification: [GitHub Actions run #660](https://github.com/sabbirtdx/nexus-ide/actions/runs/52519257890), 6/6 jobs passed.
+
+
+### Windows local-data ACL coverage — implemented and CI-verified (2026-12-29)
+
+- Vault directory and key file: protected DACL and reparse-point rejection.
+- SQLite database directory, database file, and pre-existing WAL/SHM/journal sidecars: protected before SQLite use; database ACL re-verified after connection.
+- Workspace root/project root and traversed nested directories/files: ACL enforcement on access and mutation; newly created directories/files inherit or receive protected DACLs; reparse points rejected.
+- Backup directory and existing/new archive files: protected DACL; backup reparse points rejected before path resolution.
+
+Windows ACL tests passed in [CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272), with all six CI jobs successful.
+
+**Not completed by this work:** SQLCipher/database-content encryption, workspace-content encryption, physical Windows-device validation, and a comprehensive migration/restore rehearsal. ACLs restrict local OS access but do not encrypt data at rest.
