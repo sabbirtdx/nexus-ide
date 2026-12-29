@@ -8,7 +8,7 @@
 
 ### ONE PROMPT. A COLLABORATIVE AI DEVELOPMENT TEAM.
 
-**A free-first · open-source · terminal-first · local-first AI development platform concept**
+**A free · open-source · terminal-first · local-first AI development environment**
 
 [![Status](https://img.shields.io/badge/STATUS-LOCAL%20FOUNDATION-8B5CF6?style=for-the-badge)](docs/PROJECT-REPORT.md)
 [![License](https://img.shields.io/badge/LICENSE-Apache--2.0-22C55E?style=for-the-badge)](LICENSE)
@@ -24,7 +24,7 @@
 ---
 
 > [!IMPORTANT]
-> **Current status: implemented local-first foundation with test evidence.** This repository now contains a monochrome React workspace (21 page components on separate routes), a loopback-only FastAPI runtime with projects, workspace files, provider adapters, model router, usage budgets, chats, specialist agents, autonomous runs, proposals, approvals, memory, workflows, terminal, backups, MCP (stdio and HTTP transports), a local plugin marketplace, local user accounts with role-based access and per-owner resource isolation, DNS-pinned outbound HTTP (provider, MCP, GitHub), GitHub connections (reads + approval-gated writes), security center, and a local CLI. **188 backend tests pass + 8 real-bubblewrap tests skip on this host** (196/196 pass in Linux CI with bubblewrap, run 52107020206; `runtime/.venv/bin/python -m pytest -q`), **74 frontend tests pass** (`npm test`), and the **frontend production build passes** (`npm run build`) on this host (Android/Termux, Python 3.14, Node 24). Judge every capability against `GET /api/v1/capabilities` and the tests — the terminal sandbox — one-shot commands and interactive PTY sessions — is `BLOCKED ON THIS HOST` (no bubblewrap; one-shot and interactive PTY execution are verified with real bubblewrap in Linux CI, run 52107020206), GitHub read-only integration passed live checks against api.github.com (11/11: connect/profile, repository listing, connection test, masked overview; token never echoed or logged) while GitHub write actions remain mock-tested only, and live third-party model provider/MCP calls are unverified on this host (no Ollama/LM Studio/remote MCP service; unit tests use mocked transports and real loopback stubs drive the OpenAI-compatible adapter, the shipped `hello-mcp` stdio server as a real subprocess, and an MCP HTTP JSON-RPC stub), local user accounts/RBAC and per-owner resource isolation (projects, workspace, chats/messages/streams, memory, workflows, proposals, approvals, terminal/orchestrator/agent runs, usage summaries and budgets) are implemented and tested, with admin-only users/MCP/backups/security/GitHub and global configuration mutations, redacted provider key hints/GitHub metadata, and migration 008 backfilling legacy ownership (remote boundary/RBAC/isolation checks verified over a real LAN-IP socket on this host with `scripts/verify-lan.py`, 79/79, and in Linux CI run 52107020206; two physical devices still unverified), Playwright browser E2E passes in Linux CI (**26 tests**: shell/navigation, accounts/RBAC, every top-level route, project→workspace→save→preview workflow, and mobile drawer; GitHub Actions run 52107020206; not runnable on this host), and cloud deploys, native desktop installers/Tauri wrappers, and an untrusted plugin/extension runtime are **not implemented** (a **portable Linux bundle** is built and smoke-tested in CI as the `nexus-ide-portable` artifact — see `docs/PORTABLE-BUNDLE.md`; a local plugin marketplace is implemented: catalog manifests only, approval-gated install, MCP registrations kept disabled, per-subject permission grants). Opt-in remote access (non-loopback binding guarded by `NEXUS_REMOTE_ACCESS` + `NEXUS_ACCESS_TOKEN`, with an optional read-only `NEXUS_READ_TOKEN`) is implemented and tested, including reverse-proxy loopback-bypass hardening and real LAN-IP runs via `scripts/verify-lan.py` (79/79 locally and in CI run 52107020206); two physical devices are still unverified and no TLS tunnel is included (see `docs/REMOTE-ACCESS.md`). A sandboxed static browser preview (HTML/SVG/CSS/images, fetched with runtime credentials and rendered in a script-free blob iframe with an injected CSP so remote bearers work) is implemented and tested; a full JavaScript/dev-server browser runtime preview is not. Standalone diff viewer, project import, and editor line numbers are implemented. When a built frontend bundle exists (`frontend/dist`), the runtime also hosts the whole website on a single port (`http://127.0.0.1:8765`) with SPA fallback and a strict CSP, so no Vite dev server is needed for production-style use.
+> **Current status: implemented local-first foundation with current CI evidence.** NEXUS IDE is a public, Apache-2.0, self-hosted development environment: users clone the repository and run the React/Vite workspace with its local FastAPI runtime and SQLite database on their own device. The repository includes separate browser pages for chat, projects/workspace, code editing, diff, agents, workflows, terminal, marketplace, tasks, models, router, connections, tools, usage, memory, security, settings and help; provider adapters, approvals, backups, MCP, GitHub integration, local accounts/RBAC, workspace isolation and a local CLI are implemented to the scope documented below. **Latest successful GitHub Actions run #484 (2026-12-29): 245 backend tests passed, 74 frontend tests passed, TypeScript/build passed, 26 Playwright browser E2E tests passed, 79 remote-boundary checks passed, and the portable Linux bundle built and smoke-tested.** These are CI results, not proof that every provider, connector, device or UI option has been live-tested. Real bubblewrap terminal isolation is verified in Linux CI but remains blocked on Android/Termux hosts without supported bubblewrap/user namespaces; NEXUS deliberately has no unrestricted host-shell fallback. GitHub read-only integration was live-verified 11/11; GitHub writes and third-party provider/MCP connections remain unverified live. Cloud deployment, native desktop installers, full JavaScript/dev-server preview, computer use, TLS tunnel/relay, and untrusted extension execution are not implemented. A static sandboxed browser preview, standalone diff viewer, project import, editor line numbers and single-port production-style local SPA hosting are implemented. Check `GET /api/v1/capabilities` and the documentation for exact capability states.
 
 ## 🚀 Run NEXUS IDE locally
 
@@ -32,20 +32,15 @@ NEXUS IDE runs as a local web interface connected to its Python runtime. The dev
 
 ### Android (Termux)
 
-Use a current Termux build and run these commands:
+Use a current Termux build. Install the platform prerequisites once, then clone and run the setup script:
 
 ```bash
 pkg update -y
 pkg install -y git python nodejs-lts curl util-linux procps coreutils gawk sed clang rust openssl libffi
-git clone https://github.com/sabbirtdx/NEXUS-IDE.git
-cd NEXUS-IDE
-python -m venv runtime/.venv
-runtime/.venv/bin/pip install -e runtime
-cd frontend && npm ci && cd ..
-bash scripts/start-local.sh
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
 
-Open **http://127.0.0.1:5173/** in the phone browser. Keep Termux running while using NEXUS IDE. To stop both development services:
+The setup script checks Python 3.11+, Node.js 22.12+, npm and required shell utilities; creates the local Python virtual environment; installs the FastAPI runtime and locked frontend dependencies; then starts both services and prints the local URLs. Open **http://127.0.0.1:5173/** in the phone browser. Keep Termux running while using NEXUS IDE. To stop both development services:
 
 ```bash
 bash scripts/stop-local.sh
@@ -55,18 +50,13 @@ The startup script requires `setsid`, a `ps` implementation supporting process-g
 
 ### Linux / macOS
 
-Install Python 3.11+, Node.js 22.12+, npm, curl, and the platform's process utilities (`setsid` and `ps` with process-group support), then run:
+Install Python 3.11+, Node.js 22.12+, npm, curl, `setsid`, and `ps` with process-group support. Then run:
 
 ```bash
-git clone https://github.com/sabbirtdx/NEXUS-IDE.git
-cd NEXUS-IDE
-python3 -m venv runtime/.venv
-runtime/.venv/bin/pip install -e runtime
-(cd frontend && npm ci)
-bash scripts/start-local.sh
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
 
-Open **http://127.0.0.1:5173/**. Stop with `bash scripts/stop-local.sh`.
+The setup script installs the local Python and frontend dependencies, then starts NEXUS IDE. Open **http://127.0.0.1:5173/**. Stop with `bash scripts/stop-local.sh`.
 
 **Host limitation:** the sandboxed terminal needs bubblewrap and suitable Linux user namespaces. It may report `BLOCKED ON THIS HOST` on Android/Termux and on unsupported Linux configurations. NEXUS does not fall back to an unrestricted host shell.
 
