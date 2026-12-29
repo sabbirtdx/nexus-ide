@@ -588,7 +588,16 @@ def _verify_protected_file(backup_id: str, passphrase: str | None) -> tuple[dict
             bad_files = 0
             for item in manifest["workspace_files"]:
                 entry = item.get("path", "")
-                if not isinstance(entry, str) or entry.startswith("/") or ".." in Path(entry).parts or not entry.startswith("workspaces/"):
+                entry_parts = entry.split("/") if isinstance(entry, str) else []
+                if (
+                    not isinstance(entry, str)
+                    or not entry.startswith("workspaces/")
+                    or entry.startswith("/")
+                    or "\\" in entry
+                    or "\x00" in entry
+                    or PureWindowsPath(entry).drive
+                    or any(part in {"", ".", ".."} for part in entry_parts)
+                ):
                     bad_files += 1
                     continue
                 if entry not in names:
