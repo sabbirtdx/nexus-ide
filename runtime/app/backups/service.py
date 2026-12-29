@@ -727,27 +727,34 @@ def _safe_project_destination(project_root: Path, relative_parts: list[str]) -> 
 
 
 def _secure_workspace_directory_chain(root: Path, target: Path) -> None:
-    """Create and protect each directory in a restore path on Windows."""
-    if os.name != "nt":
-        target.mkdir(parents=True, exist_ok=True)
+    """Create and protect each directory in a restore path on every platform."""
+    relative = target.relative_to(root)
+    current = root
+    if os.name == "nt":
+        try:
+            secure_directory(root)
+            for part in relative.parts:
+                current = current / part
+                if is_reparse_point(current):
+                    raise BackupError("Restore path contains a Windows reparse point.")
+                current.mkdir(exist_ok=True)
+                secure_directory(current)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows workspace restore directory ACL could not be secured.") from exc
         return
-    try:
-        secure_directory(root)
-        relative = target.relative_to(root)
-        current = root
-        for part in relative.parts:
-            current = current / part
-            if is_reparse_point(current):
-                raise BackupError("Restore path contains a Windows reparse point.")
-            current.mkdir(exist_ok=True)
-            secure_directory(current)
-    except WindowsACLUnavailable as exc:
-        raise BackupError("The Windows workspace restore directory ACL could not be secured.") from exc
+    for part in relative.parts:
+        current = current / part
+        if is_reparse_point(current):
+            raise BackupError("Restore path contains a symbolic link.")
+        current.mkdir(exist_ok=True, mode=0o700)
+        os.chmod(current, 0o700)
 
 
 def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id: str | None) -> dict[str, Any]:
     workspace_root = get_workspace_root()
-    workspace_root.mkdir(parents=True, exist_ok=True)
+    workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(workspace_root, 0o700)
     if os.name == "nt":
         try:
             secure_directory(workspace_root)
@@ -778,6 +785,8 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
                 raise BackupError("Restore destination cannot be a reparse point.")
             temp_file = destination.parent / f".{destination.name}.nexus-restore-{new_id()[:8]}"
             temp_file.write_bytes(data)
+            if os.name != "nt":
+                os.chmod(temp_file, 0o600)
             if os.name == "nt":
                 try:
                     secure_file(temp_file)
@@ -817,7 +826,9 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
 
     staging = workspace_root.parent / f".{workspace_root.name}-restore-{new_id()[:8]}"
     backup_old = workspace_root.parent / f".{workspace_root.name}-pre-restore-{new_id()[:8]}"
-    staging.mkdir(parents=True, exist_ok=True)
+    staging.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(staging, 0o700)
     if os.name == "nt":
         try:
             secure_directory(staging)
@@ -834,6 +845,8 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
             if is_reparse_point(destination):
                 raise BackupError("Restore destination cannot be a reparse point.")
             destination.write_bytes(data)
+            if os.name != "nt":
+                os.chmod(destination, 0o600)
             if os.name == "nt":
                 try:
                     secure_file(destination)
