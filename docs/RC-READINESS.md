@@ -1,6 +1,6 @@
 # Release Candidate Readiness & Classification Matrix
 
-Evidence date: 2026-12-29. Active implementation branch: `feature/capability-completion` (185 commits ahead of `main`, 0 behind at the latest branch comparison). Latest full CI evidence: [run #702](https://github.com/sabbirtdx/nexus-ide/actions/runs/52527948909), all 6 jobs passed. This document classifies
+Evidence date: 2026-12-29. Active implementation branch: `feature/capability-completion` (187 commits ahead of `main`, 0 behind at the latest branch comparison). Latest full CI evidence: [run #702](https://github.com/sabbirtdx/nexus-ide/actions/runs/52527948909), all 6 jobs passed. This document classifies
 requirements into verified, implemented-but-unverified, blocked on this host,
 and not implemented. It is the release-gate summary; detailed evidence lives in
 `docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
@@ -180,3 +180,23 @@ The branch is a tested local-foundation candidate, not a production GA release. 
 Dynamic Vite/React preview, SQLCipher database encryption, workspace-content encryption, built-in TLS/tunnel, native desktop installers, cloud deployment adapters, and computer use remain explicitly unimplemented or blocked by their documented security/platform design gates. They must not be advertised as available in a release.
 
 **Deployment boundary:** NEXUS IDE's core product is self-hosted/local-first. A GitHub source release and portable Linux artifact are distinct from deploying a centrally hosted web service. No hosted service, cloud account, DNS change, paid resource, merge to `main`, or public release is performed by this readiness update. A public release should follow the outstanding manual gates and a separate final release approval.
+
+
+## Latest documentation-commit CI verification — 2026-12-29
+
+[CI run #705](https://github.com/sabbirtdx/nexus-ide/actions/runs/52529253843), for commit `81319e43f0e67a6184d1e63c612409e641339885`, completed successfully with all six jobs:
+
+- Frontend unit tests, TypeScript typecheck and production build — passed.
+- Windows vault/local-data ACL security tests — passed.
+- One-command local setup smoke — passed.
+- Local runtime tests, including the bubblewrap sandbox test job — passed.
+- Playwright Chromium E2E and LAN-boundary/ownership checks — passed.
+- Portable Linux bundle build and smoke test — passed.
+
+The detailed test counts remain those recorded for full implementation CI run #702: 279 backend tests passed (10 platform-specific skips), 75 frontend tests passed, 26 Playwright tests passed, and 79 LAN-boundary checks passed. Run #705 re-ran the workflow on the documentation refresh commit and confirms that the documented state still passes CI; it does not replace any manual/live-environment gate.
+
+The active branch comparison was rechecked against `main`: `feature/capability-completion` is 187 commits ahead and 0 behind. `main` remains unchanged.
+
+## Conditional release authorization
+
+The project owner has authorized a public source/artifact release and deployment **only after** the documented readiness gates are genuinely passed. This authorization does not waive physical-device or live-integration verification. No central hosted service is required for the local-first product. Until the remaining gates are closed, do not merge to `main`, publish a release, or claim production GA readiness.
