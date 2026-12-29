@@ -300,7 +300,13 @@ def build_preview_bwrap_command(
     share_index = args.index("--cap-drop")
     args.insert(share_index, "--share-net")
     for key, value in (environment or {}).items():
-        if not key or not key.replace("_", "").isalnum() or not isinstance(value, str) or "\\x00" in value:
+        if (
+            not key
+            or not key.isascii()
+            or not key.replace("_", "").isalnum()
+            or not isinstance(value, str)
+            or "\x00" in value
+        ):
             raise TerminalError("Preview environment variables are invalid.")
         args.extend(["--setenv", key, value])
     args.extend(["--", *command])
