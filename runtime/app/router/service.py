@@ -114,6 +114,7 @@ def evaluate_candidate(
     model: dict[str, Any],
     requirement: dict[str, Any],
     settings: dict[str, Any],
+    mode: str = "pro",
 ) -> tuple[dict[str, Any] | None, str]:
     """Return (scored candidate, rejection reason)."""
     provider_id = provider["id"]
@@ -148,6 +149,10 @@ def evaluate_candidate(
         return None, f"Context window {context_window} is smaller than required {required_context}."
 
     classification = provider["classification"]
+    # Free mode is deliberately conservative: provider-level free-tier or
+    # unknown classifications are not proof that this exact model is free.
+    if mode == "free" and classification not in {"local", "free"}:
+        return None, "Free mode only allows verified local or free providers."
     reasons: list[str] = []
     score = float(CLASSIFICATION_SCORES.get(classification, 0))
     reasons.append(f"classification {classification} ({score:+.0f})")
@@ -236,13 +241,17 @@ def select_model(
     requires_tools: bool = False,
     manual_provider: str | None = None,
     manual_model: str | None = None,
+    mode: str = "pro",
 ) -> dict[str, Any]:
+    if mode not in {"free", "pro"}:
+        raise RouterError("mode must be free or pro.")
     settings = get_settings()
     requirement = {
         "task_type": task_type,
         "project_id": project_id,
         "required_context": required_context,
         "requires_tools": requires_tools,
+        "mode": mode,
     }
     budget = check_budget(project_id, task_id)
     if not budget["allowed"]:
@@ -273,7 +282,7 @@ def select_model(
         for model in models:
             if not isinstance(model, dict) or not isinstance(model.get("id"), str):
                 continue
-            candidate, reason = evaluate_candidate(provider, model, requirement, settings)
+            candidate, reason = evaluate_candidate(provider, model, requirement, settings, mode=mode)
             if candidate is None:
                 rejected.append({"provider_id": provider["id"], "model": model["id"], "reason": reason})
             else:
