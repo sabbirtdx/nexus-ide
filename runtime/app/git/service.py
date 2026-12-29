@@ -493,10 +493,10 @@ async def git_remotes(project_id: str) -> dict[str, Any]:
             push_raw = await _git(project_id, "remote", "get-url", "--push", "--all", name, limit=4096)
             urls = [line.strip() for line in push_raw.decode("utf-8", errors="replace").splitlines() if line.strip()]
             if len(urls) != 1:
-                remotes.append({"name": name, "host": "", "push_supported": "false"})
+                remotes.append({"name": name, "host": "", "push_supported": False})
                 continue
             host = _validate_push_url(urls[0])
-            remotes.append({"name": name, "host": host, "push_supported": "true"})
+            remotes.append({"name": name, "host": host, "push_supported": True})
         except GitInspectionError:
             remotes.append({"name": name, "host": "", "push_supported": "false"})
     _audit(project_id, "remotes", f"count={len(remotes)}")
