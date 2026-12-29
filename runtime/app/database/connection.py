@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,19 @@ def get_database_path() -> Path:
 def get_workspace_root() -> Path:
     configured = os.getenv("NEXUS_WORKSPACE_ROOT")
     return Path(configured).expanduser() if configured else get_data_dir() / "workspaces"
+
+
+def _validate_database_paths(data_dir: Path, database_path: Path) -> None:
+    """Reject redirected or non-regular database paths before SQLite opens them."""
+    try:
+        if data_dir.is_symlink():
+            raise RuntimeError("The NEXUS data directory must not be a symbolic link.")
+        if database_path.is_symlink():
+            raise RuntimeError("The NEXUS SQLite database must not be a symbolic link.")
+        if database_path.exists() and not stat.S_ISREG(database_path.lstat().st_mode):
+            raise RuntimeError("The NEXUS SQLite database path must be a regular file.")
+    except OSError as exc:
+        raise RuntimeError("The NEXUS local database path could not be validated safely.") from exc
 
 
 def _secure_windows_database_files(data_dir: Path, database_path: Path) -> None:
@@ -58,6 +72,7 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     data_dir = get_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     database_path = data_dir / "nexus.sqlite3"
+    _validate_database_paths(data_dir, database_path)
     if os.name != "nt":
         os.chmod(data_dir, 0o700)
     else:
@@ -104,10 +119,14 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
     database_path = get_database_path()
     if not database_path.exists():
         return {"ok": False, "detail": "Database file does not exist.", "schema_version": 0}
-    if os.name == "nt":
-        _secure_windows_database_files(database_path.parent, database_path)
     connection: sqlite3.Connection | None = None
     try:
+        _validate_database_paths(database_path.parent, database_path)
+        if os.name == "nt":
+            _secure_windows_database_files(database_path.parent, database_path)
+        else:
+            os.chmod(database_path.parent, 0o700)
+            os.chmod(database_path, 0o600)
         connection = sqlite3.connect(str(database_path), timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
