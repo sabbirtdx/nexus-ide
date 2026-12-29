@@ -11,7 +11,13 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.core.utils import mask_secret, new_id, utc_now\nfrom app.core.windows_acl import (\n    WindowsACLUnavailable, is_reparse_point, secure_directory, secure_file,\n)
+from app.core.utils import mask_secret, new_id, utc_now
+from app.core.windows_acl import (
+    WindowsACLUnavailable,
+    is_reparse_point,
+    secure_directory,
+    secure_file,
+)\nfrom app.core.windows_acl import (\n    WindowsACLUnavailable, is_reparse_point, secure_directory, secure_file,\n)
 from app.database.connection import get_connection, get_data_dir
 
 
@@ -28,8 +34,13 @@ def _read_master_key(path: Path) -> bytes | None:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    if path.is_symlink():
-        raise VaultError("The local vault key must not be a symbolic link.")
+    if is_reparse_point(path):
+        raise VaultError("The local vault key must not be a symbolic link or reparse point.")
+    if os.name == "nt" and path.exists():
+        try:
+            secure_file(path)
+        except WindowsACLUnavailable as exc:
+            raise VaultError("The Windows vault key ACL could not be secured.") from exc
     try:
         descriptor = os.open(path, flags)
     except FileNotFoundError:
@@ -61,7 +72,9 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if os.name != "nt":
             os.chmod(path.parent, 0o700)
-    except OSError as exc:
+        else:
+            secure_directory(path.parent)
+    except (OSError, WindowsACLUnavailable) as exc:
         raise VaultError("The local vault directory could not be secured.") from exc
 
     existing_key = _read_master_key(path)
@@ -96,6 +109,11 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
         raise VaultError("The local vault key could not be written safely.") from exc
     finally:
         os.close(descriptor)
+    if os.name == "nt":
+        try:
+            secure_file(path)
+        except WindowsACLUnavailable as exc:
+            raise VaultError("The Windows vault key ACL could not be secured.") from exc
     return key
 
 
