@@ -51,7 +51,7 @@ test.describe('Project, workspace, and preview workflow', () => {
     await page.getByRole('button', { name: 'src' }).click()
     await page.getByRole('button', { name: 'hello.html' }).click()
     await page.getByRole('link', { name: 'Preview saved version' }).click()
-    await expect(page).toHaveURL(new RegExp(`/workspace\\\\?project=${projectId}&tab=preview&file=`))
+    await expect(page).toHaveURL(new RegExp('/workspace\\?project=' + projectId + '&tab=preview&file='))
     const linkedFrame = page.locator('iframe[title="File preview"]')
     await expect(linkedFrame).toBeVisible()
     const linkedPreview = page.frameLocator('iframe[title="File preview"]')
