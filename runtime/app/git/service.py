@@ -1,7 +1,7 @@
-"""Read-only, project-scoped local Git inspection.
+"""Project-scoped local Git inspection and approval-bound local commits.
 
-This module never performs network operations or mutates the repository. Git
-writes are intentionally handled by a separate, approval-bound implementation.
+Read operations never contact a remote. Local commits use a one-time approval
+bound to the exact staged index, diff, branch, HEAD, and commit message.
 """
 from __future__ import annotations
 
@@ -257,17 +257,26 @@ def _validate_commit_message(message: str) -> str:
 def _index_sha256(root: Path) -> str:
     index_path = root / ".git" / "index"
     try:
-        info = index_path.lstat()
+        descriptor = os.open(index_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError as exc:
         raise GitInspectionError("The Git index is missing; stage at least one file before committing.") from exc
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
-        raise GitInspectionError("The Git index is not a supported regular file.")
-    return hashlib.sha256(index_path.read_bytes()).hexdigest()
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
+            raise GitInspectionError("The Git index is not a supported regular file.")
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            data = handle.read(32 * 1024 * 1024 + 1)
+        if len(data) > 32 * 1024 * 1024:
+            raise GitInspectionError("The Git index exceeds the supported size limit.")
+        return hashlib.sha256(data).hexdigest()
+    finally:
+        os.close(descriptor)
 
 
 async def _commit_snapshot(project_id: str, message: str) -> tuple[dict[str, Any], bytes, Path]:
     project, root = _validated_repo(project_id)
     clean_message = _validate_commit_message(message)
+    index_before = _index_sha256(root)
     branch_raw = await _git(project_id, "branch", "--show-current", limit=4096)
     branch = branch_raw.decode("utf-8", errors="replace").strip()
     if not branch:
@@ -301,6 +310,8 @@ async def _commit_snapshot(project_id: str, message: str) -> tuple[dict[str, Any
     if not diff:
         raise GitInspectionError("There are no staged content changes to commit.")
     index_digest = _index_sha256(root)
+    if index_digest != index_before:
+        raise GitApprovalRequiredError("The Git index changed while preparing the commit review. Refresh and try again.")
     payload: dict[str, Any] = {
         "action": "commit",
         "project_id": project_id,
@@ -359,7 +370,14 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
         author_email = (await _git(project_id, "config", "--get", "user.email", limit=2048, allow_global_config=True)).decode("utf-8").strip()
     except GitInspectionError as exc:
         raise GitInspectionError("Configure Git user.name and user.email in your local Git settings before committing.") from exc
-    if not author_name or not author_email or len(author_name) > 200 or len(author_email) > 254:
+    if (
+        not author_name
+        or not author_email
+        or len(author_name) > 200
+        or len(author_email) > 254
+        or any(ord(char) < 32 or ord(char) == 127 for char in author_name + author_email)
+        or "@" not in author_email
+    ):
         raise GitInspectionError("Configure valid Git user.name and user.email values before committing.")
 
     commit_env = {
