@@ -21,12 +21,17 @@ def test_resource_control_probe_is_read_only_and_does_not_claim_enforcement(tmp_
     root = tmp_path / "cgroup"
     root.mkdir()
     (root / "cgroup.controllers").write_text("cpu memory pids\n", encoding="ascii")
+    (root / "cgroup.subtree_control").write_text("cpu memory pids\n", encoding="ascii")
+    proc = tmp_path / "proc-cgroup"
+    proc.write_text("0::/\\n", encoding="ascii")
 
-    result = detect_resource_controls(str(root))
+    result = detect_resource_controls(str(root), str(proc))
 
     assert result["cgroup_version"] == 2
     assert result["available_controllers"] == ["cpu", "memory", "pids"]
     assert result["missing_controllers"] == []
+    assert result["controllers_not_enabled"] == []
+    assert result["current_cgroup_writable"] is True
     assert result["cgroup_root_writable"] is True
     assert result["delegation_verified"] is False
     assert result["enforcement_ready"] is False
@@ -40,10 +45,14 @@ def test_resource_control_probe_reports_missing_controllers(tmp_path: Path) -> N
     root = tmp_path / "cgroup"
     root.mkdir()
     (root / "cgroup.controllers").write_text("cpu\n", encoding="ascii")
+    (root / "cgroup.subtree_control").write_text("cpu\n", encoding="ascii")
+    proc = tmp_path / "proc-cgroup"
+    proc.write_text("0::/\\n", encoding="ascii")
 
-    result = detect_resource_controls(str(root))
+    result = detect_resource_controls(str(root), str(proc))
 
     assert result["missing_controllers"] == ["memory", "pids"]
+    assert result["controllers_not_enabled"] == ["memory", "pids"]
     assert result["delegation_verified"] is False
     assert result["enforcement_ready"] is False
     assert result["status"] == "unavailable"
