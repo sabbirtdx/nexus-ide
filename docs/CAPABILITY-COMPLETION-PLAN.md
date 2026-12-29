@@ -30,16 +30,18 @@ CI run #544 passed: 252 backend tests, 75 frontend tests, 26 browser E2E tests, 
 
 ## Remaining implementation phases
 
-### Phase 2 — Local Git inspection and approval-bound Git writes
+### Phase 2 — Local Git inspection, approval-bound commits, and remote push
 
-**Read-only inspection implemented on this branch; commit/push remain pending.**
+**Read-only inspection and local commit are implemented on this branch; remote push remains pending.**
 
 - Implemented project-scoped Git status, local branch listing, and staged/unstaged diff inspection.
 - Uses fixed argument arrays (no shell), project ownership checks, timeouts, bounded output, and disables external diff/textconv/fsmonitor.
 - Git diffs exclude common secret/config paths and ignored build directories; untracked files are shown as paths only, never read into the diff.
 - Project Workspace includes the local Git inspection panel. Specialist agents may use the same permission-checked Git read tools.
-- Remaining: commit and push as separate, explicit actions. Approval payloads must bind the project, exact staged diff/tree hash, commit message, remote, and target branch.
-- Do not store Git credentials in project files or expose credentials embedded in remote URLs. Use the user's configured Git credential helper or an explicitly configured secret provider.
+- Local commit requires staged changes and a fresh, single-use `git_write` approval bound to the project, current branch, HEAD SHA, Git index digest, staged diff SHA-256, staged paths, and exact commit message.
+- The approved tree is committed with `git commit-tree` and a compare-and-swap branch ref update; the index is refreshed only when its post-snapshot digest is unchanged. Secret/config paths are rejected and the global emergency stop blocks commits.
+- Git identity is read from the user's local/global Git configuration. Commit hooks and automatic signing are not invoked by this low-level commit path.
+- Remaining: explicit remote push. It must bind the exact remote URL fingerprint, target branch, and commit SHA to a fresh approval, disallow force push by default, and never expose embedded credentials.
 - No background or automatic commit/push. Add cancellation, timeouts, audit events, and tests using isolated temporary repositories.
 
 ### Phase 3 — Full JavaScript and development-server preview
