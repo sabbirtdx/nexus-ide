@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from app.database.connection import get_workspace_root, get_data_dir
 from app.projects.service import ProjectNotFoundError, get_project
+from app.core.windows_acl import is_reparse_point, secure_directory
 from app.workspace.secure_fs import (
     UnsafeFilesystemPath, FileConflict, read_file as secure_read_file,
     atomic_write as secure_atomic_write, delete_file as secure_delete_file,
@@ -109,6 +110,12 @@ def _project_root(project_id: str) -> Path:
     if os.name != "nt":
         os.chmod(workspace_root, 0o700)
         os.chmod(project_root, 0o700)
+    else:
+        try:
+            secure_directory(workspace_root)
+            secure_directory(project_root)
+        except Exception as exc:
+            raise InvalidWorkspacePathError("Workspace root ACL could not be secured.") from exc
     return project_root
 
 
@@ -279,11 +286,15 @@ def create_workspace_directory(project_id: str, relative_path: str) -> dict:
                 if target.is_symlink() or target.exists():
                     raise WorkspaceConflictError("A file or directory with that name already exists.")
                 target.mkdir(mode=0o700)
+                if os.name == "nt":
+                    secure_directory(target)
             else:
                 try:
                     os.mkdir(name, 0o700, dir_fd=fd)
                 except FileExistsError as exc:
                     raise WorkspaceConflictError("A file or directory with that name already exists.") from exc
+                if os.name == "nt":
+                    secure_directory(parent / name)
     except UnsafeFilesystemPath as exc:
         raise InvalidWorkspacePathError(str(exc)) from exc
     return {"project_id": project_id, "path": "/".join(parts), "kind": "directory"}
@@ -352,12 +363,13 @@ def search_workspace_files(
             if name.casefold() not in IGNORED_NAMES
             and not name.casefold().startswith((".env", ".nexus-write-"))
             and not (Path(current) / name).is_symlink()
+            and not (os.name == "nt" and is_reparse_point(Path(current) / name))
         )
         for name in sorted(file_names):
             if name.casefold() in IGNORED_NAMES or name.casefold().startswith((".env", ".nexus-write-")):
                 continue
             path = Path(current) / name
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink() or (os.name == "nt" and is_reparse_point(path)) or not path.is_file():
                 continue
             if scanned_files >= max_files:
                 truncated = True
