@@ -1,6 +1,6 @@
 # Release Candidate Readiness & Classification Matrix
 
-Evidence date: 2026-12-29. Branch: `local-foundation`. Latest full CI evidence: [run #484](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363). This document classifies
+Evidence date: 2026-12-29. Implementation branch: `local-foundation` (merged into default `main` via PR #1). Latest full CI evidence: [run #484](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363). This document classifies
 requirements into verified, implemented-but-unverified, blocked on this host,
 and not implemented. It is the release-gate summary; detailed evidence lives in
 `docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
