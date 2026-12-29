@@ -1,6 +1,6 @@
 # Release Candidate Readiness & Classification Matrix
 
-Evidence date: 2026-12-29. Implementation branch: `local-foundation` (merged into default `main` via PR #1). Latest full CI evidence: [run #484](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363). This document classifies
+Evidence date: 2026-12-29. Implementation branch: `local-foundation` (merged into default `main` via PR #1). Latest full CI evidence: [run #505](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52466557951). This document classifies
 requirements into verified, implemented-but-unverified, blocked on this host,
 and not implemented. It is the release-gate summary; detailed evidence lives in
 `docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
@@ -19,20 +19,20 @@ and not implemented. It is the release-gate summary; detailed evidence lives in
 
 | Area | Classification | Evidence | Remaining gate |
 |---|---|---|---|
-| Runtime CLI, loopback boundary, single-port SPA hosting, migrations 001–008, crash recovery | Verified | 245 backend tests passed in Linux CI run `52456379363`; earlier Termux baseline was 188 passed + 8 platform skips | None for the verified scope |
+| Runtime CLI, loopback boundary, single-port SPA hosting, migrations 001–008, crash recovery | Verified | 245 backend tests passed in Linux CI run `52466557951`; earlier Termux baseline was 188 passed + 8 platform skips | None for the verified scope |
 | Projects, workspace files, guarded writes, search, import, diff, editor | Verified | Backend tests, Vitest, Playwright workspace authoring/preview flow in CI run `52107020206` | None for the verified scope |
 | Providers, router, budgets, usage accounting | Verified with local loopback stubs; **live external providers implemented, unverified live** | Loopback integration tests; provider config enforced key and fee opt-in; security URL policy | Live Ollama/LM Studio and hosted-provider check on a network-enabled machine |
 | Chats/SSE, agents, orchestrator runs, proposals, approvals, memory, workflows | Verified | Backend tests, Vitest, Playwright route and workspace flows in CI | None for the verified scope |
-| Local accounts, bearer sessions, RBAC, per-owner resource isolation | Verified | 79/79 LAN script checks in latest CI run `52456379363`; 8 ownership tests; mock-peer tests | Two physical devices unverified |
+| Local accounts, bearer sessions, RBAC, per-owner resource isolation | Verified | 79/79 LAN script checks in latest CI run `52466557951`; 8 ownership tests; mock-peer tests | Two physical devices unverified |
 | Remote access (token-guarded LAN/reverse proxy) | Verified over a real single-host LAN-IP socket; **two-device path unverified** | 79/79 script locally and in CI over runner LAN address; earlier manual 22/22 run | Run `scripts/verify-lan.py` from a second physical device; TLS proxy/VPN test |
-| Terminal sandbox (one-shot + interactive PTY) | Verified with real bubblewrap in Linux CI; **blocked on this Termux host** | 8/8 bwrap tests included in the latest 245-test CI run `52456379363` (6 one-shot + 2 real PTY); API refuses host fallback | Optional manual smoke on a Linux host with `bubblewrap`; host support is required |
+| Terminal sandbox (one-shot + interactive PTY) | Verified with real bubblewrap in Linux CI; **blocked on this Termux host** | 8/8 bwrap tests included in the latest 245-test CI run `52466557951` (6 one-shot + 2 real PTY); API refuses host fallback | Optional manual smoke on a Linux host with `bubblewrap`; host support is required |
 | Plugin marketplace | Verified locally against temporary catalogs | Backend tests, frontend tests, plugin install/permission tests | No remote registry or third-party plugin support |
 | MCP stdio and HTTP | Verified with local stdio subprocess + HTTP JSON-RPC stub; **live remote MCP unverified** | Loopback integration tests; SSRF/pinned transport tests | Live MCP server check |
 | GitHub read-only | Verified live (11/11 against api.github.com) | Token supplied only via env, profile/repos/test/masked overview, no token leak | None for read-only |
 | GitHub writes (branch/commit/PR) | Implemented, mock-tested only | Backend tests; approval payload binding; DNS-pinned HTTPS transport | Isolated test repository + explicit approval to run live writes |
 | Security controls (SSRF, DNS pinning, audit redaction, vault, emergency stop, rate limiting, security headers) | Verified | Backend tests; 11 DNS-pinning tests; all 7 recorded `docs/SECURITY-AUDIT.md` findings fixed; `npm audit` 0 vulnerabilities; `pip-audit --local` clean | None open from the recorded audit; verify new findings via standard review |
-| Frontend unit/type/build | Verified | 74 Vitest tests, `tsc -b`, and Vite production build in CI run `52456379363` | None |
-| Browser E2E (Playwright) | Verified in Linux CI; **not runnable on this host** | 26/26 in latest CI run `52456379363`; specs under `frontend/e2e` | None for CI; local Termux cannot run it |
+| Frontend unit/type/build | Verified | 74 Vitest tests, `tsc -b`, and Vite production build in CI run `52466557951` | None |
+| Browser E2E (Playwright) | Verified in Linux CI; **not runnable on this host** | 26/26 in latest CI run `52466557951`; specs under `frontend/e2e` | None for CI; local Termux cannot run it |
 | Portable Linux bundle | Verified in Linux CI | Clean extraction, first-run install, health/SPA/assets/capabilities smoke in CI | Target machine needs Python 3.11+ and first-run network |
 | Native desktop packaging (Tauri/Electron) | **Not implemented** | Evaluation only in `docs/DESKTOP-PACKAGING.md` | Decide Python sidecar distribution, signing, update path, build runners |
 | TLS tunnels/relays, full-disk encryption, auto commit/push, cloud deploy, full JS preview, untrusted extension runtime, computer use | **Not implemented** | Listed in `not_implemented` and docs | Product decision/design |
@@ -59,7 +59,7 @@ GA release yet. The following gates remain before a broader RC/GA claim:
 
 ## Latest CI evidence
 
-Latest full automated verification: [GitHub Actions run #484](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52456379363) — 245 runtime tests, 74 frontend tests, 26 browser E2E tests, 79 LAN-boundary checks, and portable Linux bundle smoke test all passed. These are CI results, not physical Termux/two-device/live-provider verification.
+Latest full automated verification: [GitHub Actions run #505](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52466557951) — 245 runtime tests, 74 frontend tests, 26 browser E2E tests, 79 LAN-boundary checks, and portable Linux bundle smoke test all passed. These are CI results, not physical Termux/two-device/live-provider verification.
 
 Windows/macOS native installers are not claimed; the portable bundle is the
 current packaging artifact.
