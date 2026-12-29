@@ -432,7 +432,7 @@ describe('CodeWorkspacePage proposal apply refresh', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Approve & apply/ }))
 
     expect(await screen.findByText(/Apply result:/)).toBeTruthy()
-    expect(await screen.findByRole('button', { name: /generated\.py/ })).toBeTruthy()
     await waitFor(() => expect(listingCalls).toBeGreaterThan(initialListingCalls))
+    expect(await screen.findByRole('button', { name: /generated\.py/ })).toBeTruthy()
   }, 30_000)
 })
