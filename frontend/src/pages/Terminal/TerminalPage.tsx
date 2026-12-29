@@ -29,7 +29,19 @@ type SandboxInfo = {
   fallback_to_host: boolean
 }
 
+type ResourceControls = {
+  cgroup_version: number | null
+  available_controllers: string[]
+  required_controllers: string[]
+  missing_controllers: string[]
+  cgroup_root_writable: boolean
+  delegation_verified: boolean
+  enforcement_ready: boolean
+  status: string
+}
+
 type TerminalStatus = {
+  resource_controls?: ResourceControls
   supported: boolean
   status: string
   approval_required: boolean
@@ -386,8 +398,26 @@ export default function TerminalPage() {
                 <span className="chip">interactive shell: {status.capabilities.interactive_shell ? 'available' : 'blocked (no sandbox)'}</span>
                 <span className="chip">network access: {status.capabilities.network_access ? 'allowed' : 'denied'}</span>
                 <span className="chip">host fallback: {status.fallback_to_host ? 'enabled' : 'never'}</span>
+                {status.resource_controls && (
+                  <span className="chip">
+                    preview quotas: {status.resource_controls.enforcement_ready ? 'enforced' : 'not verified'}
+                  </span>
+                )}
                 <span className="chip">sandbox: {status.sandbox.tool} ({status.sandbox.architecture})</span>
               </div>
+              {status.resource_controls && (
+                <div className="notice notice-warn" role="status">
+                  <AlertTriangle size={15} />
+                  <span>
+                    Preview resource isolation: {status.resource_controls.status}. Required controllers:
+                    {status.resource_controls.required_controllers.join(', ')}.
+                    {status.resource_controls.missing_controllers.length
+                      ? ` Missing: ${status.resource_controls.missing_controllers.join(', ')}.`
+                      : ' Controller files are present, but delegated cgroup creation and limit enforcement are not verified.'}
+                    Dynamic Preview remains disabled until CPU, memory, and PID limits are actively enforced.
+                  </span>
+                </div>
+              )}
               {!status.supported && (
                 <div className="notice notice-warn">
                   <AlertTriangle size={15} />
