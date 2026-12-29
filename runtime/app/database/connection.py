@@ -102,10 +102,10 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
     startup); quick=False runs the full PRAGMA integrity_check. Never writes.
     """
     database_path = get_database_path()
-    if os.name == "nt":
-        _secure_windows_database_files(database_path.parent, database_path)
     if not database_path.exists():
         return {"ok": False, "detail": "Database file does not exist.", "schema_version": 0}
+    if os.name == "nt":
+        _secure_windows_database_files(database_path.parent, database_path)
     connection: sqlite3.Connection | None = None
     try:
         connection = sqlite3.connect(str(database_path), timeout=10)
