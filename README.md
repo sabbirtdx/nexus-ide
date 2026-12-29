@@ -37,7 +37,7 @@ Use a current Termux build. Install the platform prerequisites once, then clone 
 ```bash
 pkg update -y
 pkg install -y git python nodejs-lts curl util-linux procps coreutils gawk sed clang rust openssl libffi
-git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
+git clone --branch local-foundation https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
 
 The setup script checks Python 3.11+, Node.js 22.12+, npm and required shell utilities; creates the local Python virtual environment; installs the FastAPI runtime and locked frontend dependencies; then starts both services and prints the local URLs. Open **http://127.0.0.1:5173/** in the phone browser. Keep Termux running while using NEXUS IDE. To stop both development services:
