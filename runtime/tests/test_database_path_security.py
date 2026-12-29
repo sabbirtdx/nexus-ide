@@ -19,7 +19,7 @@ def test_database_connection_rejects_database_symlink(tmp_path: Path, monkeypatc
     (data_dir / "nexus.sqlite3").symlink_to(target)
     monkeypatch.setenv("NEXUS_DATA_DIR", str(data_dir))
 
-    with pytest.raises(RuntimeError, match="must not be symbolic links"):
+    with pytest.raises(RuntimeError, match="must not be a symbolic link"):
         with get_connection():
             pass
 
@@ -66,7 +66,7 @@ def test_integrity_check_reports_redirected_database_as_not_ok(
     result = verify_database_integrity()
 
     assert result["ok"] is False
-    assert "symbolic links" in result["detail"]
+    assert "symbolic link" in result["detail"]
 
 
 def test_database_permissions_are_restricted_on_posix(
