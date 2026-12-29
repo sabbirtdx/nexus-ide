@@ -137,7 +137,7 @@ def _title_from_goal(goal: str) -> str:
     return truncate(cleaned, 80) or "Autonomous task"
 
 
-def create_run(project_id: str, goal: str, mode: str = MODE_FULL, *, chat_id: str | None = None) -> dict[str, Any]:
+def create_run(project_id: str, goal: str, mode: str = MODE_FULL, *, chat_id: str | None = None, model_mode: str = "free") -> dict[str, Any]:
     if get_setting("system.global_stop", False):
         raise RunValidationError("Global emergency stop is active. Resume execution in Security Center before starting a run.")
     clean_goal = goal.strip()
@@ -145,6 +145,8 @@ def create_run(project_id: str, goal: str, mode: str = MODE_FULL, *, chat_id: st
         raise RunValidationError("Describe the goal in at least a few words.")
     if len(clean_goal) > 4000:
         raise RunValidationError("Goal must be 4000 characters or fewer.")
+    if model_mode not in {"free", "pro"}:
+        raise RunValidationError("Model mode must be free or pro.")
     if mode not in VALID_MODES:
         raise RunValidationError(f"Mode must be one of: {', '.join(VALID_MODES)}.")
     try:
@@ -209,9 +211,9 @@ def create_run(project_id: str, goal: str, mode: str = MODE_FULL, *, chat_id: st
             run_id,
             "run_created",
             f"Queued {len(plan)}-task {mode} run for project '{project['name']}'.",
-            data={"mode": mode, "task_count": len(plan), "roles": [item.role for item in plan]},
+            data={"mode": mode, "model_mode": model_mode, "task_count": len(plan), "roles": [item.role for item in plan]},
         )
-        record_audit(connection, "run.create", run_id, f"project={project_id} mode={mode} tasks={len(plan)}")
+        record_audit(connection, "run.create", run_id, f"project={project_id} mode={mode} model_mode={model_mode} tasks={len(plan)}")
     _launch(run_id)
     return get_run(run_id)
 
@@ -326,17 +328,21 @@ async def _execute_run(run_id: str) -> None:
         tasks = [_task_from_row(row) for row in task_rows]
         tasks_by_id = {task["id"]: task for task in tasks}
         plan_mode = None
+        model_mode = "free"
         with get_connection() as connection:
             created_event = connection.execute(
                 "SELECT data_json FROM task_events WHERE run_id = ? AND type = 'run_created' ORDER BY id LIMIT 1", (run_id,)
             ).fetchone()
         if created_event:
-            plan_mode = json_loads(created_event["data_json"], {}).get("mode")
+            created_data = json_loads(created_event["data_json"], {})
+            plan_mode = created_data.get("mode")
+            model_mode = created_data.get("model_mode", "free")
 
         report: dict[str, Any] = {
             "run_id": run_id,
             "goal": run["goal"],
             "mode": plan_mode or MODE_FULL,
+            "model_mode": model_mode,
             "project_id": run["project_id"],
             "task_summaries": [],
             "proposals": [],
@@ -394,6 +400,7 @@ async def _execute_run(run_id: str) -> None:
                         task_id=task["id"],
                         dependencies=dep_context,
                         acceptance_criteria=task["acceptance_criteria"],
+                        model_mode=model_mode,
                     )
                 except AgentExecutionError as exc:
                     message = redact_text(str(exc))[:1500]
