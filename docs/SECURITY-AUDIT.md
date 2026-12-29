@@ -162,3 +162,8 @@ The protected Windows DACL policy now covers more than the credential vault:
 The DACL grants full access only to the current user, LocalSystem, and local Administrators. Failures are fail-closed. This is filesystem access control, **not** SQLCipher or workspace-content encryption.
 
 **Verification:** [CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272) passed all six jobs, including Windows ACL tests for vault, SQLite, workspace, and backup paths. A physical Windows device test remains outstanding.
+
+
+## Static preview hardening — 2026-12-29
+
+The HTML preview path now removes script nodes, stylesheet links, base elements, forms, nested frames/objects/embeds, meta refresh redirects, and navigable anchor targets before creating the sandboxed blob document. The blob CSP adds a navigation restriction. The iframe remains sandboxed without script, form, popup, or top-navigation permissions. Frontend regression tests exercise malicious script, refresh, anchor, iframe, and form content. Verified in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
