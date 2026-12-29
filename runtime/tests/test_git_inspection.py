@@ -123,10 +123,13 @@ def test_capability_matrix_reports_local_git_and_bounded_agent_tools(client: Tes
     assert "read-only" in by_id["local_git_inspection"]["detail"]
     assert by_id["local_git_commit"]["state"] == "IMPLEMENTED AND VERIFIED"
     assert "single-use git_write approval" in by_id["local_git_commit"]["detail"]
+    assert by_id["local_git_push"]["state"] == "IMPLEMENTED AND VERIFIED"
+    assert "credential-free HTTPS" in by_id["local_git_push"]["detail"]
     assert "four" in by_id["agents"]["detail"]
     assert "git.status" in by_id["tools"]["detail"]
     assert "autonomous_agent_write_execution_and_terminal_tools" in body["not_implemented"]
-    assert "git_remote_push_and_automatic_commits" in body["not_implemented"]
+    assert "automatic_git_commits" in body["not_implemented"]
+    assert "git_remote_push_and_automatic_commits" not in body["not_implemented"]
 
 
 def test_local_git_commit_is_bound_to_exact_approved_snapshot(client: TestClient) -> None:
