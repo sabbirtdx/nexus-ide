@@ -1,6 +1,6 @@
 # Release Candidate Readiness & Classification Matrix
 
-Evidence date: 2026-12-29. Implementation branch: `local-foundation` (merged into default `main` via PR #1). Latest full CI evidence: [run #511](https://github.com/sabbirtdx/NEXUS-IDE/actions/runs/52468315471). This document classifies
+Evidence date: 2026-12-29. Active implementation branch: `feature/capability-completion` (178 commits ahead of `main`, 0 behind at the latest branch comparison). Latest full CI evidence: [run #696](https://github.com/sabbirtdx/nexus-ide/actions/runs/52523140492), all 6 jobs passed. This document classifies
 requirements into verified, implemented-but-unverified, blocked on this host,
 and not implemented. It is the release-gate summary; detailed evidence lives in
 `docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
@@ -121,3 +121,33 @@ The policy fails closed and grants full access only to the current user, LocalSy
 ## Backup/restore hardening update — 2026-12-29
 
 [CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190) passed all six jobs. Backup/restore now protects temporary plaintext ZIP and SQLite files, secures Windows restore staging and vault-key files, uses the protected database connection during restore, and rejects cross-platform traversal/reparse paths. These controls do not encrypt SQLite or workspace contents. SQLCipher and workspace-content encryption remain release gates.
+
+
+## Authoritative capability-branch status — 2026-12-29
+
+This section supersedes earlier matrix rows and historical notes above wherever they conflict. Earlier entries are retained as a chronological record of how the branch evolved.
+
+| Area | Current status | Evidence / boundary |
+|---|---|---|
+| Runtime, workspace, agents, approvals, Git inspection and approval-gated local commit/push | Implemented; automated tests pass | Live third-party remote push remains unverified. |
+| Windows local-data access controls | Implemented; Windows CI passed | Protected DACLs cover vault key, SQLite DB and sidecars, workspace traversal/files, backup directory/archive and restore staging. This is OS-level access control, not content encryption. |
+| POSIX local-data access controls | Implemented; Linux CI passed | Data directory/key/database and sensitive temporary restore artifacts receive restrictive permissions. |
+| Backup/restore | Hardened; automated tests pass | Protected temporary ZIP/SQLite artifacts, restore staging, rollback handling and cross-platform archive path validation. Backup encryption remains passphrase-based AES-GCM when explicitly used. |
+| Static HTML/SVG preview | Implemented with strict sanitization and sandboxing | Scripts, forms, embedded frames, refresh redirects and navigation targets are stripped; iframe remains script-free. |
+| Dynamic Vite/React preview | Not implemented; intentionally blocked pending architecture | Requires isolated project process/network namespace and authenticated loopback proxy with WebSocket, DNS-rebinding, host-access and cross-project defenses. |
+| SQLite content encryption (SQLCipher) | Not implemented | No production storage migration; Termux ARM64 build, key provider, recovery, backup/restore compatibility and reversible migration gates remain open. |
+| Workspace content encryption | Not implemented | Current workspace files are plaintext on disk with OS access controls. No custom crypto format or unsafe in-place encryption. |
+| Secure remote tunnel/TLS termination | Not implemented as a built-in feature | User-owned VPN/SSH/TLS proxy remains the intended optional route; public exposure is not claimed. |
+| Native desktop installers / computer use / cloud deployment adapter | Not implemented | Optional future capabilities; not required for local-first operation. |
+
+### Current CI evidence
+
+[GitHub Actions run #696](https://github.com/sabbirtdx/nexus-ide/actions/runs/52523140492) completed successfully with all six jobs:
+- Local runtime tests
+- Frontend typecheck, unit tests and production build
+- One-command local setup smoke
+- Windows ACL security tests
+- Playwright browser E2E and LAN-boundary/ownership checks
+- Portable Linux bundle build and smoke test
+
+CI success does not substitute for physical Android/Termux testing, two-physical-device LAN testing, live model-provider/MCP testing, or live GitHub write testing. No merge to `main`, public deployment, or release is implied by these results.
