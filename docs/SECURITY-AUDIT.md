@@ -116,3 +116,16 @@ The capability-completion branch adds defense-in-depth to the AES-GCM credential
 The POSIX descriptor-based workspace writer now prevents a file's group/other permission bits from being carried forward during an atomic rewrite. It preserves only the owner's permission bits (including owner execute when present). This closes a gap where an existing workspace file created with permissive mode bits could retain those bits after an API rewrite.
 
 Two regression tests cover rewriting a group/world-readable file to owner-only mode and preserving owner execute while stripping group/other access. These tests are pending CI verification on the current branch. This is POSIX filesystem access control, not file-content encryption; Windows ACL behavior remains unverified.
+
+
+## Follow-up verification — Windows credential-vault ACLs (2026-12-29)
+
+The capability branch now includes a Windows-specific ACL enforcement path for the credential-vault directory and key file:
+
+- Adds the Windows-only pywin32 runtime dependency; POSIX and Termux installations do not install it.
+- Applies a protected DACL granting full control only to the current user, LocalSystem, and the local Administrators group. Directory ACEs inherit to newly created children.
+- Opens the target with Windows reparse-point handling, rejects symlinks/junctions/reparse points, applies the DACL through the opened handle, then verifies the exact allowed principals and access masks.
+- Vault initialization secures the data directory before key creation. Existing key files are secured before reading; newly created keys are secured after writing. Any ACL failure raises a vault error (fail closed) rather than silently falling back to permissive access.
+- Adds Windows-only regression tests for directory/key DACL enforcement, idempotence, and reparse-point rejection, plus a dedicated windows-latest CI job.
+
+**Verification status:** code and Windows CI coverage have been pushed to feature/capability-completion; the new Windows runner has not yet completed. Do not classify Windows ACL protection as verified until that job passes. This change protects the credential-vault key path only; SQLite and workspace contents remain unencrypted. Local Administrators and SYSTEM retain access by design, and administrators can take ownership of files.
