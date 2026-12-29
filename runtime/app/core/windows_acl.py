@@ -1,4 +1,4 @@
-"""Windows DACL enforcement for the local credential vault."""
+"""Windows DACL enforcement for NEXUS local data files and directories."""
 from __future__ import annotations
 
 import importlib
@@ -99,7 +99,7 @@ def _open_handle(path: Path, directory: bool, win32file: Any):
         info = win32file.GetFileInformationByHandle(handle)
         attributes = info[0]
         if attributes & _FILE_ATTRIBUTE_REPARSE_POINT:
-            raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
+            raise WindowsACLUnavailable("NEXUS local data paths must not be reparse points.")
         if bool(attributes & _FILE_ATTRIBUTE_DIRECTORY) != directory:
             raise WindowsACLUnavailable("Windows vault path has an unexpected file type.")
     except Exception:
@@ -112,7 +112,7 @@ def _secure(path: Path, directory: bool) -> None:
     if os.name != "nt":
         return
     if is_reparse_point(path):
-        raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
+        raise WindowsACLUnavailable("NEXUS local data paths must not be reparse points.")
     win32api, win32file, win32security = _win32()
     sids = _trusted_sids(win32api, win32security)
     acl = _make_dacl(win32security, sids, directory)
@@ -134,26 +134,26 @@ def _secure(path: Path, directory: bool) -> None:
         )
         actual_acl = descriptor.GetSecurityDescriptorDacl()
         if actual_acl is None or actual_acl.GetAceCount() != len(sids):
-            raise WindowsACLUnavailable("Windows vault DACL verification failed.")
+            raise WindowsACLUnavailable("Windows local-data DACL verification failed.")
         actual_sids = set()
         for index in range(actual_acl.GetAceCount()):
             header, mask, sid = actual_acl.GetAce(index)
             if header[0] != win32security.ACCESS_ALLOWED_ACE_TYPE:
-                raise WindowsACLUnavailable("Windows vault DACL contains an unexpected ACE.")
+                raise WindowsACLUnavailable("Windows local-data DACL contains an unexpected ACE.")
             if mask != _FILE_ALL_ACCESS:
-                raise WindowsACLUnavailable("Windows vault DACL has an unexpected access mask.")
+                raise WindowsACLUnavailable("Windows local-data DACL has an unexpected access mask.")
             actual_sids.add(win32security.ConvertSidToStringSid(sid))
         expected_sids = {
             win32security.ConvertSidToStringSid(sid) for sid in sids
         }
         if actual_sids != expected_sids:
-            raise WindowsACLUnavailable("Windows vault DACL principals could not be verified.")
+            raise WindowsACLUnavailable("Windows local-data DACL principals could not be verified.")
     except WindowsACLUnavailable:
         raise
     except Exception as exc:
-        kind = "directory" if directory else "key file"
+        kind = "directory" if directory else "file"
         raise WindowsACLUnavailable(
-            f"Could not apply or verify the protected Windows DACL on the vault {kind}."
+            f"Could not apply or verify the protected Windows DACL on the local-data {kind}."
         ) from exc
     finally:
         if handle is not None:
@@ -161,10 +161,10 @@ def _secure(path: Path, directory: bool) -> None:
 
 
 def secure_directory(path: Path) -> None:
-    """Protect a directory before creating secret files inside it."""
+    """Protect a directory before creating private local data inside it."""
     _secure(path, directory=True)
 
 
 def secure_file(path: Path) -> None:
-    """Protect and verify an existing key file through its opened handle."""
+    """Protect and verify an existing local data file through its opened handle."""
     _secure(path, directory=False)
