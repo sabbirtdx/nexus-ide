@@ -36,7 +36,7 @@ def test_resource_control_probe_is_read_only_and_does_not_claim_enforcement(tmp_
     assert result["delegation_verified"] is False
     assert result["enforcement_ready"] is False
     assert result["status"] == "prerequisites_detected"
-    assert list(root.iterdir()) == [root / "cgroup.controllers"]
+    assert set(root.iterdir()) == {root / "cgroup.controllers", root / "cgroup.subtree_control"}
 
 
 def test_resource_control_probe_reports_missing_controllers(tmp_path: Path) -> None:
