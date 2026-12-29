@@ -152,7 +152,7 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
         <div>
           <p className="section-kicker">LOCAL SOURCE CONTROL</p>
           <h2 id="git-inspection-title"><GitBranch size={17} /> Git</h2>
-          <p>Read-only inspection. Commit and push are not enabled in this panel.</p>
+          <p>Inspect local Git state and create approval-bound local commits. Push remains separate.</p>
         </div>
         <button className="secondary-button" onClick={() => { setDiff(null); setRefreshKey(value => value + 1) }} disabled={loading}>
           <RefreshCw size={14} /> Refresh
@@ -229,8 +229,11 @@ export default function GitInspectionPanel({ projectId }: { projectId: string })
                 <p className="git-inspection-muted">The approval is bound to the exact branch, HEAD, index, staged diff and commit message. Any staged change invalidates it.</p>
                 <div className="git-commit-actions">
                   <button className="secondary-button" onClick={() => void denyCommit()} disabled={Boolean(commitBusy) || commitApproval.status !== 'pending'}>Deny</button>
-                  <button className="primary-button" onClick={() => void completeCommit(commitApproval.status === 'pending')} disabled={Boolean(commitBusy)}>
-                    {commitBusy === 'commit' ? 'Committing…' : <><Lock size={13} /> {commitApproval.status === 'pending' ? 'Approve & commit' : 'I approved it — commit'}</>}
+                  <button className="primary-button" onClick={() => void completeCommit(true)} disabled={Boolean(commitBusy) || commitApproval.status !== 'pending'}>
+                    {commitBusy === 'commit' ? 'Committing…' : <><Lock size={13} /> Approve &amp; commit</>}
+                  </button>
+                  <button className="secondary-button" onClick={() => void completeCommit(false)} disabled={Boolean(commitBusy)}>
+                    I approved it in Security Center — commit
                   </button>
                 </div>
               </div>
