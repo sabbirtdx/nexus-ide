@@ -31,6 +31,26 @@ def get_workspace_root() -> Path:
     return Path(configured).expanduser() if configured else get_data_dir() / "workspaces"
 
 
+def _secure_windows_database_files(data_dir: Path, database_path: Path) -> None:
+    """Protect the database and any pre-existing SQLite journal/WAL sidecars."""
+    if os.name != "nt":
+        return
+    try:
+        secure_directory(data_dir)
+        for candidate in (
+            database_path,
+            Path(str(database_path) + "-wal"),
+            Path(str(database_path) + "-shm"),
+            Path(str(database_path) + "-journal"),
+        ):
+            if is_reparse_point(candidate):
+                raise WindowsACLUnavailable("SQLite database paths must not be reparse points.")
+            if candidate.exists():
+                secure_file(candidate)
+    except WindowsACLUnavailable as exc:
+        raise RuntimeError("The Windows local database directory, file, or sidecar ACL could not be secured.") from exc
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     # The local database contains account/session metadata, project state, chat
@@ -41,17 +61,9 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     if os.name != "nt":
         os.chmod(data_dir, 0o700)
     else:
-        # SQLite contains chat history, account/session metadata, project state,
-        # and encrypted credentials. Protect the parent before SQLite can create
-        # the database or its journal/WAL sidecars, then verify the database file.
-        try:
-            secure_directory(data_dir)
-            if is_reparse_point(database_path):
-                raise WindowsACLUnavailable("The local database must not be a reparse point.")
-            if database_path.exists():
-                secure_file(database_path)
-        except WindowsACLUnavailable as exc:
-            raise RuntimeError("The Windows local database directory or file could not be secured.") from exc
+        # Protect the parent and any pre-existing SQLite sidecars before SQLite
+        # can open them; new sidecars inherit the protected directory DACL.
+        _secure_windows_database_files(data_dir, database_path)
     connection = sqlite3.connect(database_path, timeout=10)
     try:
         if os.name != "nt":
@@ -90,6 +102,8 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
     startup); quick=False runs the full PRAGMA integrity_check. Never writes.
     """
     database_path = get_database_path()
+    if os.name == "nt":
+        _secure_windows_database_files(database_path.parent, database_path)
     if not database_path.exists():
         return {"ok": False, "detail": "Database file does not exist.", "schema_version": 0}
     connection: sqlite3.Connection | None = None
