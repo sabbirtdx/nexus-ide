@@ -158,7 +158,21 @@ function normalizePath(value: string): string {
   return value.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 }
 
-const PREVIEW_BLOB_CSP = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:"
+const PREVIEW_BLOB_CSP = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; navigate-to 'none'"
+
+function buildStaticPreviewDocument(source: string): string {
+  const doc = new DOMParser().parseFromString(source, 'text/html')
+  // The preview is intentionally static. Strip navigation and active embedding
+  // surfaces even though the iframe sandbox and CSP already block script/forms.
+  doc.querySelectorAll('script, link, base, form, iframe, frame, object, embed, portal').forEach(node => node.remove())
+  doc.querySelectorAll('meta[http-equiv="refresh" i]').forEach(node => node.remove())
+  doc.querySelectorAll('a[href], area[href]').forEach(node => node.removeAttribute('href'))
+  const meta = doc.createElement('meta')
+  meta.setAttribute('http-equiv', 'Content-Security-Policy')
+  meta.setAttribute('content', PREVIEW_BLOB_CSP)
+  doc.head.prepend(meta)
+  return `<!doctype html>\\n${doc.documentElement.outerHTML}`
+}
 
 function parentOf(path: string): string {
   const index = path.lastIndexOf('/')
@@ -273,12 +287,7 @@ export default function CodeWorkspacePage() {
       } else {
         const source = await response.text()
         if (controller.signal.aborted) return
-        const doc = new DOMParser().parseFromString(source, 'text/html')
-        const meta = doc.createElement('meta')
-        meta.setAttribute('http-equiv', 'Content-Security-Policy')
-        meta.setAttribute('content', PREVIEW_BLOB_CSP)
-        doc.head.prepend(meta)
-        const sanitized = `<!doctype html>\n${doc.documentElement.outerHTML}`
+        const sanitized = buildStaticPreviewDocument(source)
         createdUrl = URL.createObjectURL(new Blob([sanitized], { type: 'text/html' }))
         setPreviewKind('html')
       }
