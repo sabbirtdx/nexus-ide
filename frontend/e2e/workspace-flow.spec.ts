@@ -18,6 +18,27 @@ test.describe('Project, workspace, and preview workflow', () => {
     await card.click()
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`))
     await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible()
+    await page.getByRole('link', { name: 'Open full code workspace' }).click()
+    await expect(page).toHaveURL(new RegExp(`/workspace\\?project=${projectId}import { test, expect } from '@playwright/test'
+
+test.describe('Project, workspace, and preview workflow', () => {
+  test('creates a project, authors and saves a file, and previews it in a script-free blob iframe', async ({ page }) => {
+    const projectName = `E2E Project ${Date.now()}`
+
+    await page.goto('/projects')
+    await page.getByRole('button', { name: 'New project' }).click()
+    await page.getByLabel('Project name').fill(projectName)
+    await page.getByRole('button', { name: 'Create project' }).click()
+
+    const card = page.getByRole('link', { name: new RegExp(projectName) })
+    await expect(card).toBeVisible()
+    const href = await card.getAttribute('href')
+    expect(href).toMatch(/^\/projects\/[0-9a-f-]+$/)
+    const projectId = href!.split('/').pop()!
+
+    await card.click()
+    await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`))
+))
 
     await page.goto(`/workspace?project=${projectId}`)
     await expect(page.getByRole('heading', { level: 1, name: 'Code Workspace' })).toBeVisible()
