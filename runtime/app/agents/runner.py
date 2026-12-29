@@ -265,6 +265,7 @@ async def run_agent_task(
     temperature: float = 0.2,
     manual_provider: str | None = None,
     manual_model: str | None = None,
+    model_mode: str = "free",
 ) -> dict[str, Any]:
     if role_id not in AGENT_ROLES:
         raise AgentExecutionError(f"Unknown agent role: {role_id}")
@@ -326,6 +327,7 @@ async def run_agent_task(
                 temperature=temperature,
                 kind="agent",
                 reference_id=task_id or workflow_run_id or run_id,
+                mode=model_mode,
             )
             _add_usage(aggregate_usage, result.get("usage") or {})
             raw_text = redact_text(result["text"])
