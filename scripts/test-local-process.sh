@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CI regression test for the local launcher PID/process-group safety contract.
 set -euo pipefail
+trap 'status=$?; printf "ERROR: launcher regression check failed at line %s: %s (exit %s)\\n" "$LINENO" "$BASH_COMMAND" "$status" >&2; exit "$status"' ERR
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 export NEXUS_DEV_LOG_DIR="$TMP/logs"
