@@ -163,3 +163,16 @@ Verified in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52
 Dynamic Vite/React preview remains a separate capability and is not enabled by weakening the existing bubblewrap network isolation.
 
 Encryption and preview architecture gates are recorded in [ENCRYPTION-AND-PREVIEW-DECISIONS.md](ENCRYPTION-AND-PREVIEW-DECISIONS.md).
+
+
+### Backup/restore security hardening — implemented and CI-verified (2026-12-29)
+
+- Temporary plaintext ZIP archives remain inside the protected backups directory instead of spilling to a shared OS temp directory.
+- SQLite snapshot, verification, and restore temporary copies receive protected ACLs or POSIX 0600 before writing.
+- Restore uses the protected DB connection, secures workspace staging and restored paths, and attempts rollback if the full workspace swap fails.
+- Vault-key restore protects temporary and final key files.
+- Cross-platform archive path validation rejects Windows-style traversal, drive syntax, symlinks, and reparse points.
+
+Verified in [CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190), all six jobs passed.
+
+Content encryption remains open; OS ACLs and POSIX permissions are not SQLCipher or workspace encryption.
