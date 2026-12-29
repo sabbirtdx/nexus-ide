@@ -124,14 +124,47 @@ def detect_sandbox(*, force: bool = False) -> dict[str, Any]:
     return dict(info)
 
 
+def detect_resource_controls(cgroup_root: str = "/sys/fs/cgroup") -> dict[str, Any]:
+    """Report cgroup-v2 resource-control prerequisites without changing host state.
+
+    This is a discovery check only: it never creates cgroups or claims limits
+    are enforced. A dedicated preview launcher must verify delegated subtree
+    creation and apply limits before starting any long-running preview process.
+    """
+    root = os.path.realpath(cgroup_root)
+    controllers_file = os.path.join(root, "cgroup.controllers")
+    try:
+        with open(controllers_file, "r", encoding="ascii") as handle:
+            available = set(handle.read().split())
+    except (OSError, UnicodeError):
+        available = set()
+    required = {"cpu", "memory", "pids"}
+    missing = sorted(required - available)
+    writable = os.access(root, os.W_OK)
+    return {
+        "cgroup_version": 2 if os.path.isfile(controllers_file) else None,
+        "available_controllers": sorted(available),
+        "required_controllers": sorted(required),
+        "missing_controllers": missing,
+        "cgroup_root_writable": writable,
+        # Root writability does not prove delegated child-cgroup creation or
+        # controller activation. Never report enforcement as available here.
+        "delegation_verified": False,
+        "enforcement_ready": False,
+        "status": "prerequisites_detected" if not missing and writable else "unavailable",
+    }
+
+
 def get_terminal_status() -> dict[str, Any]:
     sandbox = detect_sandbox()
+    resource_controls = detect_resource_controls()
     return {
         "supported": sandbox["available"],
         "status": "available" if sandbox["available"] else "blocked",
         "approval_required": True,
         "fallback_to_host": False,
         "sandbox": sandbox,
+        "resource_controls": resource_controls,
         "capabilities": {
             "execute": sandbox["available"],
             # Interactive sessions stream over SSE when the sandbox exists;
