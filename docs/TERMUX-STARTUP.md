@@ -26,23 +26,19 @@ npm --version
 command -v setsid
 ```
 
-## Clone and install
+## Clone, install and start
+
+After installing the prerequisites above, run this single command:
 
 ```bash
-git clone https://github.com/sabbirtdx/NEXUS-IDE.git
-cd NEXUS-IDE
-python -m venv runtime/.venv
-runtime/.venv/bin/pip install -e runtime
-cd frontend && npm ci && cd ..
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
+
+The setup script checks the Python/Node versions and required shell utilities, creates `runtime/.venv` if needed, installs the Python runtime, runs `npm ci` from the committed lockfile, and starts both local services. It is safe to rerun to repair/update the local dependency environments; it does not delete projects, credentials or the NEXUS data directory.
 
 The runtime's Python package includes cryptography. Android may need to compile native dependencies; the clang, rust, openssl, and libffi packages above provide common build prerequisites. Package availability and build behavior can vary by Termux repository version.
 
-## Start and open the website
-
-```bash
-bash scripts/start-local.sh
-```
+## Open the website
 
 Open this address in the browser on the same phone:
 
