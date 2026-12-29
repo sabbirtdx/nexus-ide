@@ -36,6 +36,8 @@ from app.memory.routes import router as memory_router
 from app.orchestrator.routes import router as orchestrator_router
 from app.orchestrator.service import cancel_all_runs, recover_stale_runs
 from app.projects.routes import router as projects_router
+from app.preview.routes import router as preview_router
+from app.preview.service import close_all_preview_servers
 from app.proposals.routes import router as proposals_router
 from app.providers.routes import router as providers_router
 from app.router.routes import router as router_settings_router
@@ -170,6 +172,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             ("chat stream cleanup", cancel_all_chat_streams),
             ("terminal process cleanup", terminate_active_terminals),
             ("interactive terminal session cleanup", close_all_sessions),
+            ("development preview server cleanup", close_all_preview_servers),
             ("agent run cancellation", cancel_all_runs),
             ("workflow run cancellation", cancel_all_workflow_runs),
         ):
@@ -232,6 +235,7 @@ for _router in (
     marketplace_router,
     connections_router,
     git_router,
+    preview_router,
     security_router,
     auth_router,
 ):
