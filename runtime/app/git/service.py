@@ -74,7 +74,7 @@ async def _git(project_id: str, *args: str, limit: int = MAX_GIT_OUTPUT_BYTES) -
     })
     try:
         process = await asyncio.create_subprocess_exec(
-            "git", "-C", str(root), "-c", "core.quotepath=false", *args,
+            "git", "-C", str(root), "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "diff.external=", *args,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -113,7 +113,7 @@ def _audit(project_id: str, action: str, detail: str) -> None:
 
 async def git_status(project_id: str) -> dict[str, Any]:
     project, _ = _validated_repo(project_id)
-    raw = await _git(project_id, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal")
+    raw = await _git(project_id, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal")
     entries = raw.split(b"\0")
     branch = ""
     changes: list[dict[str, str]] = []
@@ -122,15 +122,14 @@ async def git_status(project_id: str) -> dict[str, Any]:
         if not item:
             continue
         decoded = item.decode("utf-8", errors="replace")
-        if decoded.startswith("## "):
-            branch = decoded[3:203]
-            continue
         if len(decoded) < 4:
             continue
         if len(changes) >= MAX_STATUS_ENTRIES:
             truncated = True
             break
         changes.append({"index_status": decoded[0], "worktree_status": decoded[1], "path": decoded[3:503]})
+    branch_raw = await _git(project_id, "branch", "--show-current", limit=4096)
+    branch = branch_raw.decode("utf-8", errors="replace").strip()[:200]
     _audit(project_id, "status", f"branch={branch[:120]} entries={len(changes)}")
     return {
         "project_id": project_id,
@@ -159,13 +158,15 @@ async def git_branches(project_id: str) -> dict[str, Any]:
 
 async def git_diff(project_id: str, *, staged: bool = False) -> dict[str, Any]:
     project, _ = _validated_repo(project_id)
-    args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]
+    common = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]
     if staged:
-        args.append("--cached")
+        raw = await _git(project_id, *common, "--cached", "--", ".", limit=MAX_GIT_OUTPUT_BYTES + 1)
     else:
-        args.append("HEAD")
-    args.extend(["--", "."])
-    raw = await _git(project_id, *args, limit=MAX_GIT_OUTPUT_BYTES + 1)
+        # Separate index and worktree diffs also work for a repository with no first commit.
+        staged_raw = await _git(project_id, *common, "--cached", "--", ".", limit=MAX_GIT_OUTPUT_BYTES + 1)
+        remaining = max(1, MAX_GIT_OUTPUT_BYTES + 1 - len(staged_raw))
+        worktree_raw = await _git(project_id, *common, "--", ".", limit=remaining)
+        raw = staged_raw + (b"\n" if staged_raw and worktree_raw else b"") + worktree_raw
     truncated = len(raw) > MAX_GIT_OUTPUT_BYTES
     preview = raw[:MAX_GIT_OUTPUT_BYTES].decode("utf-8", errors="replace")
     _audit(project_id, "diff", f"staged={staged} bytes={len(raw)}")
