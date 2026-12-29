@@ -179,7 +179,7 @@ async def _diff_paths(project_id: str, *, staged: bool) -> tuple[list[str], bool
         args.append("--cached")
     args.extend(["--", "."])
     raw = await _git(project_id, *args, limit=512 * 1024)
-    decoded = [item.decode("utf-8", errors="replace") for item in raw.split(b"\\0") if item]
+    decoded = [item.decode("utf-8", errors="replace") for item in raw.split(b"\0") if item]
     safe = [path for path in decoded if _safe_diff_path(path)]
     return safe[:200], len(safe) > 200
 
@@ -210,7 +210,7 @@ async def git_diff(project_id: str, *, staged: bool = False) -> dict[str, Any]:
         staged_raw = await _diff_for_paths(project_id, staged_paths, staged=True, limit=MAX_GIT_OUTPUT_BYTES + 1)
         remaining = max(1, MAX_GIT_OUTPUT_BYTES + 1 - len(staged_raw))
         worktree_raw = await _diff_for_paths(project_id, worktree_paths, staged=False, limit=remaining)
-        raw = staged_raw + (b"\\n" if staged_raw and worktree_raw else b"") + worktree_raw
+        raw = staged_raw + (b"\n" if staged_raw and worktree_raw else b"") + worktree_raw
     truncated = len(raw) > MAX_GIT_OUTPUT_BYTES or paths_truncated
     preview = raw[:MAX_GIT_OUTPUT_BYTES].decode("utf-8", errors="replace")
     _audit(project_id, "diff", f"staged={staged} files={len(paths)} bytes={len(raw)}")
