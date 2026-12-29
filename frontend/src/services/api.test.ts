@@ -148,7 +148,7 @@ describe('remote access tokens', () => {
 describe('streamChat', () => {
   it('parses CRLF-delimited SSE frames', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response('data: {"type":"delta","text":"hello"}\\r\\n\\r\\ndata: {"type":"done"}\\r\\n\\r\\n', {
+      new Response('data: {"type":"delta","text":"hello"}\r\n\r\ndata: {"type":"done"}\r\n\r\n', {
         status: 200,
         headers: { 'Content-Type': 'text/event-stream' },
       }),
