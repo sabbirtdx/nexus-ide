@@ -297,6 +297,7 @@ def test_windows_backup_restore_uses_secured_temp_files_and_workspace_staging(
         create_backup,
     )
     from app.database.connection import initialize_database
+    from app.core.windows_acl import secure_directory
 
     monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
     monkeypatch.setenv("NEXUS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
