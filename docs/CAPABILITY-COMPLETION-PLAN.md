@@ -149,3 +149,17 @@ Latest verification: [GitHub Actions run #660](https://github.com/sabbirtdx/nexu
 Windows ACL tests passed in [CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272), with all six CI jobs successful.
 
 **Not completed by this work:** SQLCipher/database-content encryption, workspace-content encryption, physical Windows-device validation, and a comprehensive migration/restore rehearsal. ACLs restrict local OS access but do not encrypt data at rest.
+
+
+### Static HTML preview hardening — implemented and CI-verified (2026-12-29)
+
+- HTML preview strips script, link, base, form, iframe/frame, object/embed/portal elements.
+- Meta refresh and navigable anchor/area href attributes are removed before the preview blob is created.
+- A restrictive blob CSP includes a navigation restriction; the iframe remains sandboxed without script or form permissions.
+- Frontend regression tests cover malicious script, refresh redirect, external anchor, iframe, and form payloads.
+
+Verified in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
+
+Dynamic Vite/React preview remains a separate capability and is not enabled by weakening the existing bubblewrap network isolation.
+
+Encryption and preview architecture gates are recorded in [ENCRYPTION-AND-PREVIEW-DECISIONS.md](ENCRYPTION-AND-PREVIEW-DECISIONS.md).
