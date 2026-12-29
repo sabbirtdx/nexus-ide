@@ -424,7 +424,7 @@ describe('CodeWorkspacePage proposal apply refresh', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderPage()
 
-    await screen.findByRole('button', { name: /main\\.py/ }, { timeout: 15_000 })
+    await screen.findByRole('button', { name: /main\.py/ }, { timeout: 15_000 })
     const initialListingCalls = listingCalls
     fireEvent.click(screen.getByRole('button', { name: /Proposals/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Review/ }))
@@ -432,7 +432,7 @@ describe('CodeWorkspacePage proposal apply refresh', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Approve & apply/ }))
 
     expect(await screen.findByText(/Apply result:/)).toBeTruthy()
-    expect(await screen.findByRole('button', { name: /generated\\.py/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /generated\.py/ })).toBeTruthy()
     await waitFor(() => expect(listingCalls).toBeGreaterThan(initialListingCalls))
   }, 30_000)
 })
