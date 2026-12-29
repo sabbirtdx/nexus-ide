@@ -375,11 +375,22 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
     commit_sha = commit_raw.decode("ascii", errors="strict").strip()
     if get_setting("system.global_stop", False):
         raise GitInspectionError("Global emergency stop became active; the commit object was not added to the branch.")
-    await _git(project_id, "update-ref", "HEAD", commit_sha, payload["head_sha"], limit=4096)
+    current_branch = (await _git(project_id, "branch", "--show-current", limit=4096)).decode("utf-8", errors="replace").strip()
+    if current_branch != payload["branch"]:
+        raise GitApprovalRequiredError("The active branch changed after approval. Review and approve the intended branch again.")
+    await _git(
+        project_id,
+        "update-ref",
+        f"refs/heads/{payload['branch']}",
+        commit_sha,
+        payload["head_sha"],
+        limit=4096,
+    )
 
     index_refreshed = False
     try:
-        if _index_sha256(root) == payload["index_sha256"]:
+        current_branch = (await _git(project_id, "branch", "--show-current", limit=4096)).decode("utf-8", errors="replace").strip()
+        if current_branch == payload["branch"] and _index_sha256(root) == payload["index_sha256"]:
             await _git(project_id, "reset", "--mixed", commit_sha, limit=4096)
             index_refreshed = True
     except GitInspectionError:
