@@ -297,7 +297,7 @@ def test_free_mode_rejects_unknown_or_paid_provider_even_after_opt_in(client: Te
     body = free_selection.json()
     assert body["selected"] is None
     assert any(
-        item["reason"] == "Free mode only allows verified local or free providers."
+        item["reason"] == "Free mode only allows verified local or free models."
         for item in body["rejected"]
     )
 
