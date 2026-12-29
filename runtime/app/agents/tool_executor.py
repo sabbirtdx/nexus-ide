@@ -12,6 +12,7 @@ from app.core.audit import record_audit
 from app.core.settings import get_setting
 from app.core.utils import redact_text, truncate
 from app.database.connection import get_connection
+from app.git.service import git_branches, git_diff, git_status
 from app.memory.service import search_memory
 from app.projects.service import get_project
 from app.tools.service import is_tool_allowed
@@ -39,7 +40,7 @@ def _required_text(arguments: dict[str, Any], key: str, *, maximum: int, minimum
     return value
 
 
-def execute_agent_tool(
+async def execute_agent_tool(
     role_id: str,
     project_id: str | None,
     tool_name: str,
@@ -48,7 +49,10 @@ def execute_agent_tool(
     """Execute one safe read tool after role permission and project ownership checks."""
     if not isinstance(arguments, dict):
         raise AgentToolError("Tool arguments must be a JSON object.")
-    if tool_name not in {"workspace.list", "workspace.read", "workspace.search", "memory.search"}:
+    if tool_name not in {
+        "workspace.list", "workspace.read", "workspace.search", "memory.search",
+        "git.status", "git.branches", "git.diff",
+    }:
         raise AgentToolError("This tool is not available to autonomous agents.")
     if not project_id:
         raise AgentToolError("A project is required for this tool.")
@@ -95,6 +99,36 @@ def execute_agent_tool(
                 "matches": data["matches"][:30],
                 "scanned_files": data["scanned_files"],
                 "truncated": bool(data["truncated"]),
+            }
+        elif tool_name == "git.status":
+            data = await git_status(project_id)
+            result = {
+                "project_id": project_id,
+                "branch": data["branch"],
+                "changes": data["changes"][:60],
+                "change_count": data["change_count"],
+                "truncated": data["truncated"],
+                "read_only": True,
+            }
+        elif tool_name == "git.branches":
+            data = await git_branches(project_id)
+            result = {
+                "project_id": project_id,
+                "current": data["current"],
+                "branches": data["branches"][:60],
+                "read_only": True,
+            }
+        elif tool_name == "git.diff":
+            staged = arguments.get("staged", False)
+            if not isinstance(staged, bool):
+                raise AgentToolError("Argument 'staged' must be a boolean.")
+            data = await git_diff(project_id, staged=staged)
+            result = {
+                "project_id": project_id,
+                "staged": staged,
+                "diff": data["diff"][:8_000],
+                "truncated": data["truncated"] or len(data["diff"]) > 8_000,
+                "read_only": True,
             }
         else:
             query = _required_text(arguments, "query", maximum=300, minimum=2)
