@@ -141,3 +141,24 @@ def test_windows_backup_path_rejects_reparse_point(tmp_path: Path, monkeypatch: 
         pytest.skip("Creating a Windows file symlink requires additional privileges.")
     with pytest.raises(BackupError, match="reparse points"):
         _backup_path(link.name)
+
+
+
+def test_windows_sqlite_existing_journal_and_wal_sidecars_are_secured(tmp_path: Path) -> None:
+    from app.database.connection import _secure_windows_database_files
+
+    data_dir = tmp_path / "nexus-data"
+    data_dir.mkdir()
+    database_path = data_dir / "nexus.sqlite3"
+    database_path.write_bytes(b"sqlite placeholder")
+    sidecars = [
+        Path(str(database_path) + "-wal"),
+        Path(str(database_path) + "-shm"),
+        Path(str(database_path) + "-journal"),
+    ]
+    for sidecar in sidecars:
+        sidecar.write_bytes(b"sidecar placeholder")
+
+    _secure_windows_database_files(data_dir, database_path)
+    for path in [database_path, *sidecars]:
+        secure_file(path)
