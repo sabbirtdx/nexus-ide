@@ -82,18 +82,23 @@ export default function MarketplacePage() {
   async function loadCatalog() {
     setError('')
     try {
-      const [catalogResult, rolesResult] = await Promise.all([
+      const [catalogResult, rolesResult] = await Promise.allSettled([
         api.get<CatalogResponse>('/marketplace'),
         api.get<RoleItem[]>('/agents/roles'),
       ])
+      if (catalogResult.status === 'rejected') throw catalogResult.reason
       setCatalog({
-        plugin_dir: catalogResult?.plugin_dir ?? '',
-        catalog: Array.isArray(catalogResult?.catalog) ? catalogResult.catalog : [],
-        issues: Array.isArray(catalogResult?.issues) ? catalogResult.issues : [],
-        installed_count: catalogResult?.installed_count ?? 0,
-        trust_note: catalogResult?.trust_note ?? '',
+        plugin_dir: catalogResult.value?.plugin_dir ?? '',
+        catalog: Array.isArray(catalogResult.value?.catalog) ? catalogResult.value.catalog : [],
+        issues: Array.isArray(catalogResult.value?.issues) ? catalogResult.value.issues : [],
+        installed_count: catalogResult.value?.installed_count ?? 0,
+        trust_note: catalogResult.value?.trust_note ?? '',
       })
-      setRoles(Array.isArray(rolesResult) ? rolesResult : [])
+      if (rolesResult.status === 'fulfilled') {
+        setRoles(Array.isArray(rolesResult.value) ? rolesResult.value : [])
+      } else {
+        setRoles([])
+      }
       try {
         const toolCatalog = await api.get<ToolCatalog>('/tools')
         setImplementedTools(
