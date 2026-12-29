@@ -564,14 +564,34 @@ async def git_push(project_id: str, remote: str, approval_id: str | None) -> dic
         raise GitApprovalRequiredError(str(exc)) from exc
     if get_setting("system.global_stop", False):
         raise GitInspectionError("Global emergency stop became active; the Git push was stopped.")
+    # Ignore repository-local credential helpers (which can be arbitrary commands).
+    # Reuse only helpers explicitly configured by the user in their global Git config.
+    try:
+        helper_raw = await _git(
+            project_id, "config", "--global", "--get-all", "credential.helper",
+            limit=8192, allow_global_config=True,
+        )
+        global_helpers = [
+            item.strip() for item in helper_raw.decode("utf-8", errors="replace").splitlines()
+            if item.strip() and len(item.strip()) <= 500
+        ][:5]
+    except GitInspectionError:
+        global_helpers = []
+
     # Explicit non-force refspec: no tags, no mirror, no implicit configured push refspecs.
-    await _git(
-        project_id,
+    push_args = [
         "-c", f"remote.{remote}.mirror=false",
         "-c", "push.followTags=false",
         "-c", "push.default=nothing",
         "-c", "core.hooksPath=/dev/null",
         "-c", "http.followRedirects=false",
+        "-c", "credential.helper=",
+    ]
+    for helper in global_helpers:
+        push_args.extend(["-c", f"credential.helper={helper}"])
+    await _git(
+        project_id,
+        *push_args,
         "push",
         "--porcelain",
         "--no-follow-tags",
