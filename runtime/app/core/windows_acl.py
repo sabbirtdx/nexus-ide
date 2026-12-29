@@ -17,7 +17,7 @@ class WindowsACLUnavailable(RuntimeError):
     """Raised when Windows ACL protection cannot be applied or verified."""
 
 
-def _win32() -> tuple[Any, Any, Any, Any]:
+def _win32() -> tuple[Any, Any, Any, Any, Any]:
     try:
         import msvcrt
         import win32con
@@ -26,7 +26,7 @@ def _win32() -> tuple[Any, Any, Any, Any]:
         raise WindowsACLUnavailable(
             "Windows ACL support requires the pywin32 runtime dependency."
         ) from exc
-    return msvcrt, win32con, win32security, __import__("win32api")
+    return msvcrt, win32con, win32security, __import__("win32api"), win32file
 
 
 def is_reparse_point(path: Path) -> bool:
@@ -102,7 +102,7 @@ def secure_directory(path: Path) -> None:
     """Protect a directory before creating any secret files inside it."""
     if os.name != "nt":
         return
-    msvcrt, win32con, win32security, win32api = _win32()
+    msvcrt, win32con, win32security, win32api, _win32file = _win32()
     del msvcrt
     if is_reparse_point(path):
         raise WindowsACLUnavailable("The Windows vault directory must not be a reparse point.")
