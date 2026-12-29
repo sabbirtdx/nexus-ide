@@ -94,6 +94,8 @@ def _open_handle(path: Path, directory: bool, win32con: Any, win32file: Any):
 def _secure(path: Path, directory: bool) -> None:
     if os.name != "nt":
         return
+    if is_reparse_point(path):
+        raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
     win32api, win32con, win32file, win32security = _win32()
     sids = _trusted_sids(win32api, win32con, win32security)
     acl = _make_dacl(win32con, win32security, sids, directory)
