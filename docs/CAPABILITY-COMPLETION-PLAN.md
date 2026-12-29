@@ -176,3 +176,13 @@ Encryption and preview architecture gates are recorded in [ENCRYPTION-AND-PREVIE
 Verified in [CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190), all six jobs passed.
 
 Content encryption remains open; OS ACLs and POSIX permissions are not SQLCipher or workspace encryption.
+
+
+### MCP stdio process-group cleanup — implemented and CI-verified (2026-12-29)
+
+- Stdio MCP sessions are launched in a dedicated POSIX session/process group. Shutdown now sends SIGTERM to the complete process group, waits for the leader, then sends SIGKILL to any remaining descendants. This prevents child processes from surviving after the MCP parent exits.
+- Non-POSIX platforms retain a process-level terminate/kill fallback; full Windows descendant-tree termination remains a separate platform-specific consideration.
+- Added a POSIX regression test that launches a child from a mock MCP server and verifies the child does not survive session cleanup.
+- The first CI attempt exposed a malformed test fixture; the fixture was corrected before the successful run.
+
+**Verification:** [GitHub Actions run #52566019801](https://github.com/sabbirtdx/nexus-ide/actions/runs/52566019801) passed all six jobs. This verifies the regression test in Linux CI; it does not replace live testing with a third-party MCP server or physical Termux verification.
