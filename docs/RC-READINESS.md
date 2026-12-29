@@ -1,6 +1,6 @@
 # Release Candidate Readiness & Classification Matrix
 
-Evidence date: 2026-12-29. Active implementation branch: `feature/capability-completion` (178 commits ahead of `main`, 0 behind at the latest branch comparison). Latest full CI evidence: [run #696](https://github.com/sabbirtdx/nexus-ide/actions/runs/52523140492), all 6 jobs passed. This document classifies
+Evidence date: 2026-12-29. Active implementation branch: `feature/capability-completion` (185 commits ahead of `main`, 0 behind at the latest branch comparison). Latest full CI evidence: [run #702](https://github.com/sabbirtdx/nexus-ide/actions/runs/52527948909), all 6 jobs passed. This document classifies
 requirements into verified, implemented-but-unverified, blocked on this host,
 and not implemented. It is the release-gate summary; detailed evidence lives in
 `docs/FINAL-STATUS.md`, `docs/PROJECT-REPORT.md`, and `docs/SECURITY-AUDIT.md`.
@@ -151,3 +151,32 @@ This section supersedes earlier matrix rows and historical notes above wherever 
 - Portable Linux bundle build and smoke test
 
 CI success does not substitute for physical Android/Termux testing, two-physical-device LAN testing, live model-provider/MCP testing, or live GitHub write testing. No merge to `main`, public deployment, or release is implied by these results.
+
+
+## Latest capability-completion verification — 2026-12-29
+
+[CI run #702](https://github.com/sabbirtdx/nexus-ide/actions/runs/52527948909), commit `22e06b31aeecaff5c4a13520ef93e1b61b73cdba`, passed all six jobs:
+
+- Local runtime tests — passed.
+- Frontend unit tests, typecheck and production build — passed.
+- One-command local setup smoke — passed.
+- Windows vault/local-data ACL security tests — passed.
+- Portable Linux bundle build and clean-extraction smoke — passed.
+- Playwright Chromium browser E2E — passed.
+
+The static HTML preview regression suite now also verifies removal of inline event handlers (`onload`, `onerror`), `ping`, and `srcdoc`, in addition to scripts, meta refresh, external navigation targets, embedded frames, and forms. This is defense-in-depth for the existing static-only preview; it is **not** dynamic JavaScript/dev-server preview.
+
+## Release and deployment gate — current decision
+
+The branch is a tested local-foundation candidate, not a production GA release. The CI run above verifies the automated Linux/Windows-runner scope, but does not close these real-environment gates:
+
+1. Physical Android/Termux installation and workflow smoke on the target device.
+2. Two-physical-device LAN access verification.
+3. Live model provider (Ollama/LM Studio or hosted provider) with a real endpoint/credential.
+4. Live remote MCP server verification.
+5. Approval-gated GitHub branch/commit/PR flow against an isolated test repository.
+6. User decision on accepting the portable Linux bundle as the initial public release artifact; it is not a native Android/Windows/macOS installer.
+
+Dynamic Vite/React preview, SQLCipher database encryption, workspace-content encryption, built-in TLS/tunnel, native desktop installers, cloud deployment adapters, and computer use remain explicitly unimplemented or blocked by their documented security/platform design gates. They must not be advertised as available in a release.
+
+**Deployment boundary:** NEXUS IDE's core product is self-hosted/local-first. A GitHub source release and portable Linux artifact are distinct from deploying a centrally hosted web service. No hosted service, cloud account, DNS change, paid resource, merge to `main`, or public release is performed by this readiness update. A public release should follow the outstanding manual gates and a separate final release approval.
