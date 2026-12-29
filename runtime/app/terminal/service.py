@@ -31,6 +31,7 @@ APPROVAL_KIND = "terminal_command"
 SANDBOX_TOOL = "bwrap"
 
 _probe_cache: tuple[float, dict[str, Any]] | None = None
+_preview_probe_cache: tuple[float, dict[str, Any]] | None = None
 _active_processes: dict[str, asyncio.subprocess.Process] = {}
 
 
@@ -225,8 +226,10 @@ def _bwrap_base(project_root: str, bwrap_path: str | None = None) -> tuple[list[
 
 def detect_preview_sandbox(*, force: bool = False) -> dict[str, Any]:
     """Probe the separate Bubblewrap profile that shares networking for loopback preview."""
-    if not force and _sandbox_cache.get("preview") is not None:
-        return dict(_sandbox_cache["preview"])
+    global _preview_probe_cache
+    now = time.monotonic()
+    if not force and _preview_probe_cache is not None and now - _preview_probe_cache[0] < 30:
+        return dict(_preview_probe_cache[1])
     bwrap_path = shutil.which(SANDBOX_TOOL)
     if not bwrap_path:
         result = {
@@ -252,6 +255,7 @@ def detect_preview_sandbox(*, force: bool = False) -> dict[str, Any]:
                         "--die-with-parent",
                         "--unshare-all",
                         "--share-net",
+                        "--ro-bind", "/", "/",
                         "--ro-bind", true_path, true_path,
                         "--proc", "/proc",
                         "--dev", "/dev",
@@ -278,8 +282,8 @@ def detect_preview_sandbox(*, force: bool = False) -> dict[str, Any]:
                     "reason": f"Preview sandbox probe failed: {type(exc).__name__}.",
                     "network": "blocked",
                 }
-    _sandbox_cache["preview"] = dict(result)
-    return result
+    _preview_probe_cache = (now, dict(result))
+    return dict(result)
 
 
 def build_preview_bwrap_command(
@@ -290,7 +294,7 @@ def build_preview_bwrap_command(
     bwrap_path: str | None = None,
 ) -> list[str]:
     """Build the project-only sandbox profile used by a loopback dev server."""
-    if not command or any(not isinstance(item, str) or "\\x00" in item for item in command):
+    if not command or any(not isinstance(item, str) or "\x00" in item for item in command):
         raise TerminalError("Preview command arguments are invalid.")
     args, _ = _bwrap_base(project_root, bwrap_path)
     share_index = args.index("--cap-drop")
