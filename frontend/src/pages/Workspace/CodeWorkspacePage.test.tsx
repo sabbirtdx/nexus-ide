@@ -336,3 +336,103 @@ describe('CodeWorkspacePage sandboxed preview', () => {
     expect((previewButton as HTMLButtonElement).disabled).toBe(true)
   }, 30_000)
 })
+
+
+describe('CodeWorkspacePage proposal apply refresh', () => {
+  it('refreshes the file tree after applying a proposal without reloading editor tabs', async () => {
+    const proposal = {
+      id: 'proposal-1',
+      project_id: 'p1',
+      run_id: null,
+      task_id: null,
+      title: 'Add generated file',
+      summary: 'Creates generated.py',
+      status: 'pending',
+      created_at: '2026-12-26T00:00:00+00:00',
+      updated_at: '2026-12-26T00:00:00+00:00',
+      reviewed_at: null,
+      changes: [{
+        id: 'change-1',
+        proposal_id: 'proposal-1',
+        path: 'generated.py',
+        action: 'write',
+        base_sha256: null,
+        rationale: 'Add file',
+        status: 'pending',
+        applied_sha256: null,
+        content: 'print("generated")\\n',
+        size_bytes: 19,
+      }],
+    }
+    let listingCalls = 0
+    let applied = false
+    const jsonResponse = (payload: unknown) => Promise.resolve(new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const url = new URL(raw, 'http://127.0.0.1:8765')
+      const path = url.pathname.replace('/api/v1', '')
+      if (path === '/projects') return jsonResponse([PROJECT])
+      if (path === '/projects/p1/files') {
+        listingCalls += 1
+        return jsonResponse({
+          project_id: 'p1',
+          current_path: '',
+          parent_path: null,
+          entries: [
+            { name: 'main.py', path: 'main.py', kind: 'file', size_bytes: 14, modified_at: '2026-12-26T00:00:00+00:00' },
+            ...(applied ? [{ name: 'generated.py', path: 'generated.py', kind: 'file', size_bytes: 19, modified_at: '2026-12-26T00:00:00+00:00' }] : []),
+          ],
+          truncated: false,
+        })
+      }
+      if (path === '/proposals') return jsonResponse([{ ...proposal, change_count: 1, applied_count: applied ? 1 : 0 }])
+      if (path === '/proposals/proposal-1') return jsonResponse({ ...proposal, status: applied ? 'applied' : 'pending' })
+      if (path === '/proposals/proposal-1/preview') {
+        return jsonResponse({
+          proposal: { ...proposal, status: applied ? 'applied' : 'pending' },
+          files: [{
+            path: 'generated.py', action: 'write', rationale: 'Add file', status: 'pending',
+            exists_now: false, current_sha256: null, base_sha256: null, conflicts: [],
+            lines_added: 1, lines_removed: 0, unified_diff: '+print("generated")',
+          }],
+          has_conflicts: false,
+        })
+      }
+      if (path === '/approvals' && init?.method === 'POST') {
+        return jsonResponse({
+          id: 'approval-1', kind: 'proposal_apply', subject_id: 'proposal-1', status: 'pending',
+          requested_by: 'local-user', reason: 'Apply proposal', payload: {}, decision_note: '',
+          created_at: '2026-12-26T00:00:00+00:00', decided_at: null,
+        })
+      }
+      if (path === '/approvals/approval-1/decision') {
+        return jsonResponse({
+          id: 'approval-1', kind: 'proposal_apply', subject_id: 'proposal-1', status: 'approved',
+          requested_by: 'local-user', reason: 'Apply proposal', payload: {}, decision_note: '',
+          created_at: '2026-12-26T00:00:00+00:00', decided_at: '2026-12-26T00:01:00+00:00',
+        })
+      }
+      if (path === '/proposals/proposal-1/apply') {
+        applied = true
+        return jsonResponse({ ...proposal, status: 'applied' })
+      }
+      return jsonResponse([])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+
+    await screen.findByRole('button', { name: /main\\.py/ }, { timeout: 15_000 })
+    const initialListingCalls = listingCalls
+    fireEvent.click(screen.getByRole('button', { name: /Proposals/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Review/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Request apply approval/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Approve & apply/ }))
+
+    expect(await screen.findByText(/Apply result:/)).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /generated\\.py/ })).toBeTruthy()
+    await waitFor(() => expect(listingCalls).toBeGreaterThan(initialListingCalls))
+  }, 30_000)
+})
