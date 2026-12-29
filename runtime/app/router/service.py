@@ -125,7 +125,31 @@ def evaluate_candidate(
         return None, "Provider is disabled."
     if provider["reasons"] and any("API key" in reason for reason in provider["reasons"]):
         return None, "Provider credentials are missing."
-    if provider["requires_paid_opt_in"] and not config["paid_opt_in"]:
+
+    classification = provider["classification"]
+    if mode == "free":
+        if classification == "local":
+            pass
+        elif classification == "free":
+            pass
+        elif classification == "free_tier":
+            pricing = model.get("pricing")
+            if not isinstance(pricing, dict):
+                return None, "Free mode requires verified zero-cost pricing for this model."
+            prompt_price = pricing.get("prompt_per_million_usd")
+            completion_price = pricing.get("completion_per_million_usd")
+            if (
+                isinstance(prompt_price, bool)
+                or isinstance(completion_price, bool)
+                or not isinstance(prompt_price, (int, float))
+                or not isinstance(completion_price, (int, float))
+                or prompt_price != 0
+                or completion_price != 0
+            ):
+                return None, "Free mode only allows models with verified zero-cost pricing."
+        else:
+            return None, "Free mode only allows verified local or free models."
+    elif provider["requires_paid_opt_in"] and not config["paid_opt_in"]:
         return None, "Paid usage opt-in is required for this provider."
     if settings.get("require_tested_providers") and config["last_test_status"] != "connected":
         return None, "Provider has not passed a connection test."
@@ -148,11 +172,6 @@ def evaluate_candidate(
     if required_context > 0 and isinstance(context_window, int) and context_window < required_context:
         return None, f"Context window {context_window} is smaller than required {required_context}."
 
-    classification = provider["classification"]
-    # Free mode is deliberately conservative: provider-level free-tier or
-    # unknown classifications are not proof that this exact model is free.
-    if mode == "free" and classification not in {"local", "free"}:
-        return None, "Free mode only allows verified local or free providers."
     reasons: list[str] = []
     score = float(CLASSIFICATION_SCORES.get(classification, 0))
     reasons.append(f"classification {classification} ({score:+.0f})")
