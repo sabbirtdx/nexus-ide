@@ -7,6 +7,8 @@ not expose equivalent portable openat semantics there.
 from __future__ import annotations
 
 import hashlib
+import ctypes
+import ctypes.util
 import errno
 import hmac
 import os
@@ -34,6 +36,38 @@ def _serialize_mutation(function):
         with _MUTATION_LOCK:
             return function(*args, **kwargs)
     return wrapped
+
+
+def _link_no_replace(src_name: str, dst_name: str, src_fd: int, dst_fd: int) -> None:
+    """Create a hard link without replacing the destination, including on Android.
+
+    Python builds for Android may omit os.link even though bionic exports
+    linkat(). Keep both directory descriptors and relative names so this
+    operation remains anchored to the already-validated workspace parents.
+    """
+    link = getattr(os, "link", None)
+    if link is not None:
+        try:
+            link(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+            return
+        except NotImplementedError:
+            pass
+
+    libc_name = ctypes.util.find_library("c")
+    try:
+        libc = ctypes.CDLL(libc_name or None, use_errno=True)
+        linkat = libc.linkat
+    except (OSError, AttributeError) as exc:
+        raise OSError(errno.ENOTSUP, "Atomic no-overwrite rename is unsupported on this platform.") from exc
+
+    linkat.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    linkat.restype = ctypes.c_int
+    result = linkat(src_fd, os.fsencode(src_name), dst_fd, os.fsencode(dst_name), 0)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        if error_number == errno.EEXIST:
+            raise FileExistsError(error_number, os.strerror(error_number), dst_name)
+        raise OSError(error_number, os.strerror(error_number), dst_name)
 
 def _flags_directory() -> int:
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -278,7 +312,7 @@ def rename_file(root: Path, source_parts: list[str], destination_parts: list[str
                 # link() is atomic and fails if the destination appeared after
                 # the existence check; plain rename() could overwrite it.
                 try:
-                    os.link(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+                    _link_no_replace(src_name, dst_name, src_fd, dst_fd)
                 except FileExistsError as exc:
                     raise FileConflict("Destination already exists.") from exc
                 os.unlink(src_name, dir_fd=src_fd)
