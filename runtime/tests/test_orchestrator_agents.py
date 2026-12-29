@@ -373,3 +373,18 @@ def test_startup_recovery_fails_stale_run(client: TestClient) -> None:
     audit = client.get("/api/v1/security/audit", params={"action": "run.recovered"})
     assert audit.status_code == 200
     assert any(item["target"] == run_id for item in audit.json()["logs"])
+
+
+def test_full_website_goal_assigns_frontend_and_backend_specialists() -> None:
+    from app.orchestrator.planner import build_plan
+
+    plan = build_plan("Build a complete website with responsive pages and API endpoints", "full")
+    roles = {task.role for task in plan}
+    keys = {task.key for task in plan}
+
+    assert "frontend" in roles
+    assert "backend" in roles
+    assert "qa" in roles
+    assert "reviewer" in roles
+    assert "frontend" in keys
+    assert "backend" in keys
