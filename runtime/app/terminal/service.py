@@ -223,6 +223,86 @@ def _bwrap_base(project_root: str, bwrap_path: str | None = None) -> tuple[list[
     return args, shell
 
 
+def detect_preview_sandbox(*, force: bool = False) -> dict[str, Any]:
+    """Probe the separate Bubblewrap profile that shares networking for loopback preview."""
+    if not force and _sandbox_cache.get("preview") is not None:
+        return dict(_sandbox_cache["preview"])
+    bwrap_path = shutil.which(SANDBOX_TOOL)
+    if not bwrap_path:
+        result = {
+            "available": False,
+            "tool": SANDBOX_TOOL,
+            "reason": "bubblewrap (bwrap) is required for development preview; no host-shell fallback is available.",
+            "network": "blocked",
+        }
+    else:
+        true_path = shutil.which("true")
+        if not true_path:
+            result = {
+                "available": False,
+                "tool": SANDBOX_TOOL,
+                "reason": "Cannot locate a 'true' binary to probe the preview sandbox.",
+                "network": "blocked",
+            }
+        else:
+            try:
+                completed = subprocess.run(
+                    [
+                        bwrap_path,
+                        "--die-with-parent",
+                        "--unshare-all",
+                        "--share-net",
+                        "--ro-bind", true_path, true_path,
+                        "--proc", "/proc",
+                        "--dev", "/dev",
+                        "--", true_path,
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    timeout=3,
+                    check=False,
+                )
+                ok = completed.returncode == 0
+                reason = "" if ok else truncate(completed.stderr.decode("utf-8", errors="replace"), 400)
+                result = {
+                    "available": ok,
+                    "tool": SANDBOX_TOOL,
+                    "reason": reason or ("Preview network sharing is unavailable on this host." if not ok else ""),
+                    "network": "shared",
+                }
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                result = {
+                    "available": False,
+                    "tool": SANDBOX_TOOL,
+                    "reason": f"Preview sandbox probe failed: {type(exc).__name__}.",
+                    "network": "blocked",
+                }
+    _sandbox_cache["preview"] = dict(result)
+    return result
+
+
+def build_preview_bwrap_command(
+    project_root: str,
+    command: list[str],
+    *,
+    environment: dict[str, str] | None = None,
+    bwrap_path: str | None = None,
+) -> list[str]:
+    """Build the project-only sandbox profile used by a loopback dev server."""
+    if not command or any(not isinstance(item, str) or "\\x00" in item for item in command):
+        raise TerminalError("Preview command arguments are invalid.")
+    args, _ = _bwrap_base(project_root, bwrap_path)
+    share_index = args.index("--cap-drop")
+    args.insert(share_index, "--share-net")
+    for key, value in (environment or {}).items():
+        if not key or not key.replace("_", "").isalnum() or not isinstance(value, str) or "\\x00" in value:
+            raise TerminalError("Preview environment variables are invalid.")
+        args.extend(["--setenv", key, value])
+    args.extend(["--", *command])
+    return args
+
+
 def build_bwrap_command(
     project_root: str,
     command: str,
