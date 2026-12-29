@@ -281,8 +281,14 @@ async def _commit_snapshot(project_id: str, message: str) -> tuple[dict[str, Any
     branch = branch_raw.decode("utf-8", errors="replace").strip()
     if not branch:
         raise GitInspectionError("A commit requires an attached local branch; detached HEAD is not supported.")
-    head_raw = await _git(project_id, "rev-parse", "--verify", "HEAD", limit=4096)
-    head_sha = head_raw.decode("ascii", errors="strict").strip()
+    try:
+        head_raw = await _git(project_id, "rev-parse", "--verify", "HEAD", limit=4096)
+        head_sha = head_raw.decode("ascii", errors="strict").strip()
+    except GitInspectionError:
+        symbolic_head = (await _git(project_id, "symbolic-ref", "--quiet", "HEAD", limit=4096)).decode("utf-8", errors="replace").strip()
+        if not symbolic_head.startswith("refs/heads/"):
+            raise GitInspectionError("A first commit requires an attached local branch.")
+        head_sha = ""
     paths_raw = await _git(
         project_id, "diff", "--cached", "--name-only", "-z", "--no-renames", "--", ".",
         limit=512 * 1024,
@@ -393,8 +399,12 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
         "GIT_COMMITTER_NAME": author_name,
         "GIT_COMMITTER_EMAIL": author_email,
     }
+    commit_args = ["commit-tree", tree_sha]
+    if payload["head_sha"]:
+        commit_args.extend(["-p", payload["head_sha"]])
+    commit_args.extend(["-m", payload["message"]])
     commit_raw = await _git(
-        project_id, "commit-tree", tree_sha, "-p", payload["head_sha"], "-m", payload["message"],
+        project_id, *commit_args,
         limit=4096, allow_global_config=True, extra_env=commit_env,
     )
     commit_sha = commit_raw.decode("ascii", errors="strict").strip()
@@ -403,12 +413,17 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
     current_branch = (await _git(project_id, "branch", "--show-current", limit=4096)).decode("utf-8", errors="replace").strip()
     if current_branch != payload["branch"]:
         raise GitApprovalRequiredError("The active branch changed after approval. Review and approve the intended branch again.")
+    if payload["head_sha"]:
+        expected_old = payload["head_sha"]
+    else:
+        object_format = (await _git(project_id, "rev-parse", "--show-object-format", limit=4096)).decode("ascii").strip()
+        expected_old = "0" * (64 if object_format == "sha256" else 40)
     await _git(
         project_id,
         "update-ref",
         f"refs/heads/{payload['branch']}",
         commit_sha,
-        payload["head_sha"],
+        expected_old,
         limit=4096,
     )
 
