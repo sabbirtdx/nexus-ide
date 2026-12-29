@@ -363,8 +363,11 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
     # if the index changes after the approval snapshot.
     tree_raw = await _git(project_id, "write-tree", limit=4096)
     tree_sha = tree_raw.decode("ascii", errors="strict").strip()
+    index_digest_after_tree = _index_sha256(root)
     latest, _, _ = await _commit_snapshot(project_id, message)
-    if latest["approval_payload"] != payload:
+    latest_payload = latest["approval_payload"]
+    snapshot_fields = ("action", "project_id", "branch", "head_sha", "staged_diff_sha256", "staged_paths", "message")
+    if any(latest_payload.get(key) != payload.get(key) for key in snapshot_fields):
         raise GitApprovalRequiredError("Staged files or branch changed after approval. Review and approve the new snapshot.")
     if get_setting("system.global_stop", False):
         raise GitInspectionError("Global emergency stop became active; the Git commit was stopped.")
@@ -412,7 +415,7 @@ async def git_commit(project_id: str, message: str, approval_id: str | None) -> 
     index_refreshed = False
     try:
         current_branch = (await _git(project_id, "branch", "--show-current", limit=4096)).decode("utf-8", errors="replace").strip()
-        if current_branch == payload["branch"] and _index_sha256(root) == payload["index_sha256"]:
+        if current_branch == payload["branch"] and _index_sha256(root) == index_digest_after_tree:
             await _git(project_id, "reset", "--mixed", commit_sha, limit=4096)
             index_refreshed = True
     except GitInspectionError:
