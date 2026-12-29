@@ -25,23 +25,16 @@ process_start_token() {
 }
 
 start_isolated_sleep() {
-  local pid_file="$TMP/sleep-$RANDOM-$RANDOM.pid" launcher_pid child_pid
-  rm -f "$pid_file"
-  # setsid may fork when its caller is already a process-group leader. Record
-  # the actual session leader PID from inside the child instead of trusting $!.
-  setsid sh -c 'printf "%s\n" "$" > "$1"; exec sleep 60' sh "$pid_file" >/dev/null 2>&1 &
-  launcher_pid=$!
+  local child_pid=""
+  # -f forces setsid to fork; discover the actual sleep session leader by
+  # its unique argv and verify that its PID is also its process-group ID.
+  setsid -f sleep 60001 >/dev/null 2>&1 &
   for _ in $(seq 1 40); do
-    [ -s "$pid_file" ] && break
+    child_pid="$(ps -eo pid=,pgid=,args= | awk '$1 == $2 && $3 ~ /(^|\/)sleep$/ && $4 == "60001" { print $1; exit }')"
+    [ -n "$child_pid" ] && break
     sleep 0.025
   done
-  if [ ! -s "$pid_file" ]; then
-    kill "$launcher_pid" 2>/dev/null || true
-    echo "Could not observe isolated sleep process identity." >&2
-    return 1
-  fi
-  child_pid="$(cat "$pid_file")"
-  case "$child_pid" in ''|*[!0-9]*) echo "Invalid isolated sleep PID." >&2; return 1;; esac
+  case "$child_pid" in ''|*[!0-9]*) echo "Could not observe isolated sleep session leader." >&2; return 1;; esac
   [ -r "/proc/$child_pid/stat" ] || { echo "Isolated sleep process exited too early." >&2; return 1; }
   printf '%s\n' "$child_pid"
 }
