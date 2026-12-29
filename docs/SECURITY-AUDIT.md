@@ -115,7 +115,7 @@ The capability-completion branch adds defense-in-depth to the AES-GCM credential
 
 The POSIX descriptor-based workspace writer now prevents a file's group/other permission bits from being carried forward during an atomic rewrite. It preserves only the owner's permission bits (including owner execute when present). This closes a gap where an existing workspace file created with permissive mode bits could retain those bits after an API rewrite.
 
-Two regression tests cover rewriting a group/world-readable file to owner-only mode and preserving owner execute while stripping group/other access. These tests are pending CI verification on the current branch. This is POSIX filesystem access control, not file-content encryption; Windows ACL behavior remains unverified.
+Two regression tests cover rewriting a group/world-readable file to owner-only mode and preserving owner execute while stripping group/other access. These tests are pending CI verification on the current branch. This is POSIX filesystem access control, not file-content encryption; Windows workspace ACL behavior remains unverified.
 
 
 ## Follow-up verification — Windows credential-vault ACLs (2026-12-29)
@@ -129,3 +129,10 @@ The capability branch now includes a Windows-specific ACL enforcement path for t
 - Adds Windows-only regression tests for directory/key DACL enforcement, idempotence, and reparse-point rejection, plus a dedicated windows-latest CI job.
 
 **Verification status:** code and Windows CI coverage have been pushed to feature/capability-completion; the new Windows runner has not yet completed. Do not classify Windows ACL protection as verified until that job passes. This change protects the credential-vault key path only; SQLite and workspace contents remain unencrypted. Local Administrators and SYSTEM retain access by design, and administrators can take ownership of files.
+
+
+### Windows ACL verification result — CI run #652 (2026-12-29)
+
+The Windows vault ACL job passed in [GitHub Actions run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). The same run passed Linux runtime tests, frontend tests/build, one-command setup smoke, Playwright browser E2E, LAN-boundary/ownership verification, and portable Linux bundle smoke.
+
+The verified scope is limited to the credential-vault directory and key file on the Windows CI runner. It does not establish Windows ACL hardening for project workspace files, encrypt the SQLite database/workspaces, or replace a physical Windows-device installation test.
