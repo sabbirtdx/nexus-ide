@@ -121,12 +121,12 @@ const LIMITATIONS: { title: string; body: string }[] = [
     body: 'Commands run only inside a bubblewrap sandbox with no network, read-only runtime prefixes, and write access limited to the project workspace. On hosts without a working bwrap probe (including many Android/Termux devices), terminal execution is BLOCKED and NEXUS never falls back to a host shell.',
   },
   {
-    title: 'Agents produce proposals, not direct edits',
-    body: 'There is no autonomous tool-calling loop that edits files or runs commands by itself. Agent output is structured JSON; builder agents produce proposals for review. Applying a proposal or running other privileged actions requires approval.',
+    title: 'Agents use bounded read tools and reviewable proposals',
+    body: 'The autonomous agent loop can call a small allowlisted set of permission-checked, read-only tools (workspace listing/reading/search, project-memory search, Git status/branches/diffs). Tool calls are bounded, owner-scoped, secret-redacted, and stopped by the global Emergency Stop. Agents do not directly write files or run terminal/MCP commands: builder changes are returned as proposals, and privileged actions require their own approval.',
   },
   {
-    title: 'Some approval kinds are defined but not yet enforced by a consumer',
-    body: 'The runtime defines kinds such as run_execute and paid_usage, but currently starting a run does not require run_execute and paid providers are gated by the explicit paid_usage opt-in flag rather than a per-call approval. Those kinds remain reserved in the approval registry.',
+    title: 'Approval kinds have different enforcement boundaries',
+    body: 'Do not assume every registered approval kind is enforced by every workflow. Paid-provider usage is controlled by the explicit paid opt-in and budget gates; it is not a per-call approval. Run creation and execution are separate from approval-gated file proposals, terminal commands, MCP actions, and Git writes. Check the exact endpoint requirements before approving or automating an action.',
   },
   {
     title: 'Not implemented by design',
