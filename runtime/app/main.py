@@ -25,6 +25,7 @@ from app.backups.service import backup_scheduler_loop, recover_stale_backups
 from app.chats.routes import router as chats_router
 from app.chats.service import cancel_all_chat_streams
 from app.connections.routes import router as connections_router
+from app.git.routes import router as git_router
 from app.core.config import settings
 from app.database.connection import get_connection, initialize_database, verify_database_integrity
 from app.core.audit import record_audit
@@ -230,6 +231,7 @@ for _router in (
     mcp_router,
     marketplace_router,
     connections_router,
+    git_router,
     security_router,
     auth_router,
 ):
