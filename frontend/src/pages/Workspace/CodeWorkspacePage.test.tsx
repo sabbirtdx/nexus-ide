@@ -173,6 +173,63 @@ describe('CodeWorkspacePage multi-tab editor', () => {
   }, 30_000)
 })
 
+describe('CodeWorkspacePage project isolation', () => {
+  it('ignores a delayed file listing after switching to another project', async () => {
+    let resolveOldListing!: (response: Response) => void
+    const delayedOldListing = new Promise<Response>(resolve => {
+      resolveOldListing = resolve
+    })
+    const secondProject = { ...PROJECT, id: 'p2', name: 'Second Project', workspace_path: '/tmp/second' }
+    const jsonResponse = (payload: unknown) =>
+      Promise.resolve(new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const url = new URL(raw, 'http://127.0.0.1:8765')
+      const path = url.pathname.replace('/api/v1', '')
+      if (path === '/projects') return jsonResponse([PROJECT, secondProject])
+      if (path === '/projects/p1/files') return delayedOldListing
+      if (path === '/projects/p2/files') {
+        return jsonResponse({
+          project_id: 'p2',
+          current_path: '',
+          parent_path: null,
+          entries: [
+            { name: 'second.py', path: 'second.py', kind: 'file', size_bytes: 8, modified_at: '2026-12-26T00:00:00+00:00' },
+          ],
+          truncated: false,
+        })
+      }
+      return jsonResponse([])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+
+    await screen.findByRole('option', { name: 'Second Project' })
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/projects/p1/files'), expect.anything()),
+    )
+
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'p2' } })
+    expect(await screen.findByRole('button', { name: /second\.py/ })).toBeTruthy()
+
+    resolveOldListing(new Response(JSON.stringify({
+      project_id: 'p1',
+      current_path: '',
+      parent_path: null,
+      entries: [
+        { name: 'old.py', path: 'old.py', kind: 'file', size_bytes: 4, modified_at: '2026-12-26T00:00:00+00:00' },
+      ],
+      truncated: false,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /old\.py/ })).toBeNull())
+    expect(screen.getByRole('button', { name: /second\.py/ })).toBeTruthy()
+  }, 30_000)
+})
+
 function stubObjectUrl() {
   const originalCreate = URL.createObjectURL
   const originalRevoke = URL.revokeObjectURL
