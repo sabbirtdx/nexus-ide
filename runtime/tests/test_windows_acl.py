@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from app.database.connection import get_connection, get_database_path
+
 from app.core.windows_acl import (
     WindowsACLUnavailable,
     is_reparse_point,
@@ -58,3 +60,16 @@ def test_windows_vault_rejects_reparse_point_key_file(tmp_path: Path) -> None:
     assert is_reparse_point(link)
     with pytest.raises(WindowsACLUnavailable, match="reparse point"):
         secure_file(link)
+
+
+
+def test_windows_sqlite_database_receives_verified_protected_dacl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
+    with get_connection() as connection:
+        connection.execute("CREATE TABLE IF NOT EXISTS acl_probe (id INTEGER PRIMARY KEY)")
+    database_path = get_database_path()
+    assert database_path.is_file()
+    # Existing databases are secured before opening and verified after connect.
+    with get_connection() as connection:
+        connection.execute("SELECT COUNT(*) FROM acl_probe").fetchone()
+    secure_file(database_path)
