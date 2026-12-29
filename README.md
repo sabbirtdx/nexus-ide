@@ -53,7 +53,7 @@ The startup script requires `setsid`, a `ps` implementation supporting process-g
 Install Python 3.11+, Node.js 22.12+, npm, curl, `setsid`, and `ps` with process-group support. Then run:
 
 ```bash
-git clone --branch local-foundation https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
+git clone https://github.com/sabbirtdx/NEXUS-IDE.git && cd NEXUS-IDE && bash scripts/setup-local.sh
 ```
 
 The setup script installs the local Python and frontend dependencies, then starts NEXUS IDE. Open **http://127.0.0.1:5173/**. Stop with `bash scripts/stop-local.sh`.
