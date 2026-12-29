@@ -80,11 +80,17 @@ def _backups_dir() -> Path:
 
 
 def _backup_path(filename: str) -> Path:
-    candidate = (_backups_dir() / Path(filename).name).resolve()
-    if candidate.parent != _backups_dir().resolve():
+    backups_dir = _backups_dir().resolve()
+    lexical_candidate = backups_dir / Path(filename).name
+    if lexical_candidate.parent != backups_dir:
         raise BackupError("Invalid backup filename.")
-    if is_reparse_point(candidate):
+    # Check the directory entry before resolve(); resolving first would follow a
+    # symlink/junction and hide the fact that the backup path itself is unsafe.
+    if is_reparse_point(lexical_candidate):
         raise BackupError("Backup files cannot be symbolic links or reparse points.")
+    candidate = lexical_candidate.resolve()
+    if candidate.parent != backups_dir:
+        raise BackupError("Invalid backup filename.")
     if os.name == "nt" and candidate.exists():
         try:
             secure_file(candidate)
