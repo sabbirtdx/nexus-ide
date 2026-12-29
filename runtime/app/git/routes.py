@@ -13,6 +13,9 @@ from app.git.service import (
     git_commit,
     git_commit_preview,
     git_diff,
+    git_push,
+    git_push_preview,
+    git_remotes,
     git_status,
 )
 
@@ -25,6 +28,15 @@ class GitCommitPreviewRequest(BaseModel):
 
 class GitCommitRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
+    approval_id: str = Field(min_length=1, max_length=80)
+
+
+class GitPushPreviewRequest(BaseModel):
+    remote: str = Field(min_length=1, max_length=64)
+
+
+class GitPushRequest(BaseModel):
+    remote: str = Field(min_length=1, max_length=64)
     approval_id: str = Field(min_length=1, max_length=80)
 
 
@@ -78,5 +90,29 @@ async def project_git_commit_preview(project_id: str, payload: GitCommitPreviewR
 async def project_git_commit(project_id: str, payload: GitCommitRequest) -> dict[str, Any]:
     try:
         return await git_commit(project_id, payload.message, payload.approval_id)
+    except Exception as exc:
+        raise _git_http(exc) from exc
+
+
+@router.get("/projects/{project_id}/remotes")
+async def project_git_remotes(project_id: str) -> dict[str, Any]:
+    try:
+        return await git_remotes(project_id)
+    except Exception as exc:
+        raise _git_http(exc) from exc
+
+
+@router.post("/projects/{project_id}/push/preview")
+async def project_git_push_preview(project_id: str, payload: GitPushPreviewRequest) -> dict[str, Any]:
+    try:
+        return await git_push_preview(project_id, payload.remote)
+    except Exception as exc:
+        raise _git_http(exc) from exc
+
+
+@router.post("/projects/{project_id}/push")
+async def project_git_push(project_id: str, payload: GitPushRequest) -> dict[str, Any]:
+    try:
+        return await git_push(project_id, payload.remote, payload.approval_id)
     except Exception as exc:
         raise _git_http(exc) from exc
