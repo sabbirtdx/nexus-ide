@@ -93,3 +93,22 @@ def test_agent_git_read_tools_use_the_same_project_scoped_inspection(client: Tes
     assert is_tool_allowed("agent_role", "frontend", "git.status") is True
     assert is_tool_allowed("agent_role", "frontend", "git.branches") is True
     assert is_tool_allowed("agent_role", "frontend", "git.diff") is True
+
+
+def test_local_git_diff_excludes_secret_paths(client: TestClient) -> None:
+    project = create_project(client, "Git secret exclusion")
+    root = _init_repo(project["id"])
+    (root / ".env").write_text("API_TOKEN=initial-secret\n", encoding="utf-8")
+    (root / "private.pem").write_text("PRIVATE_KEY=initial-secret\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", ".env", "private.pem"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-m", "add local secrets"], check=True, capture_output=True)
+    (root / ".env").write_text("API_TOKEN=changed-secret\n", encoding="utf-8")
+    (root / "private.pem").write_text("PRIVATE_KEY=changed-secret\n", encoding="utf-8")
+
+    response = client.get(f"/api/v1/git/projects/{project['id']}/diff")
+    assert response.status_code == 200, response.text
+    diff = response.json()["diff"]
+    assert "initial-secret" not in diff
+    assert "changed-secret" not in diff
+    assert "PRIVATE_KEY" not in diff
+    assert response.json()["files_included"] == 0
