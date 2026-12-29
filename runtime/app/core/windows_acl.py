@@ -3,22 +3,37 @@ from __future__ import annotations
 
 import importlib
 import os
-import stat
 from pathlib import Path
 from typing import Any
 
 
-_FILE_ALL_ACCESS = 0x001F01FF  # STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1FF
+# Values are from the Windows SDK headers. Keeping these local avoids depending
+# on optional win32con symbol exports that vary across pywin32 releases.
+_TOKEN_QUERY = 0x0008
+_FILE_SHARE_READ = 0x00000001
+_FILE_SHARE_WRITE = 0x00000002
+_FILE_SHARE_DELETE = 0x00000004
+_OPEN_EXISTING = 3
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
+_READ_CONTROL = 0x00020000
+_WRITE_DAC = 0x00040000
+_WRITE_OWNER = 0x00080000
+_FILE_ALL_ACCESS = 0x001F01FF
+_OBJECT_INHERIT_ACE = 0x01
+_CONTAINER_INHERIT_ACE = 0x02
 
 
 class WindowsACLUnavailable(RuntimeError):
     """Raised when Windows ACL protection cannot be applied or verified."""
 
 
-def _win32() -> tuple[Any, Any, Any, Any]:
+def _win32() -> tuple[Any, Any, Any]:
     try:
         return tuple(importlib.import_module(name) for name in (
-            "win32api", "win32con", "win32file", "win32security"
+            "win32api", "win32file", "win32security"
         ))
     except ImportError as exc:  # pragma: no cover - Windows CI
         raise WindowsACLUnavailable(
@@ -33,12 +48,12 @@ def is_reparse_point(path: Path) -> bool:
     except FileNotFoundError:
         return False
     attributes = getattr(info, "st_file_attributes", 0)
-    return path.is_symlink() or bool(attributes & 0x400)
+    return path.is_symlink() or bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def _trusted_sids(win32api: Any, win32con: Any, win32security: Any) -> tuple[Any, ...]:
+def _trusted_sids(win32api: Any, win32security: Any) -> tuple[Any, ...]:
     token = win32security.OpenProcessToken(
-        win32api.GetCurrentProcess(), win32con.TOKEN_QUERY
+        win32api.GetCurrentProcess(), _TOKEN_QUERY
     )
     try:
         user_sid = win32security.GetTokenInformation(
@@ -55,11 +70,10 @@ def _trusted_sids(win32api: Any, win32con: Any, win32security: Any) -> tuple[Any
     return user_sid, system_sid, admins_sid
 
 
-def _make_dacl(win32con: Any, win32security: Any, sids: tuple[Any, ...], directory: bool):
+def _make_dacl(win32security: Any, sids: tuple[Any, ...], directory: bool):
     acl = win32security.ACL()
     inheritance = (
-        win32con.OBJECT_INHERIT_ACE | win32con.CONTAINER_INHERIT_ACE
-        if directory else 0
+        _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE if directory else 0
     )
     for sid in sids:
         acl.AddAccessAllowedAceEx(
@@ -68,25 +82,25 @@ def _make_dacl(win32con: Any, win32security: Any, sids: tuple[Any, ...], directo
     return acl
 
 
-def _open_handle(path: Path, directory: bool, win32con: Any, win32file: Any):
-    flags = win32con.FILE_FLAG_OPEN_REPARSE_POINT
+def _open_handle(path: Path, directory: bool, win32file: Any):
+    flags = _FILE_FLAG_OPEN_REPARSE_POINT
     if directory:
-        flags |= win32con.FILE_FLAG_BACKUP_SEMANTICS
+        flags |= _FILE_FLAG_BACKUP_SEMANTICS
     handle = win32file.CreateFile(
         str(path),
-        win32con.READ_CONTROL | win32con.WRITE_DAC | win32con.WRITE_OWNER,
-        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE | win32con.FILE_SHARE_DELETE,
+        _READ_CONTROL | _WRITE_DAC | _WRITE_OWNER,
+        _FILE_SHARE_READ | _FILE_SHARE_WRITE | _FILE_SHARE_DELETE,
         None,
-        win32con.OPEN_EXISTING,
+        _OPEN_EXISTING,
         flags,
         None,
     )
     try:
         info = win32file.GetFileInformationByHandle(handle)
         attributes = info[0]
-        if attributes & 0x400:
+        if attributes & _FILE_ATTRIBUTE_REPARSE_POINT:
             raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
-        if bool(attributes & win32con.FILE_ATTRIBUTE_DIRECTORY) != directory:
+        if bool(attributes & _FILE_ATTRIBUTE_DIRECTORY) != directory:
             raise WindowsACLUnavailable("Windows vault path has an unexpected file type.")
     except Exception:
         handle.Close()
@@ -99,9 +113,9 @@ def _secure(path: Path, directory: bool) -> None:
         return
     if is_reparse_point(path):
         raise WindowsACLUnavailable("Windows vault paths must not be reparse points.")
-    win32api, win32con, win32file, win32security = _win32()
-    sids = _trusted_sids(win32api, win32con, win32security)
-    acl = _make_dacl(win32con, win32security, sids, directory)
+    win32api, win32file, win32security = _win32()
+    sids = _trusted_sids(win32api, win32security)
+    acl = _make_dacl(win32security, sids, directory)
     security_flags = (
         win32security.DACL_SECURITY_INFORMATION
         | win32security.PROTECTED_DACL_SECURITY_INFORMATION
@@ -109,7 +123,7 @@ def _secure(path: Path, directory: bool) -> None:
     )
     handle = None
     try:
-        handle = _open_handle(path, directory, win32con, win32file)
+        handle = _open_handle(path, directory, win32file)
         win32security.SetSecurityInfo(
             handle, win32security.SE_FILE_OBJECT, security_flags,
             sids[0], None, acl, None
