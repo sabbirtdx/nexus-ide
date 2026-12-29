@@ -127,12 +127,26 @@ function RouteSelectors({
 }
 
 type ManualRoute = { providerId: string; modelId: string }
+type ModelMode = 'free' | 'pro'
+
+function ModelModeSelector({ mode, onChange }: { mode: ModelMode; onChange: (mode: ModelMode) => void }) {
+  return (
+    <label className="form-field compact-field">
+      <span>Model mode</span>
+      <select className="select" value={mode} onChange={event => onChange(event.target.value as ModelMode)} aria-label="Model mode">
+        <option value="free">Free · free/local models only</option>
+        <option value="pro">Pro · best eligible models</option>
+      </select>
+    </label>
+  )
+}
 
 export default function NewChatPage() {
   const [params, setParams] = useSearchParams()
   const chatId = params.get('chat') ?? ''
   const [seedPrompt, setSeedPrompt] = useState('')
   const [seedRoute, setSeedRoute] = useState<ManualRoute | null>(null)
+  const [seedMode, setSeedMode] = useState<ModelMode>('free')
   return chatId ? (
     <ChatThread
       key={chatId}
@@ -140,25 +154,28 @@ export default function NewChatPage() {
       initialPrompt={seedPrompt}
       initialProviderId={seedRoute?.providerId ?? ''}
       initialModelId={seedRoute?.modelId ?? ''}
+      initialMode={seedMode}
     />
   ) : (
     <ChatLanding
       onCreated={(id, prompt, route) => {
         setSeedPrompt(prompt)
         setSeedRoute(route)
+        setSeedMode(mode)
         setParams({ chat: id })
       }}
     />
   )
 }
 
-function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string, route: ManualRoute | null) => void }) {
+function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string, route: ManualRoute | null, mode: ModelMode) => void }) {
   const { projects, loading: projectsLoading, error: projectsError } = useProjects()
   const { providers } = useProviders()
   const [prompt, setPrompt] = useState('')
   const [projectId, setProjectId] = useState('')
   const [providerId, setProviderId] = useState('')
   const [modelId, setModelId] = useState('')
+  const [mode, setMode] = useState<ModelMode>('free')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
 
@@ -177,7 +194,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
         title: content.slice(0, 60),
         project_id: projectId || null,
       })
-      onCreated(chat.id, content, manualProvider)
+      onCreated(chat.id, content, manualProvider, mode)
     } catch (reason) {
       setError(errorText(reason, 'Could not create the chat.'))
     } finally {
@@ -235,6 +252,8 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
               ))}
             </select>
           </label>
+          <ModelModeSelector mode={mode} onChange={setMode} />
+          <ModelModeSelector mode={mode} onChange={setMode} />
           <RouteSelectors
             providers={providers}
             providerId={providerId}
@@ -282,7 +301,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
   )
 }
 
-function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }: { chatId: string; initialPrompt: string; initialProviderId: string; initialModelId: string }) {
+function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, initialMode }: { chatId: string; initialPrompt: string; initialProviderId: string; initialModelId: string; initialMode: ModelMode }) {
   const { projects } = useProjects()
   const { providers } = useProviders()
   const [chat, setChat] = useState<ChatRecord | null>(null)
@@ -296,6 +315,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
   const [streamMeta, setStreamMeta] = useState<{ provider?: string; model?: string }>({})
   const [providerId, setProviderId] = useState(initialProviderId)
   const [modelId, setModelId] = useState(initialModelId)
+  const [mode, setMode] = useState<ModelMode>(initialMode)
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [showRunPanel, setShowRunPanel] = useState(false)
@@ -396,6 +416,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
       await streamChat(chatId, content, {
         providerId: providerId || undefined,
         model: providerId ? modelId : undefined,
+        mode,
         signal: controller.signal,
         onEvent: (event: ChatStreamEvent) => {
           if (event.type === 'start' || event.type === 'done') {
