@@ -111,3 +111,33 @@ def test_windows_workspace_rejects_reparse_point_in_nested_directory(tmp_path: P
 
     with pytest.raises((WindowsACLUnavailable, OSError)):
         read_file(workspace, ["linked", "secret.txt"], 100)
+
+
+
+def test_windows_backup_directory_and_archive_receive_protected_dacls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.backups.service import _backup_path, _backups_dir
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
+    backups_dir = _backups_dir()
+    archive = backups_dir / "test-backup.zip"
+    archive.write_bytes(b"test archive")
+    resolved = _backup_path(archive.name)
+    assert resolved == archive
+    secure_file(resolved)
+    secure_directory(backups_dir)
+
+
+def test_windows_backup_path_rejects_reparse_point(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.backups.service import BackupError, _backup_path, _backups_dir
+
+    monkeypatch.setenv("NEXUS_DATA_DIR", str(tmp_path / "nexus-data"))
+    backups_dir = _backups_dir()
+    target = tmp_path / "real-backup.zip"
+    target.write_bytes(b"backup")
+    link = backups_dir / "linked-backup.zip"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("Creating a Windows file symlink requires additional privileges.")
+    with pytest.raises(BackupError, match="reparse points"):
+        _backup_path(link.name)
