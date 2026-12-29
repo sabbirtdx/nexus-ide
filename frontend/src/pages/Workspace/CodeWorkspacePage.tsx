@@ -369,6 +369,7 @@ export default function CodeWorkspacePage() {
     proposalDetailRequestRef.current += 1
     setLoadingListing(false)
     setLoadingFile(false)
+    setSaving(false)
     setSearchBusy(false)
     setProposalsLoading(false)
     setDetailLoading(false)
