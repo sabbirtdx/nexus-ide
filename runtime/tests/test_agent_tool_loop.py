@@ -21,7 +21,7 @@ def test_agent_can_call_bounded_read_tool_then_return_final_output(client: TestC
     configure_mock_provider(client)
     saved = client.put(
         f"/api/v1/projects/{project['id']}/files/content",
-        json={"path": "src/tool-proof.txt", "content": "Verified tool loop content.\n"},
+        json={"path": "tool-proof.txt", "content": "Verified tool loop content.\n"},
     )
     assert saved.status_code == 200, saved.text
 
@@ -36,7 +36,7 @@ def test_agent_can_call_bounded_read_tool_then_return_final_output(client: TestC
             content = json.dumps({
                 "tool_call": {
                     "name": "workspace.read",
-                    "arguments": {"path": "src/tool-proof.txt"},
+                    "arguments": {"path": "tool-proof.txt"},
                 }
             })
         else:
@@ -51,7 +51,7 @@ def test_agent_can_call_bounded_read_tool_then_return_final_output(client: TestC
             "frontend",
             "Inspect the proof file and summarize it.",
             "Read proof file",
-            "Use the available read tool to inspect src/tool-proof.txt.",
+            "Use the available read tool to inspect tool-proof.txt.",
             project_id=project["id"],
             project_name=project["name"],
         )
