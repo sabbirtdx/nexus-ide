@@ -123,3 +123,25 @@ A host-network-bound Vite port is rejected. A possible alternative for a future 
 - Security review before enabling the feature in the UI or marking it as supported.
 
 **Decision:** This is a feasibility candidate only. No preview bridge, TCP port exposure, runtime behavior, or terminal sandbox change is approved by this section. Keep static HTML/SVG preview as the only supported preview until every acceptance gate passes.
+
+## 6. Preview prototype implementation constraints — follow-up audit
+
+The current Bubblewrap command builder provides a useful baseline: isolated namespaces, dropped Linux capabilities, read-only runtime/system mounts, a project-scoped writable workspace, private temporary filesystem, cleared environment, and bounded execution/output for one-shot terminal commands.
+
+However, the current sandbox builder does not establish explicit CPU, memory, or PID quotas. Interactive terminal session-count, idle-time, absolute-duration, and output limits are not equivalent to kernel-enforced resource quotas.
+
+This is a blocking gap for an always-running development server. A malicious or compromised project can consume host resources even when its network namespace is isolated. Do not launch Vite preview processes using the current terminal sandbox unchanged.
+
+### Required preview launcher
+
+1. Keep Vite bound to loopback inside the preview network namespace, never to the host interface.
+2. Start a small Node adapter in the same sandbox. It exposes only one fixed UDS path mounted for this preview and forwards HTTP plus WebSocket/HMR traffic only to the fixed in-namespace Vite loopback address and port.
+3. The host proxy maps an authenticated preview capability to a server-owned socket handle. No request field may select an arbitrary socket, host, port, project, or upstream.
+4. Mount only this preview's socket directory into the sandbox. Use restrictive directory permissions and verify ownership before connect; never share a global writable socket directory.
+5. Enforce kernel-backed CPU, memory, and PID limits where supported, such as cgroup v2 on compatible Linux hosts. If limits cannot be established and verified, refuse to start preview rather than silently running without quotas.
+6. Apply a hard wall-clock timeout, output and request-body limits, bounded concurrent connections, and deterministic process-group cleanup.
+7. Termux support is conditional: detect required sandbox, filesystem, and resource-control primitives at runtime. If any are unavailable, keep Dynamic Preview disabled while static preview continues to work.
+
+### Revised decision
+
+The UDS adapter is technically plausible as a prototype architecture, but the current runtime does not yet meet the resource-isolation gate. No preview process should be launched until kernel-enforced resource limits and all bridge isolation tests are implemented. Static HTML/SVG preview remains the only supported preview mode.
