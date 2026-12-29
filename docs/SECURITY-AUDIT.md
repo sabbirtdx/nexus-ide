@@ -149,3 +149,16 @@ The Windows DACL helper is now also used by the SQLite connection layer:
 - A Windows regression test creates and reopens a SQLite database through the normal connection helper.
 
 **Verification:** Windows ACL tests, including the SQLite database test, passed in [CI run #660](https://github.com/sabbirtdx/nexus-ide/actions/runs/52519257890). All six jobs in that run passed. This does not encrypt SQLite pages, establish workspace-file ACL protection, or replace a physical Windows-device test.
+
+
+## Windows local-data ACL follow-up — 2026-12-29
+
+The protected Windows DACL policy now covers more than the credential vault:
+
+- **SQLite:** data directory and existing database files are secured before opening; existing -wal, -shm, and -journal sidecars are secured before SQLite can use them. Newly created sidecars inherit the protected directory DACL. The database file is verified again after connection.
+- **Workspace:** the workspace root and project root are secured; Windows filesystem operations secure each traversed parent directory and each existing file before reads/mutations. Newly created nested directories and files receive protected ACLs. Reparse points are rejected.
+- **Backups:** the data and backups directories receive protected ACLs; existing backup archives are secured before use; new archives are secured after atomic publication. Backup symlink/junction checks occur before path resolution.
+
+The DACL grants full access only to the current user, LocalSystem, and local Administrators. Failures are fail-closed. This is filesystem access control, **not** SQLCipher or workspace-content encryption.
+
+**Verification:** [CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272) passed all six jobs, including Windows ACL tests for vault, SQLite, workspace, and backup paths. A physical Windows device test remains outstanding.
