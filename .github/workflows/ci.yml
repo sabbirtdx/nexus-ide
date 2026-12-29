@@ -146,6 +146,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  local-setup:
+    name: One-command local setup smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the documented setup command and verify local URLs
+        env:
+          NEXUS_DATA_DIR: ${{ runner.temp }}/nexus-setup-data
+          NEXUS_WORKSPACE_ROOT: ${{ runner.temp }}/nexus-setup-workspaces
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/nexus-setup.log"
+          cleanup() { bash scripts/stop-local.sh >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          if ! bash scripts/setup-local.sh > "$LOG" 2>&1; then
+            cat "$LOG" >&2
+            exit 1
+          fi
+          cat "$LOG"
+          grep -F "Frontend: http://127.0.0.1:5173/" "$LOG"
+          curl -fsS http://127.0.0.1:8765/api/v1/health
+          curl -fsS http://127.0.0.1:5173/ | grep -q '<div id="root"></div>'
+          echo "One-command local setup smoke test passed"
+
   package:
     name: Portable Linux bundle
     runs-on: ubuntu-latest
