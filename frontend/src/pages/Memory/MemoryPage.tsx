@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Brain,
   CheckCircle2,
@@ -120,25 +120,37 @@ export default function MemoryPage() {
 
   const [confirm, setConfirm] = useState<ConfirmState>(null)
   const [confirmBusy, setConfirmBusy] = useState(false)
+  const activeProjectRef = useRef(projectId)
+  const entriesRequestRef = useRef(0)
+  const statusRequestRef = useRef(0)
+  const searchRequestRef = useRef(0)
+  activeProjectRef.current = projectId
 
   const loadStatus = useCallback(async (project: string) => {
+    const requestId = ++statusRequestRef.current
     if (!project) {
       setIndexStatus(null)
+      setIndexError('')
       return
     }
     try {
       const data = await api.get<IndexStatus>(withQuery('/memory/status', { project_id: project }))
+      if (requestId !== statusRequestRef.current || activeProjectRef.current !== project) return
       setIndexStatus(data)
       setIndexError('')
     } catch (reason) {
-      setIndexError(errorText(reason, 'Could not read code index status.'))
+      if (requestId === statusRequestRef.current && activeProjectRef.current === project) {
+        setIndexError(errorText(reason, 'Could not read code index status.'))
+      }
     }
   }, [])
 
   const loadEntries = useCallback(
     async (project: string, kind: string, silent = false) => {
+      const requestId = ++entriesRequestRef.current
       if (!project) {
         setEntries([])
+        setLoading(false)
         return
       }
       if (!silent) setLoading(true)
@@ -146,12 +158,15 @@ export default function MemoryPage() {
         const data = await api.get<MemoryEntry[]>(
           withQuery('/memory', { project_id: project, kind: kind || undefined, limit: 200 }),
         )
+        if (requestId !== entriesRequestRef.current || activeProjectRef.current !== project) return
         setEntries(data)
         if (!silent) setError('')
       } catch (reason) {
-        setError(errorText(reason, 'Could not load memory entries.'))
+        if (requestId === entriesRequestRef.current && activeProjectRef.current === project) {
+          setError(errorText(reason, 'Could not load memory entries.'))
+        }
       } finally {
-        if (!silent) setLoading(false)
+        if (requestId === entriesRequestRef.current && !silent) setLoading(false)
       }
     },
     [],
@@ -179,9 +194,23 @@ export default function MemoryPage() {
   }, [kindFilter, loadEntries, projectId])
 
   function changeProject(next: string) {
+    activeProjectRef.current = next
+    entriesRequestRef.current += 1
+    statusRequestRef.current += 1
+    searchRequestRef.current += 1
     setKindFilter('')
     setIndexError('')
     setError('')
+    setEntries([])
+    setIndexStatus(null)
+    setSearchResult(null)
+    setSearchError('')
+    setSearchBusy(false)
+    setIndexStats(null)
+    setFormOpen(false)
+    setEditing(null)
+    setFormError('')
+    setConfirm(null)
     setProjectId(next)
   }
 
@@ -264,17 +293,21 @@ export default function MemoryPage() {
       setSearchError('Enter a search query.')
       return
     }
+    const targetProject = projectId
+    const requestId = ++searchRequestRef.current
     setSearchBusy(true)
     setSearchError('')
     try {
       const data = await api.get<SearchResponse>(
-        withQuery('/memory/search', { project_id: projectId, q: query, scope: searchScope, limit: 20 }),
+        withQuery('/memory/search', { project_id: targetProject, q: query, scope: searchScope, limit: 20 }),
       )
-      setSearchResult(data)
+      if (requestId === searchRequestRef.current && activeProjectRef.current === targetProject) setSearchResult(data)
     } catch (reason) {
-      setSearchError(errorText(reason, 'Knowledge search failed.'))
+      if (requestId === searchRequestRef.current && activeProjectRef.current === targetProject) {
+        setSearchError(errorText(reason, 'Knowledge search failed.'))
+      }
     } finally {
-      setSearchBusy(false)
+      if (requestId === searchRequestRef.current) setSearchBusy(false)
     }
   }
 
@@ -283,16 +316,18 @@ export default function MemoryPage() {
     setIndexBusy('index')
     setIndexError('')
     setNotice('')
+    const targetProject = projectId
     try {
-      const stats = await api.post<IndexStats>('/memory/index', { project_id: projectId })
+      const stats = await api.post<IndexStats>('/memory/index', { project_id: targetProject })
+      if (activeProjectRef.current !== targetProject) return
       setIndexStats(stats)
       setIndexStatus(stats.status)
       setNotice(
         `Index updated: ${stats.indexed} added, ${stats.updated} updated, ${stats.removed} removed, ${stats.unchanged} unchanged (${stats.chunks_written} chunks written).`,
       )
-      await loadStatus(projectId)
+      await loadStatus(targetProject)
     } catch (reason) {
-      setIndexError(errorText(reason, 'Could not build the code index.'))
+      if (activeProjectRef.current === targetProject) setIndexError(errorText(reason, 'Could not build the code index.'))
     } finally {
       setIndexBusy('')
     }
