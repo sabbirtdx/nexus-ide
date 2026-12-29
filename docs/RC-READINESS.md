@@ -86,4 +86,4 @@ This CI run is automated Linux evidence. It does not establish a real Termux dev
 
 ### Windows credential-vault ACL work — CI pending
 
-The capability branch now applies a protected Windows DACL to the vault data directory and key file, rejects reparse-point paths, verifies the allowed principals/access masks, and fails closed on ACL errors. A dedicated windows-latest CI job runs the Windows ACL and vault key regression tests. This is not yet classified as verified: wait for the Windows job to pass. SQLite and workspace encryption remain unimplemented.
+The capability branch now applies a protected Windows DACL to the vault data directory and key file, rejects reparse-point paths, verifies the allowed principals/access masks, and fails closed on ACL errors. A dedicated windows-latest CI job passed the Windows ACL and vault key regression tests in [run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). Vault key-path ACL protection is classified as verified on the Windows CI runner. SQLite and workspace encryption remain unimplemented; Windows workspace ACL behavior and a physical Windows-device install remain unverified.
