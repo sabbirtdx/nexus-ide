@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest, clearAccessToken, errorText, setAccessToken, withQuery } from './api'
+import { ApiError, apiRequest, clearAccessToken, errorText, setAccessToken, streamChat, withQuery } from './api'
 
 afterEach(() => {
   vi.restoreAllMocks()
