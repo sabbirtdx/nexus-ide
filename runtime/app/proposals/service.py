@@ -320,6 +320,8 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
     changes = proposal["changes"]
     precheck: dict[str, str] = {}
     for change in changes:
+        if change["status"] == "applied":
+            continue
         try:
             info = inspect_workspace_file(project_id, change["path"])
         except (InvalidWorkspacePathError, WorkspaceFileTooLargeError, ProjectNotFoundError) as exc:
@@ -359,6 +361,8 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
     applied: list[str] = []
     failed: dict[str, str] = {}
     for change in changes:
+        if change["status"] == "applied":
+            continue
         try:
             if change["action"] == "write":
                 result = write_workspace_text_file(
