@@ -23,13 +23,17 @@ def _master_key_path() -> Path:
     return get_data_dir() / "vault.key"
 
 
-def _read_master_key(path: Path) -> bytes:
+def _read_master_key(path: Path) -> bytes | None:
     """Read a key without following symlinks and reject non-regular files."""
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
+    if path.is_symlink():
+        raise VaultError("The local vault key must not be a symbolic link.")
     try:
         descriptor = os.open(path, flags)
+    except FileNotFoundError:
+        return None
     except OSError as exc:
         raise VaultError("The local vault key could not be opened safely.") from exc
     try:
@@ -60,11 +64,11 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
     except OSError as exc:
         raise VaultError("The local vault directory could not be secured.") from exc
 
-    try:
-        return _read_master_key(path)
-    except VaultError:
-        if path.exists() or path.is_symlink() or not create:
-            raise
+    existing_key = _read_master_key(path)
+    if existing_key is not None:
+        return existing_key
+    if not create:
+        return None
 
     key = os.urandom(32)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
@@ -74,7 +78,10 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
         descriptor = os.open(path, flags, 0o600)
     except FileExistsError:
         # Another process created the key after our initial read.
-        return _read_master_key(path)
+        existing_key = _read_master_key(path)
+        if existing_key is None:
+            raise VaultError("The local vault key disappeared during creation.")
+        return existing_key
     except OSError as exc:
         raise VaultError("The local vault key could not be created safely.") from exc
 
