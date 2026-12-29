@@ -7,6 +7,7 @@ import pytest
 from app.terminal.preview_cgroup import (
     PreviewCgroupError,
     PreviewLimits,
+    attach_process_to_preview_cgroup,
     configure_preview_cgroup,
     remove_empty_preview_cgroup,
 )
@@ -80,3 +81,26 @@ def test_cleanup_refuses_nonempty_cgroup(tmp_path: Path) -> None:
 
     with pytest.raises(PreviewCgroupError, match="not empty"):
         remove_empty_preview_cgroup(child)
+
+
+def test_attach_requires_configured_preview_cgroup(tmp_path: Path) -> None:
+    child = tmp_path / ("nexus-preview-" + "1" * 32)
+    child.mkdir()
+    for name, value in (("cpu.max", "50000 100000"), ("memory.max", "536870912"),
+                        ("pids.max", "64"), ("cgroup.procs", "")):
+        (child / name).write_text(value, encoding="ascii")
+
+    attach_process_to_preview_cgroup(child, 4242)
+
+    assert (child / "cgroup.procs").read_text(encoding="ascii") == "4242"
+
+
+@pytest.mark.parametrize("pid", [0, 1, -1, True, "123"])
+def test_attach_rejects_invalid_process_id(tmp_path: Path, pid: object) -> None:
+    child = tmp_path / ("nexus-preview-" + "2" * 32)
+    child.mkdir()
+    for name in ("cpu.max", "memory.max", "pids.max", "cgroup.procs"):
+        (child / name).write_text("", encoding="ascii")
+
+    with pytest.raises(PreviewCgroupError, match="process ID"):
+        attach_process_to_preview_cgroup(child, pid)  # type: ignore[arg-type]
