@@ -915,6 +915,8 @@ export default function CodeWorkspacePage() {
       setApplyPending(null)
       if (result.status === 'applied' || result.status === 'partially_applied') {
         setNotice(`Proposal ${shortId(detail.id)} ${result.status === 'applied' ? 'applied' : 'partially applied'}.`)
+        // Refresh the file tree after writes/deletes, without reloading editor tabs or discarding drafts.
+        void loadListing(projectId, currentPath)
       }
       void loadProposals(true)
       if (result.status === 'conflict') {
