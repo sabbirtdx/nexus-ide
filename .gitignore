@@ -1,0 +1,10 @@
+
+# Local dev server logs (scripts/start-local.sh)
+.nexus-dev-logs/
+
+# Playwright artifacts
+frontend/test-results/
+frontend/playwright-report/
+
+# Local portable bundle output
+dist-portable/

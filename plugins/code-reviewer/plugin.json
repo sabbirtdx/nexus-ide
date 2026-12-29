@@ -1,0 +1,12 @@
+{
+  "id": "code-reviewer",
+  "name": "Code Reviewer",
+  "version": "1.0.0",
+  "author": "NEXUS",
+  "description": "Requests read-only workspace and memory access for review-style agent tasks. Contains no executable code of its own — every grant goes through the tool permission broker, per subject, and can be revoked.",
+  "permissions": [
+    { "tool_name": "workspace.read", "permission": "allow" },
+    { "tool_name": "workspace.search", "permission": "allow" },
+    { "tool_name": "memory.search", "permission": "allow" }
+  ]
+}
