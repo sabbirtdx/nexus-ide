@@ -3,6 +3,9 @@ import { checkRuntimeHealth } from '../services/runtime'
 
 export type RuntimeConnectionState = 'checking' | 'connected' | 'offline'
 
+const CHECK_INTERVAL_MS = 10000
+const CHECK_TIMEOUT_MS = 2500
+
 export function useRuntimeHealth(): RuntimeConnectionState {
   const [state, setState] = useState<RuntimeConnectionState>('checking')
 
@@ -11,27 +14,76 @@ export function useRuntimeHealth(): RuntimeConnectionState {
     let nextCheck: number | undefined
     let activeController: AbortController | undefined
 
-    const check = async () => {
-      activeController = new AbortController()
-      const timeout = window.setTimeout(() => activeController?.abort(), 2500)
-
-      try {
-        await checkRuntimeHealth(activeController.signal)
-        if (!disposed) setState('connected')
-      } catch {
-        if (!disposed) setState('offline')
-      } finally {
-        window.clearTimeout(timeout)
-        if (!disposed) nextCheck = window.setTimeout(check, 10000)
+    const clearScheduledCheck = () => {
+      if (nextCheck !== undefined) {
+        window.clearTimeout(nextCheck)
+        nextCheck = undefined
       }
     }
 
+    const scheduleCheck = () => {
+      clearScheduledCheck()
+      if (!disposed && document.visibilityState === 'visible') {
+        nextCheck = window.setTimeout(() => void check(), CHECK_INTERVAL_MS)
+      }
+    }
+
+    const check = async () => {
+      if (disposed || document.visibilityState !== 'visible') return
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      const timeout = window.setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS)
+
+      try {
+        await checkRuntimeHealth(controller.signal)
+        if (!disposed && !controller.signal.aborted) setState('connected')
+      } catch {
+        if (!disposed && !controller.signal.aborted) setState('offline')
+      } finally {
+        window.clearTimeout(timeout)
+        if (activeController === controller) activeController = undefined
+        scheduleCheck()
+      }
+    }
+
+    const onOnline = () => {
+      if (!disposed) {
+        setState('checking')
+        void check()
+      }
+    }
+
+    const onOffline = () => {
+      clearScheduledCheck()
+      activeController?.abort()
+      activeController = undefined
+      if (!disposed) setState('offline')
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setState('checking')
+        void check()
+      } else {
+        clearScheduledCheck()
+        activeController?.abort()
+        activeController = undefined
+      }
+    }
+
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     void check()
 
     return () => {
       disposed = true
-      if (nextCheck !== undefined) window.clearTimeout(nextCheck)
+      clearScheduledCheck()
       activeController?.abort()
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 
