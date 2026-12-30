@@ -531,3 +531,101 @@ def test_gemini_free_tier_denial_is_clear_and_never_falls_back_to_paid(
     assert "will not enable billing" in sent.json()["detail"]
     assert "AIzaSyGeminiFreeTierDenied" not in sent.text
 
+def test_anthropic_provider_discovery_and_generation(client: TestClient) -> None:
+    api_key = "sk-ant-provider-test-secret"
+    configured = client.put(
+        "/api/v1/providers/anthropic",
+        json={
+            "enabled": True,
+            "default_model": "claude-test-model",
+            "api_key": api_key,
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("x-api-key") == api_key
+        assert request.headers.get("anthropic-version") == "2023-06-01"
+        if request.method == "GET":
+            assert request.url.path.endswith("/v1/models")
+            return httpx.Response(
+                200,
+                json={"data": [{"id": "claude-test-model", "display_name": "Claude Test"}]},
+            )
+        assert request.method == "POST"
+        assert request.url.path.endswith("/v1/messages")
+        body = __import__("json").loads(request.content.decode("utf-8"))
+        assert body["model"] == "claude-test-model"
+        return httpx.Response(
+            200,
+            json={
+                "model": "claude-test-model",
+                "content": [{"type": "text", "text": "Anthropic connection verified."}],
+                "usage": {"input_tokens": 5, "output_tokens": 4},
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/anthropic/discover")
+    assert discovered.status_code == 200, discovered.text
+    assert discovered.json()["models"][0]["id"] == "claude-test-model"
+
+    probe = client.post(
+        "/api/v1/providers/anthropic/test-chat",
+        json={"model": "claude-test-model"},
+    )
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["text"] == "Anthropic connection verified."
+
+
+def test_ollama_provider_discovery_and_generation(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/ollama",
+        json={
+            "enabled": True,
+            "base_url": "http://127.0.0.1:11435",
+            "default_model": "llama-test:latest",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            assert request.url.path.endswith("/api/tags")
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "llama-test:latest",
+                            "details": {"family": "llama", "parameter_size": "3B"},
+                        }
+                    ]
+                },
+            )
+        assert request.method == "POST"
+        assert request.url.path.endswith("/api/chat")
+        body = __import__("json").loads(request.content.decode("utf-8"))
+        assert body["model"] == "llama-test:latest"
+        return httpx.Response(
+            200,
+            json={
+                "model": "llama-test:latest",
+                "message": {"role": "assistant", "content": "Ollama connection verified."},
+                "prompt_eval_count": 6,
+                "eval_count": 4,
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/ollama/discover")
+    assert discovered.status_code == 200, discovered.text
+    assert discovered.json()["models"][0]["id"] == "llama-test:latest"
+
+    probe = client.post(
+        "/api/v1/providers/ollama/test-chat",
+        json={"model": "llama-test:latest"},
+    )
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["text"] == "Ollama connection verified."
