@@ -21,7 +21,7 @@ import { api, ApiError, errorText, streamChat } from '../../services/api'
 import type { ChatStreamEvent } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { useProviders } from '../../hooks/useProviders'
-import type { ProviderRecord } from '../../hooks/useProviders'
+import type { ProviderModel, ProviderRecord } from '../../hooks/useProviders'
 import { PageHeader, Section } from '../../components/ui'
 import { formatDate, shortId } from '../../lib/format'
 
@@ -63,11 +63,33 @@ function manualChoices(providers: ProviderRecord[]): ProviderRecord[] {
   return providers.filter(provider => provider.config.enabled && provider.config.models.length > 0)
 }
 
-function modelOptions(provider: ProviderRecord | undefined): string[] {
+function modelPricingLabel(provider: ProviderRecord, model: ProviderModel): string {
+  if (provider.classification === 'local') return 'LOCAL'
+  if (provider.classification === 'paid') return 'PAID'
+  if (provider.classification === 'free') return 'FREE'
+  const pricing = model.pricing
+  if (
+    pricing?.prompt_per_million_usd === 0 &&
+    pricing.completion_per_million_usd === 0 &&
+    pricing.all_listed_prices_zero === true
+  ) return 'VERIFIED FREE'
+  if (
+    (typeof pricing?.prompt_per_million_usd === 'number' && pricing.prompt_per_million_usd > 0) ||
+    (typeof pricing?.completion_per_million_usd === 'number' && pricing.completion_per_million_usd > 0)
+  ) return 'PAID'
+  return 'UNVERIFIED PRICE'
+}
+
+function modelOptions(provider: ProviderRecord | undefined): Array<{ id: string; label: string }> {
   if (!provider) return []
-  const ids = provider.config.models.map(model => model.id)
-  if (provider.config.default_model && !ids.includes(provider.config.default_model)) ids.unshift(provider.config.default_model)
-  return ids
+  const choices = provider.config.models.map(model => ({
+    id: model.id,
+    label: `${model.id} · ${modelPricingLabel(provider, model)}`,
+  }))
+  if (provider.config.default_model && !choices.some(model => model.id === provider.config.default_model)) {
+    choices.unshift({ id: provider.config.default_model, label: `${provider.config.default_model} · UNVERIFIED PRICE` })
+  }
+  return choices
 }
 
 function RouteSelectors({
@@ -87,8 +109,8 @@ function RouteSelectors({
   const selected = choices.find(provider => provider.id === providerId)
   const models = modelOptions(selected)
   useEffect(() => {
-    if (providerId && models.length > 0 && !models.includes(modelId)) {
-      setModelId(models[0])
+    if (providerId && models.length > 0 && !models.some(model => model.id === modelId)) {
+      setModelId(models[0].id)
     }
     if (!providerId && modelId) setModelId('')
   }, [providerId, modelId, models, setModelId])
@@ -115,8 +137,8 @@ function RouteSelectors({
           <span>Model</span>
           <select className="select" value={modelId} onChange={event => setModelId(event.target.value)} aria-label="Manual model">
             {models.map(model => (
-              <option key={model} value={model}>
-                {model}
+              <option key={model.id} value={model.id}>
+                {model.label}
               </option>
             ))}
           </select>
