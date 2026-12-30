@@ -276,3 +276,146 @@ def test_clearing_enabled_provider_key_preserves_credential_on_rejection(
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["has_api_key"] is False
     assert cleared.json()["config"]["enabled"] is False
+
+def test_free_tier_provider_routes_only_verified_zero_price_models_automatically(
+    client: TestClient,
+) -> None:
+    configured = client.put(
+        "/api/v1/providers/openrouter",
+        json={
+            "enabled": True,
+            "default_model": "vendor/free-model:free",
+            "api_key": "sk-openrouter-test-secret",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path.endswith("/models")
+        assert request.headers.get("authorization") == "Bearer sk-openrouter-test-secret"
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": "vendor/free-model:free",
+                        "name": "Verified free model",
+                        "context_length": 8192,
+                        "pricing": {"prompt": "0", "completion": "0"},
+                    },
+                    {
+                        "id": "vendor/paid-model",
+                        "name": "Paid model",
+                        "context_length": 8192,
+                        "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+                    },
+                    {
+                        "id": "openrouter/auto",
+                        "name": "Dynamic router",
+                        "context_length": 8192,
+                        "pricing": {"prompt": "-1", "completion": "-1"},
+                    },
+                ]
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/openrouter/discover")
+    assert discovered.status_code == 200, discovered.text
+    assert discovered.json()["count"] == 3
+
+    selection = client.post("/api/v1/router/select", json={"task_type": "chat"})
+    assert selection.status_code == 200, selection.text
+    selected = selection.json()["selected"]
+    assert selected["provider_id"] == "openrouter"
+    assert selected["model"] == "vendor/free-model:free"
+    assert selected["classification"] == "free"
+    assert selected["requires_paid_opt_in"] is False
+    rejected = {(item["model"], item["reason"]) for item in selection.json()["rejected"]}
+    assert any(model == "vendor/paid-model" and "paid-usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "openrouter/auto" and "paid-usage opt-in" in reason for model, reason in rejected)
+
+    manual_paid = client.post(
+        "/api/v1/router/select",
+        json={"manual_provider": "openrouter", "manual_model": "vendor/paid-model"},
+    )
+    assert manual_paid.json()["selected"] is None
+
+    opted_in = client.put("/api/v1/providers/openrouter", json={"paid_opt_in": True})
+    assert opted_in.status_code == 200, opted_in.text
+    automatic_after_opt_in = client.post("/api/v1/router/select", json={"task_type": "chat"})
+    assert automatic_after_opt_in.json()["selected"]["model"] == "vendor/free-model:free"
+
+    manual_paid_after_opt_in = client.post(
+        "/api/v1/router/select",
+        json={"manual_provider": "openrouter", "manual_model": "vendor/paid-model"},
+    )
+    assert manual_paid_after_opt_in.json()["selected"]["model"] == "vendor/paid-model"
+    assert manual_paid_after_opt_in.json()["selected"]["requires_paid_opt_in"] is True
+
+
+def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
+    client: TestClient,
+) -> None:
+    api_key = "AIzaSyGeminiHeaderTestSecret"
+    configured = client.put(
+        "/api/v1/providers/gemini",
+        json={
+            "enabled": True,
+            "default_model": "gemini-2.5-flash",
+            "api_key": api_key,
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get("key") is None
+        assert request.headers.get("x-goog-api-key") == api_key
+        if request.method == "GET":
+            assert request.url.path.endswith("/v1beta/models")
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "models/gemini-2.5-flash",
+                            "displayName": "Gemini 2.5 Flash",
+                            "inputTokenLimit": 1000000,
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                    ]
+                },
+            )
+        assert request.method == "POST"
+        assert request.url.path.endswith(":generateContent")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"role": "model", "parts": [{"text": "Gemini response verified."}]}}
+                ],
+                "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 3},
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    tested = client.post("/api/v1/providers/gemini/test")
+    assert tested.status_code == 200, tested.text
+    assert tested.json()["ok"] is True
+    assert tested.json()["model_count"] == 1
+
+    chat = client.post("/api/v1/chats", json={"title": "Gemini header test"})
+    assert chat.status_code == 201, chat.text
+    sent = client.post(
+        f"/api/v1/chats/{chat.json()['id']}/messages",
+        json={
+            "content": "Reply with a short confirmation.",
+            "provider_id": "gemini",
+            "model": "gemini-2.5-flash",
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["assistant"]["content"] == "Gemini response verified."
+
