@@ -338,6 +338,12 @@ def test_free_tier_provider_routes_only_verified_zero_price_models_automatically
                         "context_length": 8192,
                         "pricing": {"prompt": "0", "completion": "0", "request": "0.01"},
                     },
+                    {
+                        "id": "vendor/tiny-paid",
+                        "name": "Tiny positive token price",
+                        "context_length": 8192,
+                        "pricing": {"prompt": "0.00000000000000000001", "completion": "0"},
+                    },
                 ]
             },
         )
@@ -345,7 +351,7 @@ def test_free_tier_provider_routes_only_verified_zero_price_models_automatically
     set_transport_override(httpx.MockTransport(handler))
     discovered = client.post("/api/v1/providers/openrouter/discover")
     assert discovered.status_code == 200, discovered.text
-    assert discovered.json()["count"] == 5
+    assert discovered.json()["count"] == 6
 
     selection = client.post("/api/v1/router/select", json={"task_type": "chat"})
     assert selection.status_code == 200, selection.text
@@ -359,6 +365,7 @@ def test_free_tier_provider_routes_only_verified_zero_price_models_automatically
     assert any(model == "openrouter/auto" and "paid usage opt-in" in reason for model, reason in rejected)
     assert any(model == "vendor/missing-price" and "paid usage opt-in" in reason for model, reason in rejected)
     assert any(model == "vendor/request-fee" and "paid usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "vendor/tiny-paid" and "paid usage opt-in" in reason for model, reason in rejected)
 
     manual_paid = client.post(
         "/api/v1/router/select",
