@@ -21,3 +21,4 @@ class MessageCreate(BaseModel):
     provider_id: str | None = Field(default=None, max_length=80)
     model: str | None = Field(default=None, max_length=200)
     mode: Literal["free", "pro"] = "pro"
+    approval_id: str | None = Field(default=None, max_length=80)
