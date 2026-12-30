@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
 from app.proposals import service as proposal_service
-from app.workspace.service import write_workspace_text_file
+from app.workspace.service import read_workspace_text_file, write_workspace_text_file
 
 from .conftest import (
     configure_mock_provider,
@@ -379,8 +379,9 @@ def test_stale_proposal_does_not_consume_approval(client: TestClient) -> None:
     proposal = proposal_service.create_proposal(
         project_id, "Update app", [{"path": "src/App.tsx", "content": "proposed"}]
     )
+    current = read_workspace_text_file(project_id, "src/App.tsx")
     write_workspace_text_file(
-        project_id, "src/App.tsx", "changed after proposal", None, create_parents=False
+        project_id, "src/App.tsx", "changed after proposal", current["sha256"], create_parents=False
     )
 
     approval = client.post(
