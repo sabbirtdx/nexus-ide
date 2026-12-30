@@ -526,3 +526,72 @@ def test_positive_pricing_requires_approval_even_if_classification_is_not_paid(m
             task_type="chat",
         )
     assert required.value.code == "paid_approval_required"
+
+
+def test_gemini_model_discovery_marks_only_verified_free_tier_models() -> None:
+    from app.providers.models import gemini_free_tier_pricing
+
+    free_ids = (
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemma-4-31b-it",
+        "gemma-4-26b-a4b-it",
+    )
+    for model_id in free_ids:
+        assert gemini_free_tier_pricing(model_id) == {
+            "prompt_per_million_usd": 0.0,
+            "completion_per_million_usd": 0.0,
+        }
+
+    for model_id in (
+        "gemini-3.1-pro-preview",
+        "gemini-4-argon",
+        "gemini-3-pro-image",
+        "gemini-omni-1.1-flash",
+        "unknown-new-gemini-model",
+    ):
+        assert gemini_free_tier_pricing(model_id) is None
+
+
+def test_gemini_free_tier_model_is_eligible_without_paid_opt_in() -> None:
+    from app.providers.models import model_record, gemini_free_tier_pricing
+
+    provider = {
+        "id": "gemini",
+        "name": "Google Gemini",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 703,
+            "priority": 100,
+            "default_model": "gemini-3.8-flash",
+        },
+    }
+    model = model_record(
+        "gemini-3.8-flash",
+        capabilities=["coding"],
+        pricing=gemini_free_tier_pricing("gemini-3.8-flash"),
+    )
+    selected, reason = evaluate_candidate(
+        provider,
+        model,
+        {"task_type": "coding", "required_context": 0, "requires_tools": False},
+        {
+            "allowed_models": None,
+            "blocked_models": [],
+            "local_first": True,
+            "preferred_providers": [],
+            "require_tested_providers": False,
+        },
+        mode="free",
+    )
+    assert selected is not None, reason
+    assert selected["provider_id"] == "gemini"
+    assert selected["model"] == "gemini-3.8-flash"
