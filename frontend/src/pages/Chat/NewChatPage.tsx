@@ -586,6 +586,9 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
   const providerChoices = manualChoices(providers)
   const selectedProvider = providerChoices.find(provider => provider.id === providerId)
   const models = modelOptions(selectedProvider)
+  const paidPricing = paidApproval?.payload.pricing && typeof paidApproval.payload.pricing === 'object'
+    ? paidApproval.payload.pricing as Record<string, unknown>
+    : null
 
   return (
     <section className="page-shell chat-page">
@@ -646,6 +649,9 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
             <p><strong>Provider:</strong> {String(paidApproval.payload.provider_id ?? 'Unknown')}</p>
             <p><strong>Model:</strong> <span className="mono">{String(paidApproval.payload.model ?? 'Unknown')}</span></p>
             <p><strong>Task:</strong> {String(paidApproval.payload.task_type ?? 'chat')}</p>
+            <p><strong>Published price:</strong> {paidPricing && (typeof paidPricing.prompt_per_million_usd === 'number' || typeof paidPricing.completion_per_million_usd === 'number')
+              ? `$ ${String(paidPricing.prompt_per_million_usd ?? 'unknown')} input / $ ${String(paidPricing.completion_per_million_usd ?? 'unknown')} output per 1M tokens`
+              : 'Not available from provider metadata'}</p>
             <p className="field-hint">Approval is one-time and bound to this chat, provider, model, and task. Approving does not authorize other runs.</p>
             <div className="form-actions">
               <button className="primary-button" onClick={() => void approveAndRetryPaidModel()} disabled={paidApprovalBusy}>
