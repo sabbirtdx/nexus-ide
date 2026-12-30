@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
+from app.providers.errors import ProviderError
+from app.providers import runtime as provider_runtime
 from app.router.service import evaluate_candidate
 
 from .conftest import (
@@ -416,3 +419,110 @@ def test_free_mode_does_not_require_paid_opt_in_for_verified_free_tier_model() -
         mode="free",
     )
     assert selected is not None, reason
+
+
+
+def test_paid_model_requires_one_use_approval_bound_to_model_and_pricing(monkeypatch) -> None:
+    created = []
+    consumed = []
+    candidate = {
+        "provider_id": "openai",
+        "provider_name": "OpenAI",
+        "model": "gpt-test-paid",
+        "classification": "paid",
+        "pricing": {
+            "prompt_per_million_usd": 1.25,
+            "completion_per_million_usd": 5.0,
+        },
+    }
+
+    def fake_create(kind, subject_id, *, payload, reason):
+        created.append((kind, subject_id, payload, reason))
+        return {"id": "approval-paid-1"}
+
+    monkeypatch.setattr(provider_runtime, "create_approval", fake_create)
+    monkeypatch.setattr(
+        provider_runtime,
+        "consume_approval",
+        lambda approval_id, kind, subject_id, payload: consumed.append(
+            (approval_id, kind, subject_id, payload)
+        ),
+    )
+
+    with pytest.raises(ProviderError) as required:
+        provider_runtime._authorize_paid_candidate(
+            candidate,
+            approval_id=None,
+            subject_id="chat-123",
+            task_type="chat",
+        )
+    assert required.value.code == "paid_approval_required"
+    assert len(created) == 1
+    assert created[0][0:2] == ("paid_usage", "chat-123")
+    assert created[0][2]["provider_id"] == "openai"
+    assert created[0][2]["model"] == "gpt-test-paid"
+    assert created[0][2]["task_type"] == "chat"
+    assert created[0][2]["pricing"] == candidate["pricing"]
+    assert consumed == []
+
+    provider_runtime._authorize_paid_candidate(
+        candidate,
+        approval_id="approval-paid-1",
+        subject_id="chat-123",
+        task_type="chat",
+    )
+    assert consumed == [
+        (
+            "approval-paid-1",
+            "paid_usage",
+            "chat-123",
+            {
+                "provider_id": "openai",
+                "model": "gpt-test-paid",
+                "task_type": "chat",
+                "pricing": candidate["pricing"],
+            },
+        )
+    ]
+
+
+def test_non_paid_zero_cost_candidate_does_not_require_paid_approval(monkeypatch) -> None:
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Free/local model must not create or consume paid approval.")
+
+    monkeypatch.setattr(provider_runtime, "create_approval", unexpected)
+    monkeypatch.setattr(provider_runtime, "consume_approval", unexpected)
+    provider_runtime._authorize_paid_candidate(
+        {
+            "provider_id": "ollama",
+            "provider_name": "Ollama",
+            "model": "local-model",
+            "classification": "local",
+            "pricing": {"prompt_per_million_usd": 0, "completion_per_million_usd": 0},
+        },
+        approval_id=None,
+        subject_id="chat-123",
+        task_type="chat",
+    )
+
+
+def test_positive_pricing_requires_approval_even_if_classification_is_not_paid(monkeypatch) -> None:
+    monkeypatch.setattr(
+        provider_runtime,
+        "create_approval",
+        lambda *args, **kwargs: {"id": "approval-priced"},
+    )
+    with pytest.raises(ProviderError) as required:
+        provider_runtime._authorize_paid_candidate(
+            {
+                "provider_id": "openrouter",
+                "provider_name": "OpenRouter",
+                "model": "priced-model",
+                "classification": "free_tier",
+                "pricing": {"prompt_per_million_usd": 0, "completion_per_million_usd": 0.2},
+            },
+            approval_id=None,
+            subject_id="chat-123",
+            task_type="chat",
+        )
+    assert required.value.code == "paid_approval_required"
