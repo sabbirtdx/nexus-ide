@@ -109,6 +109,33 @@ def _provider_allowed(provider: dict[str, Any], settings: dict[str, Any]) -> tup
     return True, ""
 
 
+def _has_verified_zero_cost_pricing(model: dict[str, Any]) -> bool:
+    """Only trust explicit zero input and output prices; unknown/dynamic prices are not free."""
+    pricing = model.get("pricing")
+    if not isinstance(pricing, dict):
+        return False
+    prompt = pricing.get("prompt_per_million_usd")
+    completion = pricing.get("completion_per_million_usd")
+    for value in (prompt, completion):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        if value != 0:
+            return False
+    return True
+
+
+def _candidate_requires_paid_opt_in(
+    provider: dict[str, Any], model: dict[str, Any]
+) -> bool:
+    """Free-tier gateways are free only when this exact model has verified $0 pricing."""
+    if not provider.get("requires_paid_opt_in"):
+        return False
+    return not (
+        provider.get("classification") == "free_tier"
+        and _has_verified_zero_cost_pricing(model)
+    )
+
+
 def evaluate_candidate(
     provider: dict[str, Any],
     model: dict[str, Any],
@@ -124,8 +151,11 @@ def evaluate_candidate(
         return None, "Provider is disabled."
     if provider["reasons"] and any("API key" in reason for reason in provider["reasons"]):
         return None, "Provider credentials are missing."
-    if provider["requires_paid_opt_in"] and not config["paid_opt_in"]:
-        return None, "Paid usage opt-in is required for this provider."
+    needs_paid_opt_in = _candidate_requires_paid_opt_in(provider, model)
+    if needs_paid_opt_in and not config["paid_opt_in"]:
+        return None, "This model has paid or unverified pricing; provider paid-usage opt-in is required."
+    if needs_paid_opt_in and not requirement.get("manual_selection"):
+        return None, "Paid or unverified models require explicit manual provider/model selection; automatic routing stays free-first."
     if settings.get("require_tested_providers") and config["last_test_status"] != "connected":
         return None, "Provider has not passed a connection test."
     allowed_models = settings.get("allowed_models")
@@ -148,6 +178,8 @@ def evaluate_candidate(
         return None, f"Context window {context_window} is smaller than required {required_context}."
 
     classification = provider["classification"]
+    if classification == "free_tier" and _has_verified_zero_cost_pricing(model):
+        classification = "free"
     reasons: list[str] = []
     score = float(CLASSIFICATION_SCORES.get(classification, 0))
     reasons.append(f"classification {classification} ({score:+.0f})")
@@ -221,7 +253,7 @@ def evaluate_candidate(
             "capabilities": sorted(capabilities),
             "context_window": context_window,
             "pricing": model.get("pricing"),
-            "requires_paid_opt_in": provider["requires_paid_opt_in"],
+            "requires_paid_opt_in": needs_paid_opt_in,
         },
         "",
     )
@@ -243,6 +275,7 @@ def select_model(
         "project_id": project_id,
         "required_context": required_context,
         "requires_tools": requires_tools,
+        "manual_selection": bool(manual_provider and manual_model),
     }
     budget = check_budget(project_id, task_id)
     if not budget["allowed"]:
