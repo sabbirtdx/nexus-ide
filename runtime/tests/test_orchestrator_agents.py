@@ -286,6 +286,13 @@ def test_run_rejection_and_failed_provider_are_reported_honestly(
     assert events.status_code == 200
     assert any(event["type"] == "run_failed" for event in events.json())
 
+    # Failed specialist executions must remain visible in the Agents history;
+    # otherwise the UI's error/status fields can never be inspected.
+    agent_history = client.get("/api/v1/agents/runs", params={"project_id": project["id"]})
+    assert agent_history.status_code == 200
+    assert agent_history.json()
+    assert any(item["status"] == "failed" for item in agent_history.json())
+
 
 def test_run_validation_rejects_bad_input(client: TestClient) -> None:
     project = create_project(client)
