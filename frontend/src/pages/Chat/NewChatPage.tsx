@@ -17,8 +17,8 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import { api, ApiError, errorText, streamChat } from '../../services/api'
-import type { ChatStreamEvent } from '../../services/api'
+import { api, ApiError, decideApproval, errorText, streamChat } from '../../services/api'
+import type { ApprovalRecord, ChatStreamEvent } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { useProviders } from '../../hooks/useProviders'
 import type { ProviderRecord } from '../../hooks/useProviders'
@@ -321,6 +321,9 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
   const [runMode, setRunMode] = useState<'quick' | 'full'>('quick')
   const [runGoal, setRunGoal] = useState('')
   const [runBusy, setRunBusy] = useState(false)
+  const [paidApproval, setPaidApproval] = useState<ApprovalRecord | null>(null)
+  const [paidApprovalBusy, setPaidApprovalBusy] = useState(false)
+  const [paidRetryPrompt, setPaidRetryPrompt] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const seedSentRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -385,7 +388,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
     return ''
   }, [chat?.messages])
 
-  async function sendMessage(contentOverride?: string) {
+  async function sendMessage(contentOverride?: string, approvalId?: string, approvalRetry = false) {
     const content = (contentOverride ?? draft).trim()
     if (!content || sending) return
     if (providerId && !modelId) {
@@ -396,6 +399,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
     setStopping(false)
     setError('')
     setNotice('')
+    setPaidApproval(null)
     setStreamText('')
     setStreamMeta({})
     if (contentOverride === undefined) setDraft('')
@@ -407,7 +411,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
       status: 'complete',
       created_at: new Date().toISOString(),
     }
-    setChat(current => (current ? { ...current, messages: [...(current.messages ?? []), optimistic] } : current))
+    if (!approvalRetry) setChat(current => (current ? { ...current, messages: [...(current.messages ?? []), optimistic] } : current))
     const controller = new AbortController()
     abortRef.current = controller
     let streamError = ''
@@ -416,6 +420,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
         providerId: providerId || undefined,
         model: providerId ? modelId : undefined,
         mode,
+        approvalId,
         signal: controller.signal,
         onEvent: (event: ChatStreamEvent) => {
           if (event.type === 'start' || event.type === 'done') {
@@ -441,6 +446,13 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
           }
           if (event.type === 'error') {
             streamError = typeof event.message === 'string' ? event.message : 'The model request failed.'
+            const requestId = streamError.match(/request ([0-9a-f-]{36})/i)?.[1]
+            if (event.code === 'paid_approval_required' && requestId) {
+              setPaidRetryPrompt(content)
+              void api.get<ApprovalRecord>(`/approvals/${encodeURIComponent(requestId)}`)
+                .then(setPaidApproval)
+                .catch(() => setNotice('Paid model approval was requested. Open Security Center to review it.'))
+            }
             return
           }
           if (event.type === 'cancelled') {
@@ -463,6 +475,37 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
       } catch {
         // The stream error is already surfaced; keep the optimistic view.
       }
+    }
+  }
+
+  async function approveAndRetryPaidModel() {
+    if (!paidApproval || paidApprovalBusy || !paidRetryPrompt) return
+    setPaidApprovalBusy(true)
+    setError('')
+    try {
+      const approved = await decideApproval(paidApproval.id, true, 'Approved for this exact chat, provider, model, and task.')
+      setPaidApproval(approved)
+      setNotice('Paid model approved once. Retrying the same chat request.')
+      await sendMessage(paidRetryPrompt, paidApproval.id, true)
+    } catch (reason) {
+      setError(errorText(reason, 'Could not approve and retry the paid model request.'))
+    } finally {
+      setPaidApprovalBusy(false)
+    }
+  }
+
+  async function denyPaidModel() {
+    if (!paidApproval || paidApprovalBusy) return
+    setPaidApprovalBusy(true)
+    try {
+      await decideApproval(paidApproval.id, false, 'Denied by user from chat.')
+      setPaidApproval(null)
+      setPaidRetryPrompt('')
+      setNotice('Paid model denied. No paid API call was made.')
+    } catch (reason) {
+      setError(errorText(reason, 'Could not deny the paid model request.'))
+    } finally {
+      setPaidApprovalBusy(false)
     }
   }
 
@@ -590,6 +633,32 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, 
         </div>
       </div>
 
+      {paidApproval && paidApproval.status === 'pending' && (
+        <section className="panel" aria-label="Paid model approval">
+          <div className="panel-head">
+            <div>
+              <h2>Paid model approval required</h2>
+              <p>This request is paused. No paid API call has been made.</p>
+            </div>
+            <span className="badge badge-unverified">APPROVAL REQUIRED</span>
+          </div>
+          <div className="panel-body">
+            <p><strong>Provider:</strong> {String(paidApproval.payload.provider_id ?? 'Unknown')}</p>
+            <p><strong>Model:</strong> <span className="mono">{String(paidApproval.payload.model ?? 'Unknown')}</span></p>
+            <p><strong>Task:</strong> {String(paidApproval.payload.task_type ?? 'chat')}</p>
+            <p className="field-hint">Approval is one-time and bound to this chat, provider, model, and task. Approving does not authorize other runs.</p>
+            <div className="form-actions">
+              <button className="primary-button" onClick={() => void approveAndRetryPaidModel()} disabled={paidApprovalBusy}>
+                {paidApprovalBusy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />} Approve &amp; retry once
+              </button>
+              <button className="secondary-button" onClick={() => void denyPaidModel()} disabled={paidApprovalBusy}>
+                <X size={14} /> Deny
+              </button>
+              <Link to="/security" className="text-link">Review in Security Center</Link>
+            </div>
+          </div>
+        </section>
+      )}
       {showRunPanel && (
         <div className="panel run-panel">
           <div className="panel-head">
