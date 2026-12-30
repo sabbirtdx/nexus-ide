@@ -372,11 +372,6 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
             "Resolve the competing proposal before applying this change set."
         )
 
-    try:
-        consume_approval(approval_id, "proposal_apply", proposal_id, {})
-    except ApprovalError as exc:
-        raise ProposalError(str(exc)) from exc
-
     now = utc_now()
     changes = proposal["changes"]
     precheck: dict[str, str] = {}
@@ -418,6 +413,13 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
         result["apply_error"] = "One or more files changed since review. Nothing was written; regenerate the proposal."
         result["conflicts"] = precheck
         return result
+
+    # Consume the approval only after all non-mutating conflict checks pass.
+    # A stale proposal must remain retryable/reviewable without burning approval.
+    try:
+        consume_approval(approval_id, "proposal_apply", proposal_id, {})
+    except ApprovalError as exc:
+        raise ProposalError(str(exc)) from exc
 
     applied: list[str] = []
     failed: dict[str, str] = {}
