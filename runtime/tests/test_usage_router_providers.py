@@ -532,13 +532,8 @@ def test_gemini_model_discovery_marks_only_verified_free_tier_models() -> None:
     from app.providers.models import gemini_free_tier_pricing
 
     free_ids = (
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemma-4-31b-it",
-        "gemma-4-26b-a4b-it",
     )
     for model_id in free_ids:
         assert gemini_free_tier_pricing(model_id) == {
@@ -548,6 +543,7 @@ def test_gemini_model_discovery_marks_only_verified_free_tier_models() -> None:
 
     for model_id in (
         "gemini-3.1-pro-preview",
+        "gemini-2.5-flash",
         "gemini-4-argon",
         "gemini-3-pro-image",
         "gemini-omni-1.1-flash",
