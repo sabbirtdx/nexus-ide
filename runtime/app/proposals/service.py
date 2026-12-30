@@ -150,6 +150,7 @@ def create_proposal(
         raise ProposalError(f"A proposal can include at most {MAX_FILES_PER_PROPOSAL} files.")
 
     base_sha: dict[str, str] | None = None
+    seen_paths: set[str] = set()
     total_bytes = 0
     for item in files:
         if not isinstance(item, dict):
@@ -158,6 +159,9 @@ def create_proposal(
         if not isinstance(raw_path, str):
             raise ProposalError("Each proposed file needs a path.")
         normalized = normalize_workspace_relative_path(raw_path)
+        if normalized in seen_paths:
+            raise ProposalError(f"Duplicate path in proposal: {normalized}")
+        seen_paths.add(normalized)
         action = str(item.get("action") or "write")
         if action not in {"write", "delete"}:
             raise ProposalError(f"Unsupported proposal action: {action}")
