@@ -337,4 +337,36 @@ def test_proposal_preview_reports_competing_proposals_for_same_file(client: Test
             "status": "pending",
         }
     ]
-    assert preview["has_conflicts"] is False
+    assert preview["has_conflicts"] is True
+
+
+def test_proposal_apply_blocks_unresolved_cross_proposal_conflict_before_consuming_approval(
+    client: TestClient,
+) -> None:
+    project = create_project(client, "Cross proposal apply guard")
+    first = proposal_service.create_proposal(
+        project["id"], "Frontend update", [{"path": "src/App.tsx", "content": "first"}]
+    )
+    second = proposal_service.create_proposal(
+        project["id"], "Backend integration", [{"path": "src/App.tsx", "content": "second"}]
+    )
+    approval = client.post(
+        "/api/v1/approvals",
+        json={"kind": "proposal_apply", "subject_id": first["id"], "payload": {}},
+    ).json()
+    decision = client.post(
+        f"/api/v1/approvals/{approval['id']}/decision",
+        json={"approved": True, "note": "reviewed"},
+    )
+    assert decision.status_code == 200
+
+    with pytest.raises(proposal_service.ProposalError, match="unresolved proposal"):
+        proposal_service.apply_proposal(first["id"], approval["id"])
+
+    approval_after = client.get(f"/api/v1/approvals/{approval['id']}")
+    assert approval_after.status_code == 200
+    assert approval_after.json()["status"] == "approved"
+
+    proposal_service.reject_proposal(second["id"])
+    applied = proposal_service.apply_proposal(first["id"], approval["id"])
+    assert applied["status"] == "applied"
