@@ -38,6 +38,10 @@ def _authorize_paid_candidate(
         "provider_id": candidate["provider_id"],
         "model": candidate["model"],
         "task_type": task_type,
+        "pricing": {
+            "prompt_per_million_usd": prompt_price,
+            "completion_per_million_usd": completion_price,
+        },
     }
     if not approval_id:
         request = create_approval(
