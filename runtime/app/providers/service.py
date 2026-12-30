@@ -130,8 +130,8 @@ def _public_provider(
         reasons.append("Provider is disabled.")
     if requires_key and not has_key:
         reasons.append("API key is not configured.")
-    if needs_opt_in and not config["paid_opt_in"]:
-        reasons.append("Paid usage opt-in is required for this provider.")
+    # Paid consent is evaluated per model by the router. A provider can be ready
+    # while its paid/unknown models remain unavailable to automatic routing.
     if not config["models"] and not config["default_model"]:
         reasons.append("No model discovered or selected yet.")
     models = list(config["models"])
