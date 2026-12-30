@@ -348,15 +348,19 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
             SELECT pc.path, p.id, p.title, p.status
             FROM proposal_changes pc
             JOIN proposals p ON p.id = pc.proposal_id
-            WHERE pc.proposal_id = ?
+            WHERE pc.proposal_id != ?
               AND p.id != ?
               AND p.project_id = ?
+              AND pc.path IN (
+                  SELECT own.path FROM proposal_changes own
+                  WHERE own.proposal_id = ?
+              )
               AND p.status IN ('pending', 'conflict', 'partially_applied')
               AND pc.status IN ('pending', 'conflict', 'failed')
             ORDER BY pc.path, p.created_at ASC
             LIMIT 50
             """,
-            (proposal_id, proposal_id, project_id),
+            (proposal_id, proposal_id, project_id, proposal_id),
         ).fetchall()
     if competing:
         details = [
