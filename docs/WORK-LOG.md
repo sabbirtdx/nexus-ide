@@ -80,3 +80,20 @@ Copy this section for every new task and fill all fields:
 - **Live verification:** provider/device/account test evidence, or explicitly not tested.
 - **Remaining gaps / risks:**
 - **Next action:**
+
+
+## 2026-12-30 — Master prompt and continuous work-log created
+
+- Added `docs/NEXUS-MASTER-PROMPT.md` as the canonical project handoff and AI-agent operating contract. It records the product vision, architecture, Free/Pro and paid-model approval policy, coordinated-agent requirements, integrations/deployment safety, branch permissions, security rules, current known gaps, task order and definition of done.
+- Added `docs/WORK-LOG.md` as the append-only task history with the current Gemini and Termux incidents plus a required per-task entry template.
+- Updated the README navigation to link both documents.
+- Commits: `fc8ae54e5c4a71af12baec11506217c74958ff78` (master prompt), `6b0052990122a57a5b346cbb3064a4b5c0d38853` (work log), `7f5e662d816c9ca7d328e8c8b73e4b07c6f079ee` (README links). Branch: `feature/capability-completion`.
+- GitHub Actions for the master-prompt commit was cancelled after a newer push; work-log commit CI was queued at last check. Refresh the latest run before claiming CI success. Documentation changes do not resolve the failing Gemini tests below.
+
+## 2026-12-30 — Gemini regression CI failure found
+
+- Latest completed test run for commit `6e50836e50256f15e060c2887e9c6a12d2123db6`: [run #52724257921](https://github.com/sabbirtdx/nexus-ide/actions/runs/52724257921) failed in **Local runtime tests**.
+- Result: **311 passed, 2 failed, 11 skipped**. Frontend typecheck/build, Windows ACL tests and local setup smoke passed; browser E2E and portable bundle were skipped because the runtime job failed.
+- Both failures are in `runtime/tests/test_usage_router_providers.py`: the test's expected-free and expected-not-free model fixtures were inconsistent after the allowlist edit. Specifically, `gemini-2.5-flash` was mistakenly present in the test's negative list, while the selection fixture still used `gemini-3.8-flash`, which is not in the allowlist.
+- This means the Gemini fix is **not verified and must not be called complete**. Correct the regression test to use the same intended supported model IDs, then rerun CI. Do not expand the Free allowlist without current authoritative Google pricing/eligibility verification.
+- CI run for the latest work-log/README commits must also be refreshed. The actual Gemini provider health/generation issue and Termux restart remain unverified.
