@@ -629,3 +629,77 @@ def test_ollama_provider_discovery_and_generation(client: TestClient) -> None:
     )
     assert probe.status_code == 200, probe.text
     assert probe.json()["text"] == "Ollama connection verified."
+
+def test_openai_deepseek_and_groq_provider_adapters(client: TestClient) -> None:
+    provider_keys = {
+        "openai": "sk-openai-provider-test",
+        "deepseek": "sk-deepseek-provider-test",
+        "groq": "gsk-groq-provider-test",
+    }
+    for provider_id, api_key in provider_keys.items():
+        configured = client.put(
+            f"/api/v1/providers/{provider_id}",
+            json={
+                "enabled": True,
+                "default_model": "provider-test-model",
+                "api_key": api_key,
+                "paid_opt_in": True,
+            },
+        )
+        assert configured.status_code == 200, configured.text
+
+        async def handler(request: httpx.Request, expected_key: str = api_key) -> httpx.Response:
+            assert request.headers.get("authorization") == f"Bearer {expected_key}"
+            if request.method == "GET":
+                assert request.url.path.endswith("/models")
+                return httpx.Response(200, json=openai_models_response("provider-test-model"))
+            assert request.url.path.endswith("/chat/completions")
+            return httpx.Response(
+                200,
+                json=openai_chat_response("Hosted provider connection verified.", model="provider-test-model"),
+            )
+
+        set_transport_override(httpx.MockTransport(handler))
+        discovered = client.post(f"/api/v1/providers/{provider_id}/discover")
+        assert discovered.status_code == 200, f"{provider_id}: {discovered.text}"
+        assert discovered.json()["models"][0]["id"] == "provider-test-model"
+
+        probe = client.post(
+            f"/api/v1/providers/{provider_id}/test-chat",
+            json={"model": "provider-test-model"},
+        )
+        assert probe.status_code == 200, f"{provider_id}: {probe.text}"
+        assert probe.json()["text"] == "Hosted provider connection verified."
+
+
+def test_lm_studio_local_provider_adapter(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/lm_studio",
+        json={
+            "enabled": True,
+            "base_url": "http://127.0.0.1:1234/v1",
+            "default_model": "lm-studio-test-model",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("authorization") is None
+        if request.method == "GET":
+            assert request.url.path.endswith("/v1/models")
+            return httpx.Response(200, json=openai_models_response("lm-studio-test-model"))
+        assert request.url.path.endswith("/v1/chat/completions")
+        return httpx.Response(
+            200,
+            json=openai_chat_response("LM Studio connection verified.", model="lm-studio-test-model"),
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/lm_studio/discover")
+    assert discovered.status_code == 200, discovered.text
+    probe = client.post(
+        "/api/v1/providers/lm_studio/test-chat",
+        json={"model": "lm-studio-test-model"},
+    )
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["text"] == "LM Studio connection verified."
