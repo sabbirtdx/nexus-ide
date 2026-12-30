@@ -749,3 +749,42 @@ def test_openrouter_provider_chat_generation(client: TestClient) -> None:
     )
     assert probe.status_code == 200, probe.text
     assert probe.json()["text"] == "OpenRouter chat connection verified."
+
+
+def test_router_error_explains_gemini_free_tier_pricing_gate(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/gemini",
+        json={
+            "enabled": True,
+            "default_model": "gemini-3.8-flash",
+            "api_key": "AIzaSyGeminiRouterDiagnostic",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "models/gemini-3.8-flash",
+                        "displayName": "Gemini 3.8 Flash",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/gemini/discover")
+    assert discovered.status_code == 200, discovered.text
+
+    selection = client.post("/api/v1/router/select", json={"task_type": "chat"})
+    assert selection.status_code == 200, selection.text
+    body = selection.json()
+    assert body["selected"] is None
+    assert "Google Gemini" in body["error"]
+    assert "unverified pricing" in body["error"]
+    assert "paid usage opt-in" in body["error"]
