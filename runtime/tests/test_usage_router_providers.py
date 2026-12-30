@@ -703,3 +703,49 @@ def test_lm_studio_local_provider_adapter(client: TestClient) -> None:
     )
     assert probe.status_code == 200, probe.text
     assert probe.json()["text"] == "LM Studio connection verified."
+
+def test_openrouter_provider_chat_generation(client: TestClient) -> None:
+    api_key = "sk-or-provider-test-secret"
+    configured = client.put(
+        "/api/v1/providers/openrouter",
+        json={
+            "enabled": True,
+            "default_model": "vendor/free-chat-model",
+            "api_key": api_key,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("authorization") == f"Bearer {api_key}"
+        assert request.headers.get("http-referer") == "http://127.0.0.1:5173"
+        assert request.headers.get("x-title") == "NEXUS IDE"
+        if request.method == "GET":
+            assert request.url.path.endswith("/models")
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "vendor/free-chat-model",
+                            "name": "Free chat model",
+                            "pricing": {"prompt": "0", "completion": "0"},
+                        }
+                    ]
+                },
+            )
+        assert request.url.path.endswith("/chat/completions")
+        return httpx.Response(
+            200,
+            json=openai_chat_response("OpenRouter chat connection verified.", model="vendor/free-chat-model"),
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    discovered = client.post("/api/v1/providers/openrouter/discover")
+    assert discovered.status_code == 200, discovered.text
+    probe = client.post(
+        "/api/v1/providers/openrouter/test-chat",
+        json={"model": "vendor/free-chat-model"},
+    )
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["text"] == "OpenRouter chat connection verified."
