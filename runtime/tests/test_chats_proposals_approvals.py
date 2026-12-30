@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
@@ -297,3 +298,19 @@ def test_partial_proposal_retry_skips_files_already_applied(client: TestClient, 
     assert second_result["status"] == "applied"
     assert calls.count("one.txt") == 1
     assert calls.count("two.txt") == 2
+
+
+def test_proposal_rejects_duplicate_normalized_paths(client: TestClient) -> None:
+    project = create_project(client, "Duplicate proposal paths")
+
+    with pytest.raises(proposal_service.ProposalError, match="Duplicate path"):
+        proposal_service.create_proposal(
+            project["id"],
+            "Ambiguous duplicate changes",
+            [
+                {"path": "src/App.tsx", "content": "first version"},
+                {"path": "src/./App.tsx", "content": "second version"},
+            ],
+        )
+
+    assert client.get("/api/v1/proposals", params={"project_id": project["id"]}).json() == []
