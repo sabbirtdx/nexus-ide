@@ -6,12 +6,47 @@ import time
 from typing import Any, AsyncIterator
 
 from app.core.settings import get_setting
+from app.approvals.service import ApprovalError, consume_approval, create_approval
 from app.providers.base import ChatMessage
 from app.providers.errors import ProviderError
 from app.providers.http import build_http_client
 from app.providers.service import build_adapter, mark_call_result
 from app.router.service import select_model
 from app.usage.service import check_budget, record_usage
+
+
+def _authorize_paid_candidate(
+    candidate: dict[str, Any],
+    *,
+    approval_id: str | None,
+    subject_id: str | None,
+    task_type: str,
+) -> None:
+    """Require a one-use approval bound to this exact provider/model and task."""
+    if candidate.get("classification") != "paid":
+        return
+    if not subject_id:
+        raise ProviderError("paid_approval_required", "Paid model use requires an approval subject.")
+    payload = {
+        "provider_id": candidate["provider_id"],
+        "model": candidate["model"],
+        "task_type": task_type,
+    }
+    if not approval_id:
+        request = create_approval(
+            "paid_usage",
+            subject_id,
+            payload=payload,
+            reason=f"Paid model requested: {candidate.get('provider_name', candidate['provider_id'])} / {candidate['model']}",
+        )
+        raise ProviderError(
+            "paid_approval_required",
+            f"Paid model use is paused. Review and approve request {request['id']} in Approvals, then retry this exact task.",
+        )
+    try:
+        consume_approval(approval_id, "paid_usage", subject_id, payload)
+    except ApprovalError as exc:
+        raise ProviderError("paid_approval_required", str(exc)) from exc
 
 
 def _ordered_candidates(
@@ -54,6 +89,7 @@ async def complete_with_router(
     kind: str = "chat",
     reference_id: str | None = None,
     mode: str = "pro",
+    approval_id: str | None = None,
 ) -> dict[str, Any]:
     if get_setting("system.global_stop", False):
         raise ProviderError(
@@ -90,6 +126,7 @@ async def complete_with_router(
             budget = check_budget(project_id, task_id)
             if not budget["allowed"]:
                 raise ProviderError("budget", budget["reason"])
+        _authorize_paid_candidate(candidate, approval_id=approval_id, subject_id=reference_id or task_id or project_id, task_type=task_type)
         adapter = build_adapter(candidate["provider_id"])
         started = time.monotonic()
         try:
@@ -149,6 +186,7 @@ async def stream_with_router(
     kind: str = "chat",
     reference_id: str | None = None,
     mode: str = "pro",
+    approval_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     if get_setting("system.global_stop", False):
         yield {
@@ -200,6 +238,11 @@ async def stream_with_router(
                 "provider_name": candidate.get("provider_name", candidate["provider_id"]),
                 "model": candidate["model"],
             }
+        try:
+            _authorize_paid_candidate(candidate, approval_id=approval_id, subject_id=reference_id or project_id, task_type=task_type)
+        except ProviderError as exc:
+            yield {"type": "error", "code": exc.code, "message": exc.message}
+            return
         adapter = build_adapter(candidate["provider_id"])
         yield {
             "type": "meta",
