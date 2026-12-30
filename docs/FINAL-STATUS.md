@@ -2,7 +2,7 @@
 
 Evidence captured on `local-foundation` (2026-12-25–29) and merged into the default `main` branch via PR #1 on 2026-12-29. Every claim below is backed by reproducible tests or an explicit "not tested" note. The release-gate classification matrix is in `docs/RC-READINESS.md`.
 
-> **Post-CI changes (2026-12-30):** Free-first per-model routing, OpenRouter pricing validation, Gemini API-key header transport and error diagnostics, provider settings UI fixes, and regression tests have since been committed directly to `main`. The latest successful CI evidence listed below predates those commits. GitHub Actions has not reported a run for the post-CI commits yet, so those changes remain **Not Tested in CI** until the workflow runs or the test commands are executed locally.
+> **Post-CI changes (2026-12-30):** Free-first per-model routing, OpenRouter pricing validation, Gemini API-key header transport and error diagnostics, provider settings UI fixes, and regression tests have since been committed directly to `main`. The latest successful CI evidence listed below predates those commits. GitHub Actions has not reported a run for the post-CI commits yet, so those changes remain **Not Tested in CI** until the workflow runs or the test commands are executed locally. The workflow now supports manual dispatch: open **Actions → NEXUS IDE CI → Run workflow**, select `main`, and start it to verify the current commit.
 
 ## Evidence summary (latest GitHub Actions run #511, 2026-12-29)
 
