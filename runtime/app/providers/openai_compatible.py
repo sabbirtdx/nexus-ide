@@ -79,9 +79,11 @@ class OpenAICompatibleAdapter(BaseAdapter):
                         raise ValueError("Model pricing must include both prompt and completion values.")
                     prompt_price = float(raw_prompt)
                     completion_price = float(raw_completion)
+                    listed_prices = [float(value) for value in raw_pricing.values()]
                     pricing = {
                         "prompt_per_million_usd": round(prompt_price * 1_000_000, 6),
                         "completion_per_million_usd": round(completion_price * 1_000_000, 6),
+                        "all_listed_prices_zero": all(value == 0 for value in listed_prices),
                     }
                     if prompt_price > 0 or completion_price > 0:
                         explicit.append("paid")
