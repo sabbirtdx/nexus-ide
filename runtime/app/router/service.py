@@ -121,7 +121,7 @@ def _has_verified_zero_cost_pricing(model: dict[str, Any]) -> bool:
             return False
         if value != 0:
             return False
-    return True
+    return pricing.get("all_listed_prices_zero") is True
 
 
 def _candidate_requires_paid_opt_in(
