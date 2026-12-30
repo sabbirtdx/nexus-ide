@@ -33,16 +33,41 @@ enabled explicitly (see `docs/REMOTE-ACCESS.md`).
 ## Provider catalog
 
 Provider IDs, default classification, default endpoint, key requirement, and
-paid/fee opt-in:
+model-level billing policy:
 
-| ID | Classification | Default endpoint | API key | Fee opt-in |
+| ID | Classification | Default endpoint | API key | Automatic routing |
 |---|---|---|---|---|
-| `ollama` | local | `http://127.0.0.1:11434` | no | no |
-| `lm_studio` | local | `http://127.0.0.1:1234/v1` | no | no |
-| `openai_compatible` | custom/local/unknown | configurable | yes for non-loopback HTTPS endpoints | yes for non-local or custom unknown endpoints |
-| `openrouter`, `groq` | free_tier | fixed hosted endpoints | yes | yes |
-| `openai`, `anthropic`, `deepseek` | paid | fixed hosted endpoints | yes | yes |
-| `gemini` | free_tier | fixed hosted endpoints | yes | yes |
+| `ollama` | local | `http://127.0.0.1:11434` | no | eligible when enabled |
+| `lm_studio` | local | `http://127.0.0.1:1234/v1` | no | eligible when enabled |
+| `openai_compatible` | custom/local/unknown | configurable | yes for non-loopback HTTPS endpoints | local endpoints eligible; remote unknown models require paid opt-in and manual selection |
+| `openrouter` | free_tier | fixed hosted endpoint | yes | only models with complete, verified $0 input/output and all listed prices |
+| `groq` | free_tier | fixed hosted endpoint | yes | not eligible automatically until per-model pricing can be verified |
+| `gemini` | free_tier | fixed hosted endpoint | yes | not eligible automatically until project/model billing eligibility can be verified |
+| `openai`, `anthropic`, `deepseek` | paid | fixed hosted endpoints | yes | never selected automatically |
+
+Paid or unverified models require the provider paid-usage opt-in **and** explicit
+manual provider/model selection. Automatic routing remains free-first even when
+paid opt-in is enabled. Unknown, missing, negative, or dynamic prices are never
+treated as free. OpenRouter pricing is read from its model catalog; a model is
+marked verified-free only when prompt and completion are explicitly zero and
+every listed price field is also zero.
+
+A provider's `/test` endpoint verifies credentials and model-list access; it
+does not prove that text generation is permitted. A real chat request is the
+generation test. In particular, Google Gemini may return a model list while
+generation is denied because the project is not eligible for the Gemini API
+Free Tier. NEXUS reports that condition and does not enable billing or fall
+back to a paid model automatically. Check project tier and quotas in Google AI
+Studio before using Gemini.
+
+**OpenCode free models are not a direct third-party API provider.** OpenCode
+documents that its free models are intended for use inside OpenCode's own
+clients; direct third-party API requests can be rejected with
+`403 FreeTierError`. NEXUS must not advertise those as free API models. A
+future local OpenCode integration would need to run the OpenCode CLI through
+its supported agent protocol (ACP); that integration is not implemented yet.
+See [OpenCode provider docs](https://opencode.ai/docs/providers) and the
+[maintainer explanation of the FreeTierError](https://github.com/anomalyco/opencode/issues/56702).
 
 Built-in hosted providers use their fixed base URL; changing it is rejected.
 For a custom endpoint, configure `openai_compatible` with the actual base URL.
