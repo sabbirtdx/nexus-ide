@@ -53,6 +53,28 @@ def infer_capabilities(model_id: str, explicit: Iterable[str] = ()) -> list[str]
     return sorted(capabilities)
 
 
+# Explicit Gemini Developer API models whose standard text input/output are listed
+# as free of charge on Google's Free Tier pricing table. Unknown, preview, image,
+# audio, and newly added models stay unclassified until their pricing is verified.
+GEMINI_FREE_TIER_MODEL_IDS = frozenset({
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemma-4-31b-it",
+    "gemma-4-26b-a4b-it",
+})
+
+
+def gemini_free_tier_pricing(model_id: str) -> dict[str, float] | None:
+    """Return zero pricing only for explicitly verified Gemini free-tier models."""
+    normalized = model_id.removeprefix("models/").casefold()
+    if normalized not in GEMINI_FREE_TIER_MODEL_IDS:
+        return None
+    return {"prompt_per_million_usd": 0.0, "completion_per_million_usd": 0.0}
+
+
 def model_record(
     model_id: str,
     *,
