@@ -60,6 +60,13 @@ Free Tier. NEXUS reports that condition and does not enable billing or fall
 back to a paid model automatically. Check project tier and quotas in Google AI
 Studio before using Gemini.
 
+For an explicit generation probe, call
+`POST /api/v1/providers/{provider_id}/test-chat` with a discovered `model`
+and an optional short `message`. This makes a real model request and records
+its token usage; it can consume free quota or incur charges. The UI asks for
+confirmation first. Paid or unverified models still require paid opt-in and
+manual model selection, and automatic routing remains free-first.
+
 **OpenCode free models are not a direct third-party API provider.** OpenCode
 documents that its free models are intended for use inside OpenCode's own
 clients; direct third-party API requests can be rejected with
