@@ -50,7 +50,10 @@ manual provider/model selection. Automatic routing remains free-first even when
 paid opt-in is enabled. Unknown, missing, negative, or dynamic prices are never
 treated as free. OpenRouter pricing is read from its model catalog; a model is
 marked verified-free only when prompt and completion are explicitly zero and
-every listed price field is also zero.
+every listed price field is also zero. After upgrading NEXUS, run
+`POST /api/v1/providers/openrouter/discover` again: cached model records from
+older versions do not contain the complete pricing proof and remain
+unverified until refreshed.
 
 A provider's `/test` endpoint verifies credentials and model-list access; it
 does not prove that text generation is permitted. A real chat request is the
