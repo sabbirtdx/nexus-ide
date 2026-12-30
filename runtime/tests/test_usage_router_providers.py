@@ -429,6 +429,14 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
     assert tested.json()["ok"] is True
     assert tested.json()["model_count"] == 1
 
+    chat_probe = client.post(
+        "/api/v1/providers/gemini/test-chat",
+        json={"model": "gemini-3.8-flash", "message": "Reply with a short confirmation."},
+    )
+    assert chat_probe.status_code == 200, chat_probe.text
+    assert chat_probe.json()["ok"] is True
+    assert chat_probe.json()["text"] == "Gemini response verified."
+
     chat = client.post("/api/v1/chats", json={"title": "Gemini header test"})
     assert chat.status_code == 201, chat.text
     sent = client.post(
