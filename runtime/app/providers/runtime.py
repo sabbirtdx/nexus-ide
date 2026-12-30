@@ -23,7 +23,14 @@ def _authorize_paid_candidate(
     task_type: str,
 ) -> None:
     """Require a one-use approval bound to this exact provider/model and task."""
-    if candidate.get("classification") != "paid":
+    pricing = candidate.get("pricing") if isinstance(candidate.get("pricing"), dict) else {}
+    prompt_price = pricing.get("prompt_per_million_usd")
+    completion_price = pricing.get("completion_per_million_usd")
+    has_positive_price = any(
+        isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        for value in (prompt_price, completion_price)
+    )
+    if candidate.get("classification") != "paid" and not has_positive_price:
         return
     if not subject_id:
         raise ProviderError("paid_approval_required", "Paid model use requires an approval subject.")
