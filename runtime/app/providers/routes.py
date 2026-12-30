@@ -7,7 +7,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.providers.errors import ProviderError
-from app.providers.schemas import ProviderUpdate
+from app.providers.schemas import ProviderChatTest, ProviderUpdate
+from app.providers.runtime import complete_with_router
 from app.providers.service import (
     ProviderConfigError,
     configure_provider,
@@ -45,6 +46,35 @@ async def update_provider_config(provider_id: str, payload: ProviderUpdate) -> d
 async def test_provider_connection(provider_id: str) -> dict[str, Any]:
     try:
         return await test_provider(provider_id)
+    except ProviderConfigError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=exc.message) from exc
+
+
+@router.post("/{provider_id}/test-chat")
+async def test_provider_chat(provider_id: str, payload: ProviderChatTest) -> dict[str, Any]:
+    try:
+        provider = get_provider(provider_id)
+        known_models = {item.get("id") for item in provider["config"]["models"] if isinstance(item, dict)}
+        if payload.model not in known_models and payload.model != provider["config"]["default_model"]:
+            raise HTTPException(status_code=400, detail="Select a discovered model or save it as the provider default first.")
+        result = await complete_with_router(
+            [{"role": "user", "content": payload.message}],
+            task_type="chat",
+            manual_provider=provider_id,
+            manual_model=payload.model,
+            kind="provider_test",
+            reference_id=provider_id,
+        )
+        return {
+            "ok": True,
+            "provider_id": result["provider_id"],
+            "model": result["model"],
+            "text": result["text"],
+            "latency_ms": result["latency_ms"],
+            "usage": result["usage"],
+        }
     except ProviderConfigError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ProviderError as exc:
