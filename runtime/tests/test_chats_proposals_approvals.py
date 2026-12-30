@@ -370,3 +370,32 @@ def test_proposal_apply_blocks_unresolved_cross_proposal_conflict_before_consumi
     proposal_service.reject_proposal(second["id"])
     applied = proposal_service.apply_proposal(first["id"], approval["id"])
     assert applied["status"] == "applied"
+
+
+def test_stale_proposal_does_not_consume_approval(client: TestClient) -> None:
+    project = create_project(client, "Stale proposal approval")
+    project_id = project["id"]
+    write_workspace_text_file(project_id, "src/App.tsx", "original", None, create_parents=True)
+    proposal = proposal_service.create_proposal(
+        project_id, "Update app", [{"path": "src/App.tsx", "content": "proposed"}]
+    )
+    write_workspace_text_file(
+        project_id, "src/App.tsx", "changed after proposal", None, create_parents=False
+    )
+
+    approval = client.post(
+        "/api/v1/approvals",
+        json={"kind": "proposal_apply", "subject_id": proposal["id"], "payload": {}},
+    ).json()
+    decision = client.post(
+        f"/api/v1/approvals/{approval['id']}/decision",
+        json={"approved": True, "note": "reviewed before file changed"},
+    )
+    assert decision.status_code == 200
+
+    result = proposal_service.apply_proposal(proposal["id"], approval["id"])
+    assert result["status"] == "conflict"
+    assert result["apply_error"]
+    approval_after = client.get(f"/api/v1/approvals/{approval['id']}")
+    assert approval_after.status_code == 200
+    assert approval_after.json()["status"] == "approved"
