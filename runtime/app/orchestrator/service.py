@@ -385,6 +385,11 @@ async def _execute_run(run_id: str) -> None:
                         "title": dep["title"],
                         "status": dep["status"],
                         "summary": dep["result"].get("summary", ""),
+                        "findings": dep["result"].get("findings", []),
+                        "assumptions": dep["result"].get("assumptions", []),
+                        "verification": dep["result"].get("verification", []),
+                        "proposed_paths": dep["result"].get("proposed_paths", []),
+                        "proposal_id": dep["result"].get("proposal_id"),
                     }
                     for dep in dependencies
                 ]
@@ -484,6 +489,7 @@ async def _execute_run(run_id: str) -> None:
                     "verdict": output.get("verdict", "not_applicable"),
                     "parsed": output.get("parsed", False),
                     "files_count": len(files),
+                    "proposed_paths": proposal_info.get("paths", []) if proposal_info else [],
                     "proposal_id": proposal_info["id"] if proposal_info else None,
                     "proposal_error": proposal_error,
                     "usage": output.get("usage", {}),
