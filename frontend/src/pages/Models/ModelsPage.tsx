@@ -41,7 +41,13 @@ const CLASSIFICATION_HELP: Record<string, string> = {
   unknown: 'Billing classification is unknown. Treated as paid-risk and requires explicit opt-in.',
 }
 
-function modelPricingLabel(model: ProviderRecord['config']['models'][number]): string {
+function modelPricingLabel(
+  provider: ProviderRecord,
+  model: ProviderRecord['config']['models'][number],
+): string {
+  if (provider.classification === 'local') return 'LOCAL · NO API BILLING'
+  if (provider.classification === 'paid') return 'PAID PROVIDER'
+  if (provider.classification === 'free') return 'FREE PROVIDER'
   const pricing = model.pricing
   if (!pricing) return 'PRICING UNVERIFIED'
   if (
@@ -506,7 +512,7 @@ export default function ModelsPage() {
                           {models.map(model => (
                             <span className="chip" key={model.id} title={(model.capabilities ?? []).join(', ')}>
                               <strong className="mono">{model.id}</strong>
-                              <em>{modelPricingLabel(model)}</em>
+                              <em>{modelPricingLabel(provider, model)}</em>
                               {(model.capabilities ?? []).length > 0 && <em>{(model.capabilities ?? []).join(' · ')}</em>}
                               {typeof model.context_window === 'number' && <em>{model.context_window.toLocaleString()} ctx</em>}
                             </span>
