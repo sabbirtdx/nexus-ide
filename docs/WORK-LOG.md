@@ -97,3 +97,13 @@ Copy this section for every new task and fill all fields:
 - Both failures are in `runtime/tests/test_usage_router_providers.py`: the test's expected-free and expected-not-free model fixtures were inconsistent after the allowlist edit. Specifically, `gemini-2.5-flash` was mistakenly present in the test's negative list, while the selection fixture still used `gemini-3.8-flash`, which is not in the allowlist.
 - This means the Gemini fix is **not verified and must not be called complete**. Correct the regression test to use the same intended supported model IDs, then rerun CI. Do not expand the Free allowlist without current authoritative Google pricing/eligibility verification.
 - CI run for the latest work-log/README commits must also be refreshed. The actual Gemini provider health/generation issue and Termux restart remain unverified.
+
+
+## 2026-12-30 — Chat and provider full-scan started; Gemini router regression corrected
+
+- Audited the chat API routes, chat persistence/streaming service, frontend chat composer/SSE client, provider configuration service, Gemini adapter, provider model metadata, router policy, and routed invocation/fallback logic.
+- Confirmed chat uses `POST /api/v1/chats/{id}/messages/stream`; the UI consumes SSE events and reloads persisted messages after completion. This is source-level confirmation, not a live end-to-end provider test.
+- Found two inconsistent Gemini regression-test fixtures: `gemini-2.5-flash` was simultaneously listed as verified-free and expected-not-free; the positive routing fixture used `gemini-3.8-flash`, which is not in the explicit verified-free allowlist. Updated the tests to use the verified allowlist model `gemini-2.5-flash` consistently and removed the contradictory negative assertion.
+- Commit: `128448205fab8f1b03a83c8d8b97db4663682968` on `feature/capability-completion`.
+- Next verification: wait for GitHub Actions on this commit. Then continue with a focused mocked Gemini stream/chat integration test and review UI error visibility and router selection. Real Gemini generation still requires testing against the user's configured API key/runtime; do not claim it is fixed from mocked CI alone.
+- Provider connection status is a discovery/list-models health check, not proof that a generation request succeeds. The audit will explicitly test both connection and actual chat completion.
