@@ -360,10 +360,34 @@ def select_model(
     selected = candidates[0] if candidates else None
     error = ""
     if selected is None:
-        if not any(provider["config"]["enabled"] for provider in providers):
+        enabled = [provider for provider in providers if provider["config"]["enabled"]]
+        if not enabled:
             error = "No provider is enabled. Configure a local model (Ollama / LM Studio) or an approved hosted provider first."
         else:
-            error = "No eligible model matched the routing policy, provider readiness, or capability requirements."
+            details: list[str] = []
+            for provider in enabled:
+                provider_id = provider["id"]
+                provider_name = provider["name"]
+                provider_models = provider["config"].get("models") or []
+                provider_rejections = [
+                    item["reason"]
+                    for item in rejected
+                    if item["provider_id"] == provider_id and item.get("reason")
+                ]
+                if not provider_models:
+                    if provider["config"].get("default_model"):
+                        details.append(f"{provider_name}: the default model has not been discovered; refresh model discovery.")
+                    else:
+                        details.append(f"{provider_name}: no models discovered; connect the provider and discover models.")
+                elif provider_rejections:
+                    counts: dict[str, int] = {}
+                    for reason in provider_rejections:
+                        counts[reason] = counts.get(reason, 0) + 1
+                    reason = max(counts, key=counts.get)
+                    details.append(f"{provider_name}: {reason}")
+            error = "No eligible model matched the routing policy or capability requirements."
+            if details:
+                error += " " + " ".join(details[:4])
     return {
         "selected": selected,
         "candidates": candidates[:12],
