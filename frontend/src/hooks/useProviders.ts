@@ -6,6 +6,11 @@ export type ProviderModel = {
   name?: string
   capabilities?: string[]
   context_window?: number | null
+  pricing?: {
+    prompt_per_million_usd?: number
+    completion_per_million_usd?: number
+    all_listed_prices_zero?: boolean
+  } | null
   [key: string]: unknown
 }
 
