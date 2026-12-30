@@ -69,13 +69,15 @@ function modelPricingLabel(provider: ProviderRecord, model: ProviderModel): stri
   if (provider.classification === 'free') return 'FREE'
   const pricing = model.pricing
   if (
-    pricing?.prompt_per_million_usd === 0 &&
+    pricing &&
+    pricing.prompt_per_million_usd === 0 &&
     pricing.completion_per_million_usd === 0 &&
     pricing.all_listed_prices_zero === true
   ) return 'VERIFIED FREE'
   if (
-    (typeof pricing?.prompt_per_million_usd === 'number' && pricing.prompt_per_million_usd > 0) ||
-    (typeof pricing?.completion_per_million_usd === 'number' && pricing.completion_per_million_usd > 0)
+    pricing &&
+    ((typeof pricing.prompt_per_million_usd === 'number' && pricing.prompt_per_million_usd > 0) ||
+      (typeof pricing.completion_per_million_usd === 'number' && pricing.completion_per_million_usd > 0))
   ) return 'PAID'
   return 'UNVERIFIED PRICE'
 }
