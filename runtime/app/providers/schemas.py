@@ -13,3 +13,12 @@ class ProviderUpdate(BaseModel):
     clear_api_key: bool | None = None
     paid_opt_in: bool | None = None
     priority: int | None = Field(default=None, ge=1, le=1000)
+
+class ProviderChatTest(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+    message: str = Field(
+        default="Reply with exactly: NEXUS provider test OK.",
+        min_length=1,
+        max_length=500,
+    )
+
