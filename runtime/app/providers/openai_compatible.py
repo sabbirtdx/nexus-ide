@@ -77,6 +77,11 @@ class OpenAICompatibleAdapter(BaseAdapter):
                         or raw_completion is None
                     ):
                         raise ValueError("Model pricing must include both prompt and completion values.")
+                    if any(
+                        isinstance(value, bool) or value is None
+                        for value in raw_pricing.values()
+                    ):
+                        raise ValueError("Every published model price must be numeric.")
                     prompt_price = float(raw_prompt)
                     completion_price = float(raw_completion)
                     listed_prices = [float(value) for value in raw_pricing.values()]
