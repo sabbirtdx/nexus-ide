@@ -132,7 +132,7 @@ export default function AgentsPage() {
 
       <Section
         title="Agent run history"
-        description="Completed agent executions persisted locally, including mocked or live provider runs. Output is redacted before saving."
+        description="All persisted agent executions, including completed, failed, and cancelled runs from mocked or live providers. Output is redacted before saving."
         actions={
           <div className="row-actions">
             <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} allowAll label="" />
