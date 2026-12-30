@@ -314,3 +314,27 @@ def test_proposal_rejects_duplicate_normalized_paths(client: TestClient) -> None
         )
 
     assert client.get("/api/v1/proposals", params={"project_id": project["id"]}).json() == []
+
+
+def test_proposal_preview_reports_competing_proposals_for_same_file(client: TestClient) -> None:
+    project = create_project(client, "Cross proposal conflict")
+    first = proposal_service.create_proposal(
+        project["id"],
+        "Frontend update",
+        [{"path": "src/App.tsx", "content": "export default function App() { return null; }"}],
+    )
+    second = proposal_service.create_proposal(
+        project["id"],
+        "Integration update",
+        [{"path": "src/App.tsx", "content": "export default function App() { return <main />; }"}],
+    )
+
+    preview = proposal_service.preview_proposal(first["id"])
+    assert preview["files"][0]["proposal_conflicts"] == [
+        {
+            "proposal_id": second["id"],
+            "title": "Integration update",
+            "status": "pending",
+        }
+    ]
+    assert preview["has_conflicts"] is False
