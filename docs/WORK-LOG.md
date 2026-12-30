@@ -1,0 +1,82 @@
+# NEXUS IDE — Continuous Work Log
+
+This is the append-only operational history for implementation work. Every task must add a dated entry. Do not erase older entries or rewrite a failed attempt as success. Keep status labels precise.
+
+## Current project snapshot — 2026-12-30
+
+- Repository: `sabbirtdx/nexus-ide`
+- Active branch: `feature/capability-completion`
+- Branch HEAD at snapshot: `6e50836e50256f15e060c2887e9c6a12d2123db6`
+- Product: local-first React/Vite + FastAPI + SQLite AI development environment.
+- Owner-approved scope: continue implementation and push to this feature branch. No merge to main, production deployment, database migration, destructive action or release without separate approval.
+- Master operating instructions: `docs/NEXUS-MASTER-PROMPT.md`.
+
+## 2026-12-30 — Gemini Free Mode routing incident
+
+**User-visible symptom:** Chat returned: `No eligible model matched the routing policy, provider readiness, or capability requirements.`
+
+**Local diagnostic supplied by owner:**
+- Gemini provider `enabled: True`.
+- `last_test_status: error`.
+- 57 models discovered.
+- `default_model` empty.
+- `paid_opt_in: True`.
+- Model pricing metadata displayed as `None`.
+- Router selection with `{"task_type":"general","mode":"free"}` selected no model.
+- Gemini models were rejected with `Free mode requires verified zero-cost pricing for this model.`
+
+**Changes pushed to `feature/capability-completion`:**
+- Commit `edf27090b4241eeedfe86192cd05ef2772a957d5`: updated Gemini free-model ID classification in `runtime/app/providers/models.py`.
+- Commit `6e50836e50256f15e060c2887e9c6a12d2123db6`: updated regression coverage in `runtime/tests/test_usage_router_providers.py`.
+
+**Verification status at time of writing:**
+- GitHub Actions run `52724231041` for the first commit was `in_progress`.
+- GitHub Actions run `52724257921` for the test commit was `pending`.
+- These results must be refreshed before claiming CI success.
+- The owner has not yet confirmed pulling these commits or a successful real Gemini chat request after the changes.
+- Provider health remains unresolved because local status was `error`. Pricing allowlist membership must be checked against current authoritative provider pricing/terms; do not widen the list based on assumptions.
+
+**Next actions:**
+1. Refresh CI for both commits; inspect failures if any.
+2. Re-audit Gemini adapter, provider service/test status persistence, model metadata and router eligibility.
+3. Verify the actual Gemini model IDs and free-tier pricing/conditions from current official Google documentation.
+4. Test connection, list models and a minimal generate-content request independently; sanitize errors and never print API key.
+5. Verify router selects a verified-free model in Free mode and blocks paid/unknown models.
+6. Update this log with exact results and a new commit if code changes.
+
+## 2026-12-30 — Termux restart and port 5173 issue
+
+**Observed:**
+- `bash scripts/start-local.sh` reported: `127.0.0.1:5173 is already in use; no service was started.`
+- `ps -A | grep -E 'vite|uvicorn|start-local'` returned no output.
+- `ss` was not installed; Termux suggested `pkg install iproute2`.
+- No confirmed PID or process owner has been collected yet.
+- Earlier, the owner installed Termux package updates and Python runtime dev dependencies.
+- `python -m pytest tests/test_preview_cgroup.py -v`: **12 passed, 1 skipped**. The skipped opt-in test requires a delegated disposable cgroup; Android cgroup controller files were permission denied/unavailable. This does not prove live preview cgroup enforcement on Termux.
+- `libc.so` was found and `linkat` was available.
+
+**Current status:** Restart is not verified. Do not advise `pkill -f node`, `killall`, or broad process termination. Inspect startup/stop scripts and use PID/process identity plus port ownership. If Termux lacks tools, install `iproute2` or `lsof`, then identify the exact listener before stopping it.
+
+**Next actions:**
+1. Read `scripts/start-local.sh`, `scripts/stop-local.sh` and related PID/log helpers.
+2. Diagnose whether port check is a stale PID, IPv6/IPv4 listener, permission-hidden process, or unrelated service.
+3. Improve safe stop/restart and actionable diagnostics with regression tests.
+4. Verify on the owner's Termux after a fresh pull; record actual output and local URLs.
+
+## Ongoing task-entry template
+
+Copy this section for every new task and fill all fields:
+
+### YYYY-MM-DD — [Task title]
+
+- **Request / symptom:**
+- **Read-only audit:** files, routes, tests, recent commits inspected.
+- **Plan / acceptance criteria:**
+- **Implementation:** files changed and behaviour changed.
+- **Security / compatibility review:**
+- **Tests run:** exact commands and pass/fail/skip counts.
+- **CI:** run URL, final status and relevant jobs.
+- **Commit(s):** SHA and message; branch.
+- **Live verification:** provider/device/account test evidence, or explicitly not tested.
+- **Remaining gaps / risks:**
+- **Next action:**
