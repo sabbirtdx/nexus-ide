@@ -370,7 +370,7 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
         "/api/v1/providers/gemini",
         json={
             "enabled": True,
-            "default_model": "gemini-2.5-flash",
+            "default_model": "gemini-3.8-flash",
             "api_key": api_key,
             "paid_opt_in": True,
         },
@@ -387,7 +387,7 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
                 json={
                     "models": [
                         {
-                            "name": "models/gemini-2.5-flash",
+                            "name": "models/gemini-3.8-flash",
                             "displayName": "Gemini 2.5 Flash",
                             "inputTokenLimit": 1000000,
                             "supportedGenerationMethods": ["generateContent"],
@@ -429,7 +429,7 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
         json={
             "content": "Reply with a short confirmation.",
             "provider_id": "gemini",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
         },
     )
     assert sent.status_code == 200, sent.text
@@ -442,9 +442,52 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
         json={
             "content": "Stream a short confirmation.",
             "provider_id": "gemini",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
         },
     )
     assert streamed.status_code == 200, streamed.text
     assert "Gemini stream verified." in streamed.text
+
+def test_gemini_free_tier_denial_is_clear_and_never_falls_back_to_paid(
+    client: TestClient,
+) -> None:
+    configured = client.put(
+        "/api/v1/providers/gemini",
+        json={
+            "enabled": True,
+            "default_model": "gemini-3.8-flash",
+            "api_key": "AIzaSyGeminiFreeTierDenied",
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("x-goog-api-key") == "AIzaSyGeminiFreeTierDenied"
+        assert request.url.params.get("key") is None
+        return httpx.Response(
+            403,
+            json={
+                "error": {
+                    "code": 403,
+                    "message": "The Gemini API free tier is not available for this project. Set up billing.",
+                    "status": "PERMISSION_DENIED",
+                }
+            },
+        )
+
+    set_transport_override(httpx.MockTransport(handler))
+    chat = client.post("/api/v1/chats", json={"title": "Gemini free-tier denial"})
+    sent = client.post(
+        f"/api/v1/chats/{chat.json()['id']}/messages",
+        json={
+            "content": "Test free-tier eligibility.",
+            "provider_id": "gemini",
+            "model": "gemini-3.8-flash",
+        },
+    )
+    assert sent.status_code == 502
+    assert "not eligible for Gemini API Free Tier" in sent.json()["detail"]
+    assert "will not enable billing" in sent.json()["detail"]
+    assert "AIzaSyGeminiFreeTierDenied" not in sent.text
 
