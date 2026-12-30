@@ -543,7 +543,6 @@ def test_gemini_model_discovery_marks_only_verified_free_tier_models() -> None:
 
     for model_id in (
         "gemini-3.1-pro-preview",
-        "gemini-2.5-flash",
         "gemini-4-argon",
         "gemini-3-pro-image",
         "gemini-omni-1.1-flash",
@@ -567,7 +566,7 @@ def test_gemini_free_tier_model_is_eligible_without_paid_opt_in() -> None:
             "last_test_status": "connected",
             "last_latency_ms": 703,
             "priority": 100,
-            "default_model": "gemini-3.8-flash",
+            "default_model": "gemini-2.5-flash",
         },
     }
     model = model_record(
@@ -590,4 +589,4 @@ def test_gemini_free_tier_model_is_eligible_without_paid_opt_in() -> None:
     )
     assert selected is not None, reason
     assert selected["provider_id"] == "gemini"
-    assert selected["model"] == "gemini-3.8-flash"
+    assert selected["model"] == "gemini-2.5-flash"
