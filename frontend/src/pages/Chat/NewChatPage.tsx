@@ -60,7 +60,11 @@ const QUICK_PROMPTS = [
 ]
 
 function manualChoices(providers: ProviderRecord[]): ProviderRecord[] {
-  return providers.filter(provider => provider.config.enabled && provider.config.models.length > 0)
+  return providers.filter(
+    provider =>
+      provider.config.enabled &&
+      (provider.config.models.length > 0 || Boolean(provider.config.default_model.trim())),
+  )
 }
 
 function modelPricingLabel(provider: ProviderRecord, model: ProviderModel): string {
