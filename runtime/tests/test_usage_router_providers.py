@@ -417,5 +417,5 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
         },
     )
     assert sent.status_code == 200, sent.text
-    assert sent.json()["assistant"]["content"] == "Gemini response verified."
+    assert sent.json()["assistant_message"]["content"] == "Gemini response verified."
 
