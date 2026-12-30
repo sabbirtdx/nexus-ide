@@ -153,7 +153,7 @@ def evaluate_candidate(
         return None, "Provider credentials are missing."
     needs_paid_opt_in = _candidate_requires_paid_opt_in(provider, model)
     if needs_paid_opt_in and not config["paid_opt_in"]:
-        return None, "This model has paid or unverified pricing; provider paid-usage opt-in is required."
+        return None, "This model has paid or unverified pricing; provider paid usage opt-in is required."
     if needs_paid_opt_in and not requirement.get("manual_selection"):
         return None, "Paid or unverified models require explicit manual provider/model selection; automatic routing stays free-first."
     if settings.get("require_tested_providers") and config["last_test_status"] != "connected":
