@@ -68,8 +68,17 @@ class OpenAICompatibleAdapter(BaseAdapter):
             raw_pricing = item.get("pricing")
             if isinstance(raw_pricing, dict):
                 try:
-                    prompt_price = float(raw_pricing.get("prompt", 0) or 0)
-                    completion_price = float(raw_pricing.get("completion", 0) or 0)
+                    raw_prompt = raw_pricing.get("prompt")
+                    raw_completion = raw_pricing.get("completion")
+                    if (
+                        isinstance(raw_prompt, bool)
+                        or isinstance(raw_completion, bool)
+                        or raw_prompt is None
+                        or raw_completion is None
+                    ):
+                        raise ValueError("Model pricing must include both prompt and completion values.")
+                    prompt_price = float(raw_prompt)
+                    completion_price = float(raw_completion)
                     pricing = {
                         "prompt_per_million_usd": round(prompt_price * 1_000_000, 6),
                         "completion_per_million_usd": round(completion_price * 1_000_000, 6),
