@@ -159,6 +159,7 @@ export async function streamChat(
     providerId?: string
     model?: string
     mode?: 'free' | 'pro'
+    approvalId?: string
     signal?: AbortSignal
     onEvent: (event: ChatStreamEvent) => void
   },
@@ -167,6 +168,7 @@ export async function streamChat(
   if (options.providerId) body.provider_id = options.providerId
   if (options.model) body.model = options.model
   if (options.mode) body.mode = options.mode
+  if (options.approvalId) body.approval_id = options.approvalId
   let response: Response
   try {
     response = await fetch(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/stream`, {
