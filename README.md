@@ -15,7 +15,7 @@
 [![Open Source](https://img.shields.io/badge/PHILOSOPHY-OPEN%20SOURCE-06B6D4?style=for-the-badge)](LICENSE)
 [![Local First](https://img.shields.io/badge/APPROACH-LOCAL--FIRST-F97316?style=for-the-badge)](docs/PROJECT-REPORT.md)
 
-[Master Plan](MASTER-PLAN.md) · [Capability Completion Plan](docs/CAPABILITY-COMPLETION-PLAN.md) · [Project Report](docs/PROJECT-REPORT.md) · [Final Status & Live-Testing](docs/FINAL-STATUS.md) · [RC Readiness](docs/RC-READINESS.md) · [Integrations](docs/INTEGRATIONS.md) · [Desktop Packaging](docs/DESKTOP-PACKAGING.md) · [Termux Startup](docs/TERMUX-STARTUP.md) · [Frontend Starter](frontend/README.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
+[Master Prompt](docs/NEXUS-MASTER-PROMPT.md) · [Continuous Work Log](docs/WORK-LOG.md) · [Master Plan](MASTER-PLAN.md) · [Capability Completion Plan](docs/CAPABILITY-COMPLETION-PLAN.md) · [Project Report](docs/PROJECT-REPORT.md) · [Final Status & Live-Testing](docs/FINAL-STATUS.md) · [RC Readiness](docs/RC-READINESS.md) · [Integrations](docs/INTEGRATIONS.md) · [Desktop Packaging](docs/DESKTOP-PACKAGING.md) · [Termux Startup](docs/TERMUX-STARTUP.md) · [Frontend Starter](frontend/README.md) · [License](LICENSE) · [YouTube](https://www.youtube.com/@nusuaiofficial)
 
 **Plan → Coordinate → Build → Test → Review → Improve**
 
