@@ -509,6 +509,14 @@ def test_gemini_free_tier_denial_is_clear_and_never_falls_back_to_paid(
         )
 
     set_transport_override(httpx.MockTransport(handler))
+    probe = client.post(
+        "/api/v1/providers/gemini/test-chat",
+        json={"model": "gemini-3.8-flash", "message": "Test the generation endpoint."},
+    )
+    assert probe.status_code == 502
+    assert "not eligible for Gemini API Free Tier" in probe.json()["detail"]
+    assert "will not enable billing" in probe.json()["detail"]
+
     chat = client.post("/api/v1/chats", json={"title": "Gemini free-tier denial"})
     sent = client.post(
         f"/api/v1/chats/{chat.json()['id']}/messages",
