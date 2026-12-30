@@ -21,6 +21,9 @@ from app.providers.models import coerce_context_window, model_record
 
 
 class GeminiAdapter(BaseAdapter):
+    def _headers(self) -> dict[str, str]:
+        return {"x-goog-api-key": self.api_key or "", "Accept": "application/json"}
+
     def _require_key(self) -> None:
         if not self.api_key:
             raise ProviderError(
@@ -34,7 +37,8 @@ class GeminiAdapter(BaseAdapter):
             client,
             "GET",
             "/v1beta/models",
-            params={"key": self.api_key or "", "pageSize": "1000"},
+            params={"pageSize": "1000"},
+            headers=self._headers(),
         )
         payload = self.parse_json(response)
         data = payload.get("models")
@@ -122,7 +126,7 @@ class GeminiAdapter(BaseAdapter):
             client,
             "POST",
             f"/v1beta/models/{quote(model_id, safe='')}:generateContent",
-            params={"key": self.api_key or ""},
+            headers=self._headers(),
             json_body=self._body(messages, max_tokens, temperature),
         )
         payload = self.parse_json(response)
@@ -154,8 +158,8 @@ class GeminiAdapter(BaseAdapter):
                 async with streaming_client.stream(
                     "POST",
                     self.url(f"/v1beta/models/{quote(model_id, safe='')}:streamGenerateContent"),
-                    params={"key": self.api_key or "", "alt": "sse"},
-                    headers={"Accept": "text/event-stream", "Content-Type": "application/json"},
+                    params={"alt": "sse"},
+                    headers={**self._headers(), "Accept": "text/event-stream", "Content-Type": "application/json"},
                     json=self._body(messages, max_tokens, temperature),
                 ) as response:
                     if response.status_code >= 400:
