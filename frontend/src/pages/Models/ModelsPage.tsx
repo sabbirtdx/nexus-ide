@@ -35,7 +35,7 @@ type TestResult = { ok: boolean; text: string }
 const CLASSIFICATION_HELP: Record<string, string> = {
   local: 'Runs on a local or loopback endpoint. No paid usage is expected.',
   free: 'Free hosted service. Rate limits and availability depend on the provider.',
-  free_tier: 'Has a free tier, but may bill if limits are exceeded. Requires explicit paid-usage opt-in.',
+  free_tier: 'Offers a free tier. Only models with verified $0 input and output pricing are automatically eligible; paid or unknown models require explicit opt-in and manual selection.',
   paid: 'Paid usage. Explicit opt-in is required and budgets are enforced before calls.',
   unknown: 'Billing classification is unknown. Treated as paid-risk and requires explicit opt-in.',
 }
@@ -165,7 +165,7 @@ export default function ModelsPage() {
         [provider.id]: {
           ok: Boolean(result.ok),
           text: result.ok
-            ? `Connected in ${result.latency_ms ?? '?'} ms — discovered ${result.model_count ?? 0} model(s).`
+            ? `API reachable in ${result.latency_ms ?? '?'} ms — discovered ${result.model_count ?? 0} model(s). Chat generation is verified only after a successful chat request.`
             : `Connection failed: ${result.error || result.status || 'unknown error'}`,
         },
       }))
@@ -212,8 +212,10 @@ export default function ModelsPage() {
       <div className="notice notice-info">
         <ShieldAlert size={15} />
         <span>
-          Providers classified <strong>free_tier</strong>, <strong>paid</strong>, or <strong>unknown</strong> require the paid-usage opt-in
-          switch before the router will call them. Enforced budgets still apply. Do not enable paid providers unless you accept the cost.
+          Free-first routing uses a free_tier model automatically only when its input and output prices are both explicitly $0.
+          Paid or unknown models require the provider paid-usage opt-in and manual provider/model selection; automatic routing never
+          chooses paid or unknown models. Gemini and Groq do not expose per-model prices through their model-list APIs, so NEXUS
+          treats those models as unverified until you explicitly opt in.
         </span>
       </div>
       {notice && (
@@ -401,7 +403,7 @@ export default function ModelsPage() {
                         <Checkbox
                           checked={draft.paid_opt_in}
                           onChange={value => patchDraft(provider.id, { paid_opt_in: value })}
-                          label="I explicitly opt in to potential paid usage for this provider (free_tier / paid / unknown)"
+                          label="I explicitly opt in to paid or unverified models for this provider (manual selection still required)"
                         />
                         <p className="field-hint">{CLASSIFICATION_HELP[provider.classification] ?? 'Unknown billing class.'}</p>
                       </div>
