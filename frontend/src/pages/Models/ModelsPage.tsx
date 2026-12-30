@@ -8,6 +8,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  MessageSquare,
   PlugZap,
   RefreshCw,
   Search,
@@ -199,6 +200,44 @@ export default function ModelsPage() {
     }
   }
 
+  async function testProviderChat(provider: ProviderRecord) {
+    const model = provider.config.default_model.trim()
+    if (!model) {
+      setErrorFor(provider.id, 'Set a default model before testing chat generation.')
+      return
+    }
+    const confirmed = window.confirm(
+      `Send one real generation request to ${provider.name} using ${model}? This may consume free quota or incur charges if the selected project/model is billable. NEXUS will not switch to a paid model automatically.`,
+    )
+    if (!confirmed) return
+    setBusyFor(provider.id, 'chat-test')
+    setErrorFor(provider.id, '')
+    try {
+      const result = await api.post<{
+        ok: boolean
+        model: string
+        text: string
+        latency_ms: number
+        usage: Record<string, unknown>
+      }>(`/providers/${encodeURIComponent(provider.id)}/test-chat`, { model })
+      setResults(prev => ({
+        ...prev,
+        [provider.id]: {
+          ok: result.ok,
+          text: `Chat generation succeeded with ${result.model} in ${result.latency_ms} ms: ${result.text.slice(0, 240)}`,
+        },
+      }))
+      reload()
+    } catch (reason) {
+      setResults(prev => ({
+        ...prev,
+        [provider.id]: { ok: false, text: errorText(reason, 'Chat generation test failed.') },
+      }))
+    } finally {
+      setBusyFor(provider.id, '')
+    }
+  }
+
   async function discoverModels(provider: ProviderRecord) {
     setBusyFor(provider.id, 'discover')
     setErrorFor(provider.id, '')
@@ -287,6 +326,13 @@ export default function ModelsPage() {
                       disabled={Boolean(providerBusy)}
                     >
                       {providerBusy === 'test' ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />} Test
+                    </button>
+                    <button
+                      className="secondary-button small-button"
+                      onClick={() => void testProviderChat(provider)}
+                      disabled={Boolean(providerBusy) || !provider.config.default_model}
+                    >
+                      {providerBusy === 'chat-test' ? <Loader2 size={13} className="spin" /> : <MessageSquare size={13} />} Test chat
                     </button>
                     <button
                       className="ghost-button small-button"
