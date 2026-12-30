@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any, AsyncIterator
 
 import httpx
@@ -82,17 +83,19 @@ class OpenAICompatibleAdapter(BaseAdapter):
                         for value in raw_pricing.values()
                     ):
                         raise ValueError("Every published model price must be numeric.")
-                    prompt_price = float(raw_prompt)
-                    completion_price = float(raw_completion)
-                    listed_prices = [float(value) for value in raw_pricing.values()]
+                    exact_prices = [Decimal(str(value)) for value in raw_pricing.values()]
+                    if any(not value.is_finite() for value in exact_prices):
+                        raise ValueError("Every published model price must be finite.")
+                    prompt_price = float(Decimal(str(raw_prompt)))
+                    completion_price = float(Decimal(str(raw_completion)))
                     pricing = {
                         "prompt_per_million_usd": round(prompt_price * 1_000_000, 6),
                         "completion_per_million_usd": round(completion_price * 1_000_000, 6),
-                        "all_listed_prices_zero": all(value == 0 for value in listed_prices),
+                        "all_listed_prices_zero": all(value == 0 for value in exact_prices),
                     }
                     if prompt_price > 0 or completion_price > 0:
                         explicit.append("paid")
-                except (TypeError, ValueError):
+                except (InvalidOperation, TypeError, ValueError):
                     pricing = None
             models.append(
                 model_record(
