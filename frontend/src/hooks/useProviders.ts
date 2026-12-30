@@ -27,7 +27,7 @@ export type ProviderRecord = {
     enabled: boolean
     base_url: string
     effective_base_url: string
-    fixed_base_url?: string
+    fixed_base_url?: boolean
     default_model: string
     paid_opt_in: boolean
     priority: number
