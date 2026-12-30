@@ -285,9 +285,30 @@ def preview_proposal(proposal_id: str) -> dict[str, Any]:
                 lineterm="",
             )
         )
+        with get_connection() as connection:
+            competing_rows = connection.execute(
+                """
+                SELECT p.id, p.title, p.status
+                FROM proposals p
+                JOIN proposal_changes pc ON pc.proposal_id = p.id
+                WHERE p.project_id = ?
+                  AND p.id != ?
+                  AND pc.path = ?
+                  AND p.status IN ('pending', 'conflict', 'partially_applied')
+                  AND pc.status IN ('pending', 'conflict', 'failed')
+                ORDER BY p.created_at ASC
+                LIMIT 20
+                """,
+                (proposal["project_id"], proposal_id, change["path"]),
+            ).fetchall()
+        proposal_conflicts = [
+            {"proposal_id": row["id"], "title": row["title"], "status": row["status"]}
+            for row in competing_rows
+        ]
         items.append(
             {
                 "path": change["path"],
+                "proposal_conflicts": proposal_conflicts,
                 "action": change["action"],
                 "rationale": change["rationale"],
                 "status": change["status"],
