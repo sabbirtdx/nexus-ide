@@ -24,6 +24,30 @@ class GeminiAdapter(BaseAdapter):
     def _headers(self) -> dict[str, str]:
         return {"x-goog-api-key": self.api_key or "", "Accept": "application/json"}
 
+    def _http_error(self, response: httpx.Response) -> ProviderError:
+        if response.status_code == 403:
+            try:
+                payload = response.json()
+                error = payload.get("error") if isinstance(payload, dict) else None
+                detail = str(error.get("message") or "") if isinstance(error, dict) else ""
+            except ValueError:
+                detail = ""
+            if "free tier is not available" in detail.casefold():
+                return ProviderError(
+                    "free_tier_unavailable",
+                    "Google Gemini reports that this project is not eligible for Gemini API Free Tier. "
+                    "Check the project's tier and model quota in Google AI Studio. NEXUS will not enable billing "
+                    "or switch to a paid model automatically.",
+                    status=403,
+                )
+        if response.status_code == 404:
+            return ProviderError(
+                "model_unavailable",
+                "Google Gemini could not find this model. Refresh model discovery and select a currently available model.",
+                status=404,
+            )
+        return super()._http_error(response)
+
     def _require_key(self) -> None:
         if not self.api_key:
             raise ProviderError(
