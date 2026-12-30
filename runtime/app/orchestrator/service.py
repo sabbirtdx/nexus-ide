@@ -893,7 +893,7 @@ def get_task(task_id: str) -> dict[str, Any]:
 
 def list_agent_runs(project_id: str | None = None, limit: int = 50, role: str | None = None) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 100))
-    clauses: list[str] = ["agent_runs.status = 'completed'"]
+    clauses: list[str] = []
     params: list[Any] = []
     scope = owner_scope_id()
     if scope is not None:
