@@ -125,8 +125,18 @@ def test_provider_configuration_enforces_key_and_ssrf_rules(
         "/api/v1/providers/openai_compatible", json={"paid_opt_in": True}
     )
     assert opted_in.status_code == 200
-    allowed = client.post("/api/v1/router/select", json={"task_type": "general"})
-    selected = allowed.json()["selected"]
+    automatic_after_opt_in = client.post("/api/v1/router/select", json={"task_type": "general"})
+    assert automatic_after_opt_in.json()["selected"] is None
+    assert any(
+        "explicit manual provider/model selection" in item["reason"].lower()
+        for item in automatic_after_opt_in.json()["rejected"]
+    )
+
+    manual_allowed = client.post(
+        "/api/v1/router/select",
+        json={"manual_provider": "openai_compatible", "manual_model": "remote-model"},
+    )
+    selected = manual_allowed.json()["selected"]
     assert selected is not None
     assert selected["provider_id"] == "openai_compatible"
     assert selected["model"] == "remote-model"
@@ -345,10 +355,10 @@ def test_free_tier_provider_routes_only_verified_zero_price_models_automatically
     assert selected["classification"] == "free"
     assert selected["requires_paid_opt_in"] is False
     rejected = {(item["model"], item["reason"]) for item in selection.json()["rejected"]}
-    assert any(model == "vendor/paid-model" and "paid-usage opt-in" in reason for model, reason in rejected)
-    assert any(model == "openrouter/auto" and "paid-usage opt-in" in reason for model, reason in rejected)
-    assert any(model == "vendor/missing-price" and "paid-usage opt-in" in reason for model, reason in rejected)
-    assert any(model == "vendor/request-fee" and "paid-usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "vendor/paid-model" and "paid usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "openrouter/auto" and "paid usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "vendor/missing-price" and "paid usage opt-in" in reason for model, reason in rejected)
+    assert any(model == "vendor/request-fee" and "paid usage opt-in" in reason for model, reason in rejected)
 
     manual_paid = client.post(
         "/api/v1/router/select",
