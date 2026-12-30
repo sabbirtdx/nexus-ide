@@ -279,7 +279,8 @@ export default function ModelsPage() {
           Free-first routing uses a free_tier model automatically only when its input and output prices are both explicitly $0.
           Paid or unknown models require the provider paid-usage opt-in and manual provider/model selection; automatic routing never
           chooses paid or unknown models. Gemini and Groq do not expose per-model prices through their model-list APIs, so NEXUS
-          treats those models as unverified until you explicitly opt in.
+          treats those models as unverified until you explicitly opt in. After updating NEXUS, use Discover models again
+          so cached OpenRouter models receive the complete pricing metadata required for verified-free routing.
         </span>
       </div>
       {notice && (
