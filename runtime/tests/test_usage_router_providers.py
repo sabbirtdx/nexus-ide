@@ -389,6 +389,15 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
                 },
             )
         assert request.method == "POST"
+        if request.url.path.endswith(":streamGenerateContent"):
+            return httpx.Response(
+                200,
+                content=(
+                    b'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Gemini stream verified."}]}}],'
+                    b'"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":3}}\n\n'
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
         assert request.url.path.endswith(":generateContent")
         return httpx.Response(
             200,
@@ -418,4 +427,17 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
     )
     assert sent.status_code == 200, sent.text
     assert sent.json()["assistant_message"]["content"] == "Gemini response verified."
+
+    stream_chat = client.post("/api/v1/chats", json={"title": "Gemini streaming test"})
+    assert stream_chat.status_code == 201, stream_chat.text
+    streamed = client.post(
+        f"/api/v1/chats/{stream_chat.json()['id']}/messages/stream",
+        json={
+            "content": "Stream a short confirmation.",
+            "provider_id": "gemini",
+            "model": "gemini-2.5-flash",
+        },
+    )
+    assert streamed.status_code == 200, streamed.text
+    assert "Gemini stream verified." in streamed.text
 
