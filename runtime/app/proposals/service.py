@@ -324,7 +324,9 @@ def preview_proposal(proposal_id: str) -> dict[str, Any]:
     return {
         "proposal": {key: value for key, value in proposal.items() if key != "changes"},
         "files": items,
-        "has_conflicts": any(item["conflicts"] for item in items),
+        "has_conflicts": any(
+            item["conflicts"] or item["proposal_conflicts"] for item in items
+        ),
     }
 
 
@@ -336,6 +338,36 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
         raise ProposalError("This proposal has already been applied.")
     if proposal["status"] == "rejected":
         raise ProposalError("This proposal was rejected and cannot be applied.")
+
+    # Competing pending changes must be resolved before approval is consumed.
+    # This prevents two individually approved proposals from silently overwriting
+    # one another when they target the same project file.
+    with get_connection() as connection:
+        competing = connection.execute(
+            """
+            SELECT pc.path, p.id, p.title, p.status
+            FROM proposal_changes pc
+            JOIN proposals p ON p.id = pc.proposal_id
+            WHERE pc.proposal_id = ?
+              AND p.id != ?
+              AND p.project_id = ?
+              AND p.status IN ('pending', 'conflict', 'partially_applied')
+              AND pc.status IN ('pending', 'conflict', 'failed')
+            ORDER BY pc.path, p.created_at ASC
+            LIMIT 50
+            """,
+            (proposal_id, proposal_id, project_id),
+        ).fetchall()
+    if competing:
+        details = [
+            {"path": row["path"], "proposal_id": row["id"], "title": row["title"], "status": row["status"]}
+            for row in competing
+        ]
+        raise ProposalError(
+            "Another unresolved proposal changes one or more of the same files. "
+            "Resolve the competing proposal before applying this change set."
+        )
+
     try:
         consume_approval(approval_id, "proposal_apply", proposal_id, {})
     except ApprovalError as exc:
