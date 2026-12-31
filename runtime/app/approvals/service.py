@@ -24,6 +24,7 @@ APPROVAL_KINDS: dict[str, str] = {
     "mcp_tool_call": "Invoke a discovered MCP tool with explicit arguments.",
     "credential_delete": "Delete a stored integration credential from the local vault.",
     "github_write": "Create or update GitHub repository content (branch, file commit, or pull request).",
+    "git_write": "Create a local Git commit or remote push from an exact, reviewed snapshot.",
     "plugin_install": "Install a plugin from the local marketplace catalog.",
 }
 
@@ -33,7 +34,7 @@ class ApprovalError(Exception):
 
 
 _PROJECT_SUBJECT_KINDS = frozenset(
-    {"file_delete", "file_rename", "terminal_command", "terminal_interactive"}
+    {"file_delete", "file_rename", "terminal_command", "terminal_interactive", "git_write"}
 )
 _OWNED_SUBJECT_KINDS = _PROJECT_SUBJECT_KINDS | {"proposal_apply", "workflow_gate", "run_execute"}
 

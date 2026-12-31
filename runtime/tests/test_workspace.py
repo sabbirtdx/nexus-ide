@@ -120,6 +120,55 @@ def test_project_workspace_directories_are_private_on_posix(client: TestClient, 
     assert stat.S_IMODE(project_root.stat().st_mode) == 0o700
 
 
+
+def test_atomic_workspace_rewrite_removes_group_and_other_permissions(tmp_path: Path) -> None:
+    import hashlib
+    import os
+    import stat
+
+    if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("POSIX descriptor-based permission enforcement is required.")
+
+    from app.workspace.secure_fs import atomic_write
+
+    root = tmp_path / "private-workspace"
+    root.mkdir(mode=0o700)
+    target = root / "shared.txt"
+    target.write_text("before", encoding="utf-8")
+    os.chmod(target, 0o644)
+    before_hash = hashlib.sha256(b"before").hexdigest()
+
+    created, digest = atomic_write(root, ["shared.txt"], b"after", before_hash)
+
+    assert created is False
+    assert digest == hashlib.sha256(b"after").hexdigest()
+    assert target.read_text(encoding="utf-8") == "after"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_atomic_workspace_rewrite_preserves_owner_execute_only(tmp_path: Path) -> None:
+    import hashlib
+    import os
+    import stat
+
+    if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("POSIX descriptor-based permission enforcement is required.")
+
+    from app.workspace.secure_fs import atomic_write
+
+    root = tmp_path / "private-workspace"
+    root.mkdir(mode=0o700)
+    target = root / "tool.sh"
+    target.write_text("#!/bin/sh\\necho safe\\n", encoding="utf-8")
+    os.chmod(target, 0o755)
+    before = target.read_bytes()
+    before_hash = hashlib.sha256(before).hexdigest()
+
+    atomic_write(root, ["tool.sh"], b"#!/bin/sh\\necho updated\\n", before_hash)
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o700
+
+
 def test_project_root_symlink_is_rejected(client: TestClient, tmp_path: Path) -> None:
     project = create_project(client)
     project_root = tmp_path / "workspaces" / project["id"]

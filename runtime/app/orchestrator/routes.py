@@ -36,7 +36,7 @@ def _run_http(exc: Exception) -> HTTPException:
 @router.post("/runs", status_code=201)
 async def start_run(payload: RunCreate) -> dict[str, Any]:
     try:
-        return create_run(payload.project_id, payload.goal, payload.mode, chat_id=payload.chat_id)
+        return create_run(payload.project_id, payload.goal, payload.mode, chat_id=payload.chat_id, model_mode=payload.model_mode)
     except (RunValidationError, TooManyRunsError) as exc:
         raise _run_http(exc) from exc
 

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -542,3 +544,60 @@ def test_mcp_oversized_tool_schemas_are_ignored() -> None:
         ],
     )
     assert [tool["name"] for tool in tools] == ["safe"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group cleanup")
+def test_mcp_terminate_kills_stdio_child_processes(tmp_path: Path) -> None:
+    from app.mcp.service import _start_session, _terminate
+
+    child_pid_file = tmp_path / "child.pid"
+    script = tmp_path / "parent_mcp.py"
+    script.write_text(
+        """import json
+import subprocess
+import sys
+
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    handle.write(str(child.pid))
+
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("method") == "initialize":
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "id": message["id"],
+            "result": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "serverInfo": {"name": "parent", "version": "1"},
+            },
+        }), flush=True)
+""",
+        encoding="utf-8",
+    )
+
+    async def exercise() -> int:
+        process, _ = await _start_session(sys.executable, [str(script), str(child_pid_file)], 5.0)
+        deadline = time.monotonic() + 3.0
+        while not child_pid_file.exists() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        assert child_pid_file.exists(), "MCP child process did not start"
+        child_pid = int(child_pid_file.read_text(encoding="utf-8"))
+        await _terminate(process)
+        return child_pid
+
+    child_pid = asyncio.run(exercise())
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            break
+        # A killed orphan may briefly remain as a zombie until reaped by init.
+        stat_path = Path(f"/proc/{child_pid}/stat")
+        if stat_path.exists() and stat_path.read_text(encoding="utf-8").split()[2:3] == ["Z"]:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("MCP child process survived process-group cleanup")

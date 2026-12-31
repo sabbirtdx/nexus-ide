@@ -35,6 +35,7 @@ async def preview_model_selection(payload: RouterSelectRequest) -> dict[str, Any
             raise HTTPException(status_code=404, detail="Project not found.") from exc
     return select_model(
         task_type=payload.task_type,
+        mode=payload.mode,
         project_id=payload.project_id,
         required_context=payload.required_context,
         requires_tools=payload.requires_tools,

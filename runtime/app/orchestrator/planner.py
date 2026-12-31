@@ -12,12 +12,13 @@ VALID_MODES = (MODE_QUICK, MODE_FULL)
 FRONTEND_TERMS = (
     "frontend", "front-end", "front end", "ui", "ux", "react", "vue", "svelte", "css", "html",
     "page", "component", "layout", "responsive", "browser", "form", "button", "sidebar", "modal",
-    "dashboard", "theme", "accessibility", "client",
+    "dashboard", "theme", "accessibility", "client", "website", "web app", "web application", "landing page",
 )
 BACKEND_TERMS = (
     "backend", "back-end", "back end", "api", "endpoint", "server", "fastapi", "flask", "django",
     "express", "auth", "authentication", "authorization", "login", "session", "service",
     "webhook", "integration", "upload", "download", "queue", "worker", "route", "rest", "graphql",
+    "website", "web app", "web application", "full-stack", "full stack",
 )
 DATABASE_TERMS = (
     "database", "db", "schema", "migration", "sqlite", "postgres", "mysql", "sql", "table",

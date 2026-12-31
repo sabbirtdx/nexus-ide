@@ -24,13 +24,23 @@ process_start_token() {
   printf '%s\n' "$rest" | awk '{print $20}'
 }
 
+start_isolated_sleep() {
+  local child_pid=""
+  # -f forces setsid to fork; discover the actual sleep session leader by
+  # its unique argv and verify that its PID is also its process-group ID.
+  setsid -f sleep 60001 >/dev/null 2>&1 &
+  for _ in $(seq 1 40); do
+    child_pid="$(ps -eo pid=,pgid=,args= | awk '$1 == $2 && $3 ~ /(^|\/)sleep$/ && $4 == "60001" { print $1; exit }')"
+    [ -n "$child_pid" ] && break
+    sleep 0.025
+  done
+  case "$child_pid" in ''|*[!0-9]*) echo "Could not observe isolated sleep session leader." >&2; return 1;; esac
+  [ -r "/proc/$child_pid/stat" ] || { echo "Isolated sleep process exited too early." >&2; return 1; }
+  printf '%s\n' "$child_pid"
+}
+
 # A matching identity and PGID must be stopped as a process group.
-setsid sleep 60 &
-pid=$!
-for _ in $(seq 1 40); do
-  [ -r "/proc/$pid/stat" ] && break
-  sleep 0.025
-done
+pid="$(start_isolated_sleep)"
 token="$(process_start_token "$pid")"
 pgid="$(ps -o pgid= -p "$pid" | tr -d '[:space:]')"
 test "$pgid" = "$pid"
@@ -44,12 +54,7 @@ wait "$pid" 2>/dev/null || true
 test ! -e "$NEXUS_DEV_LOG_DIR/backend.pid"
 
 # A mismatched process-start marker must never signal a live reused PID.
-setsid sleep 60 &
-pid=$!
-for _ in $(seq 1 40); do
-  [ -r "/proc/$pid/stat" ] && break
-  sleep 0.025
-done
+pid="$(start_isolated_sleep)"
 token="$(process_start_token "$pid")"
 pgid="$(ps -o pgid= -p "$pid" | tr -d '[:space:]')"
 printf '%s\n%s\n%s\n' "$pid" "not-$token" "$pgid" > "$NEXUS_DEV_LOG_DIR/frontend.pid"

@@ -8,6 +8,7 @@ from typing import Any
 from app.core.audit import record_audit
 from app.core.utils import json_dumps, json_loads, utc_now
 from app.database.connection import get_connection
+from app.providers.models import verified_zero_pricing
 from app.providers.service import list_providers
 from app.usage.service import check_budget
 
@@ -110,18 +111,8 @@ def _provider_allowed(provider: dict[str, Any], settings: dict[str, Any]) -> tup
 
 
 def _has_verified_zero_cost_pricing(model: dict[str, Any]) -> bool:
-    """Only trust explicit zero input and output prices; unknown/dynamic prices are not free."""
-    pricing = model.get("pricing")
-    if not isinstance(pricing, dict):
-        return False
-    prompt = pricing.get("prompt_per_million_usd")
-    completion = pricing.get("completion_per_million_usd")
-    for value in (prompt, completion):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        if value != 0:
-            return False
-    return pricing.get("all_listed_prices_zero") is True
+    """Only trust explicit zero input and output prices with full zero-price proof."""
+    return verified_zero_pricing(model.get("pricing"))
 
 
 def _candidate_requires_paid_opt_in(
@@ -141,6 +132,7 @@ def evaluate_candidate(
     model: dict[str, Any],
     requirement: dict[str, Any],
     settings: dict[str, Any],
+    mode: str = "pro",
 ) -> tuple[dict[str, Any] | None, str]:
     """Return (scored candidate, rejection reason)."""
     provider_id = provider["id"]
@@ -151,11 +143,22 @@ def evaluate_candidate(
         return None, "Provider is disabled."
     if provider["reasons"] and any("API key" in reason for reason in provider["reasons"]):
         return None, "Provider credentials are missing."
+
+    classification = provider["classification"]
     needs_paid_opt_in = _candidate_requires_paid_opt_in(provider, model)
-    if needs_paid_opt_in and not config["paid_opt_in"]:
-        return None, "This model has paid or unverified pricing; provider paid usage opt-in is required."
-    if needs_paid_opt_in and not requirement.get("manual_selection"):
-        return None, "Paid or unverified models require explicit manual provider/model selection; automatic routing stays free-first."
+    if mode == "free":
+        if classification == "local":
+            pass
+        elif classification in {"free", "free_tier"}:
+            if not _has_verified_zero_cost_pricing(model):
+                return None, "Free mode requires verified zero-cost pricing for this model."
+        else:
+            return None, "Free mode only allows verified local or free models."
+    else:
+        if needs_paid_opt_in and not config["paid_opt_in"]:
+            return None, "This model has paid or unverified pricing; provider paid usage opt-in is required."
+        if needs_paid_opt_in and not requirement.get("manual_selection"):
+            return None, "Paid or unverified models require explicit manual provider/model selection; automatic routing stays free-first."
     if settings.get("require_tested_providers") and config["last_test_status"] != "connected":
         return None, "Provider has not passed a connection test."
     allowed_models = settings.get("allowed_models")
@@ -177,7 +180,6 @@ def evaluate_candidate(
     if required_context > 0 and isinstance(context_window, int) and context_window < required_context:
         return None, f"Context window {context_window} is smaller than required {required_context}."
 
-    classification = provider["classification"]
     if classification == "free_tier" and _has_verified_zero_cost_pricing(model):
         classification = "free"
     reasons: list[str] = []
@@ -268,7 +270,10 @@ def select_model(
     requires_tools: bool = False,
     manual_provider: str | None = None,
     manual_model: str | None = None,
+    mode: str = "pro",
 ) -> dict[str, Any]:
+    if mode not in {"free", "pro"}:
+        raise RouterError("mode must be free or pro.")
     settings = get_settings()
     requirement = {
         "task_type": task_type,
@@ -276,6 +281,7 @@ def select_model(
         "required_context": required_context,
         "requires_tools": requires_tools,
         "manual_selection": bool(manual_provider and manual_model),
+        "mode": mode,
     }
     budget = check_budget(project_id, task_id)
     if not budget["allowed"]:
@@ -306,7 +312,7 @@ def select_model(
         for model in models:
             if not isinstance(model, dict) or not isinstance(model.get("id"), str):
                 continue
-            candidate, reason = evaluate_candidate(provider, model, requirement, settings)
+            candidate, reason = evaluate_candidate(provider, model, requirement, settings, mode=mode)
             if candidate is None:
                 rejected.append({"provider_id": provider["id"], "model": model["id"], "reason": reason})
             else:

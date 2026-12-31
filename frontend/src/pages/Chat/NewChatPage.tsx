@@ -17,8 +17,8 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import { api, ApiError, errorText, streamChat } from '../../services/api'
-import type { ChatStreamEvent } from '../../services/api'
+import { api, ApiError, decideApproval, errorText, streamChat } from '../../services/api'
+import type { ApprovalRecord, ChatStreamEvent } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { useProviders } from '../../hooks/useProviders'
 import type { ProviderModel, ProviderRecord } from '../../hooks/useProviders'
@@ -155,12 +155,26 @@ function RouteSelectors({
 }
 
 type ManualRoute = { providerId: string; modelId: string }
+type ModelMode = 'free' | 'pro'
+
+function ModelModeSelector({ mode, onChange }: { mode: ModelMode; onChange: (mode: ModelMode) => void }) {
+  return (
+    <label className="form-field compact-field">
+      <span>Model mode</span>
+      <select className="select" value={mode} onChange={event => onChange(event.target.value as ModelMode)} aria-label="Model mode">
+        <option value="free">Free · free/local models only</option>
+        <option value="pro">Pro · best eligible models</option>
+      </select>
+    </label>
+  )
+}
 
 export default function NewChatPage() {
   const [params, setParams] = useSearchParams()
   const chatId = params.get('chat') ?? ''
   const [seedPrompt, setSeedPrompt] = useState('')
   const [seedRoute, setSeedRoute] = useState<ManualRoute | null>(null)
+  const [seedMode, setSeedMode] = useState<ModelMode>('free')
   return chatId ? (
     <ChatThread
       key={chatId}
@@ -168,25 +182,28 @@ export default function NewChatPage() {
       initialPrompt={seedPrompt}
       initialProviderId={seedRoute?.providerId ?? ''}
       initialModelId={seedRoute?.modelId ?? ''}
+      initialMode={seedMode}
     />
   ) : (
     <ChatLanding
-      onCreated={(id, prompt, route) => {
+      onCreated={(id, prompt, route, mode) => {
         setSeedPrompt(prompt)
         setSeedRoute(route)
+        setSeedMode(mode)
         setParams({ chat: id })
       }}
     />
   )
 }
 
-function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string, route: ManualRoute | null) => void }) {
+function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string, route: ManualRoute | null, mode: ModelMode) => void }) {
   const { projects, loading: projectsLoading, error: projectsError } = useProjects()
   const { providers } = useProviders()
   const [prompt, setPrompt] = useState('')
   const [projectId, setProjectId] = useState('')
   const [providerId, setProviderId] = useState('')
   const [modelId, setModelId] = useState('')
+  const [mode, setMode] = useState<ModelMode>('free')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
 
@@ -205,7 +222,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
         title: content.slice(0, 60),
         project_id: projectId || null,
       })
-      onCreated(chat.id, content, manualProvider)
+      onCreated(chat.id, content, manualProvider, mode)
     } catch (reason) {
       setError(errorText(reason, 'Could not create the chat.'))
     } finally {
@@ -263,6 +280,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
               ))}
             </select>
           </label>
+          <ModelModeSelector mode={mode} onChange={setMode} />
           <RouteSelectors
             providers={providers}
             providerId={providerId}
@@ -310,7 +328,7 @@ function ChatLanding({ onCreated }: { onCreated: (chatId: string, prompt: string
   )
 }
 
-function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }: { chatId: string; initialPrompt: string; initialProviderId: string; initialModelId: string }) {
+function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId, initialMode }: { chatId: string; initialPrompt: string; initialProviderId: string; initialModelId: string; initialMode: ModelMode }) {
   const { projects } = useProjects()
   const { providers } = useProviders()
   const [chat, setChat] = useState<ChatRecord | null>(null)
@@ -324,12 +342,16 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
   const [streamMeta, setStreamMeta] = useState<{ provider?: string; model?: string }>({})
   const [providerId, setProviderId] = useState(initialProviderId)
   const [modelId, setModelId] = useState(initialModelId)
+  const [mode, setMode] = useState<ModelMode>(initialMode)
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [showRunPanel, setShowRunPanel] = useState(false)
   const [runMode, setRunMode] = useState<'quick' | 'full'>('quick')
   const [runGoal, setRunGoal] = useState('')
   const [runBusy, setRunBusy] = useState(false)
+  const [paidApproval, setPaidApproval] = useState<ApprovalRecord | null>(null)
+  const [paidApprovalBusy, setPaidApprovalBusy] = useState(false)
+  const [paidRetryPrompt, setPaidRetryPrompt] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const seedSentRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -394,7 +416,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
     return ''
   }, [chat?.messages])
 
-  async function sendMessage(contentOverride?: string) {
+  async function sendMessage(contentOverride?: string, approvalId?: string, approvalRetry = false) {
     const content = (contentOverride ?? draft).trim()
     if (!content || sending) return
     if (providerId && !modelId) {
@@ -405,6 +427,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
     setStopping(false)
     setError('')
     setNotice('')
+    setPaidApproval(null)
     setStreamText('')
     setStreamMeta({})
     if (contentOverride === undefined) setDraft('')
@@ -416,7 +439,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
       status: 'complete',
       created_at: new Date().toISOString(),
     }
-    setChat(current => (current ? { ...current, messages: [...(current.messages ?? []), optimistic] } : current))
+    if (!approvalRetry) setChat(current => (current ? { ...current, messages: [...(current.messages ?? []), optimistic] } : current))
     const controller = new AbortController()
     abortRef.current = controller
     let streamError = ''
@@ -424,6 +447,8 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
       await streamChat(chatId, content, {
         providerId: providerId || undefined,
         model: providerId ? modelId : undefined,
+        mode,
+        approvalId,
         signal: controller.signal,
         onEvent: (event: ChatStreamEvent) => {
           if (event.type === 'start' || event.type === 'done') {
@@ -449,6 +474,13 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
           }
           if (event.type === 'error') {
             streamError = typeof event.message === 'string' ? event.message : 'The model request failed.'
+            const requestId = streamError.match(/request ([0-9a-f-]{36})/i)?.[1]
+            if (event.code === 'paid_approval_required' && requestId) {
+              setPaidRetryPrompt(content)
+              void api.get<ApprovalRecord>(`/approvals/${encodeURIComponent(requestId)}`)
+                .then(setPaidApproval)
+                .catch(() => setNotice('Paid model approval was requested. Open Security Center to review it.'))
+            }
             return
           }
           if (event.type === 'cancelled') {
@@ -471,6 +503,37 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
       } catch {
         // The stream error is already surfaced; keep the optimistic view.
       }
+    }
+  }
+
+  async function approveAndRetryPaidModel() {
+    if (!paidApproval || paidApprovalBusy || !paidRetryPrompt) return
+    setPaidApprovalBusy(true)
+    setError('')
+    try {
+      const approved = await decideApproval(paidApproval.id, true, 'Approved for this exact chat, provider, model, and task.')
+      setPaidApproval(approved)
+      setNotice('Paid model approved once. Retrying the same chat request.')
+      await sendMessage(paidRetryPrompt, paidApproval.id, true)
+    } catch (reason) {
+      setError(errorText(reason, 'Could not approve and retry the paid model request.'))
+    } finally {
+      setPaidApprovalBusy(false)
+    }
+  }
+
+  async function denyPaidModel() {
+    if (!paidApproval || paidApprovalBusy) return
+    setPaidApprovalBusy(true)
+    try {
+      await decideApproval(paidApproval.id, false, 'Denied by user from chat.')
+      setPaidApproval(null)
+      setPaidRetryPrompt('')
+      setNotice('Paid model denied. No paid API call was made.')
+    } catch (reason) {
+      setError(errorText(reason, 'Could not deny the paid model request.'))
+    } finally {
+      setPaidApprovalBusy(false)
     }
   }
 
@@ -551,6 +614,9 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
   const providerChoices = manualChoices(providers)
   const selectedProvider = providerChoices.find(provider => provider.id === providerId)
   const models = modelOptions(selectedProvider)
+  const paidPricing = paidApproval?.payload.pricing && typeof paidApproval.payload.pricing === 'object'
+    ? paidApproval.payload.pricing as Record<string, unknown>
+    : null
 
   return (
     <section className="page-shell chat-page">
@@ -598,6 +664,35 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
         </div>
       </div>
 
+      {paidApproval && paidApproval.status === 'pending' && (
+        <section className="panel" aria-label="Paid model approval">
+          <div className="panel-head">
+            <div>
+              <h2>Paid model approval required</h2>
+              <p>This request is paused. No paid API call has been made.</p>
+            </div>
+            <span className="badge badge-unverified">APPROVAL REQUIRED</span>
+          </div>
+          <div className="panel-body">
+            <p><strong>Provider:</strong> {String(paidApproval.payload.provider_id ?? 'Unknown')}</p>
+            <p><strong>Model:</strong> <span className="mono">{String(paidApproval.payload.model ?? 'Unknown')}</span></p>
+            <p><strong>Task:</strong> {String(paidApproval.payload.task_type ?? 'chat')}</p>
+            <p><strong>Published price:</strong> {paidPricing && (typeof paidPricing.prompt_per_million_usd === 'number' || typeof paidPricing.completion_per_million_usd === 'number')
+              ? `$ ${String(paidPricing.prompt_per_million_usd ?? 'unknown')} input / $ ${String(paidPricing.completion_per_million_usd ?? 'unknown')} output per 1M tokens`
+              : 'Not available from provider metadata'}</p>
+            <p className="field-hint">Approval is one-time and bound to this chat, provider, model, and task. Approving does not authorize other runs.</p>
+            <div className="form-actions">
+              <button className="primary-button" onClick={() => void approveAndRetryPaidModel()} disabled={paidApprovalBusy}>
+                {paidApprovalBusy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />} Approve &amp; retry once
+              </button>
+              <button className="secondary-button" onClick={() => void denyPaidModel()} disabled={paidApprovalBusy}>
+                <X size={14} /> Deny
+              </button>
+              <Link to="/security" className="text-link">Review in Security Center</Link>
+            </div>
+          </div>
+        </section>
+      )}
       {showRunPanel && (
         <div className="panel run-panel">
           <div className="panel-head">
@@ -746,6 +841,7 @@ function ChatThread({ chatId, initialPrompt, initialProviderId, initialModelId }
           disabled={sending}
         />
         <div className="composer-context">
+          <ModelModeSelector mode={mode} onChange={setMode} />
           <RouteSelectors
             providers={providers}
             providerId={providerId}

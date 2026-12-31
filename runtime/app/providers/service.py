@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 from app.auth.principal import can_view_secret_metadata
 from app.core.audit import record_audit
 from app.core.netguard import UnsafeUrlError, host_is_local as _host_is_local, validate_http_url
-from app.core.utils import json_dumps, json_loads, redact_text, utc_now
+from app.core.settings import get_setting
+from app.core.utils import json_dumps, json_loads, redact_text, truncate, utc_now
 from app.core.vault import (
     VaultError,
     delete_credential,
@@ -23,7 +24,13 @@ from app.providers.base import BaseAdapter
 from app.providers.errors import ProviderError
 from app.providers.gemini_adapter import GeminiAdapter
 from app.providers.http import build_http_client
-from app.providers.models import model_record
+from app.providers.models import (
+    gemini_free_tier_pricing,
+    model_record,
+    refresh_model_pricing,
+    requires_paid_approval,
+)
+from app.usage.service import record_usage
 from app.providers.ollama import OllamaAdapter
 from app.providers.openai_compatible import OpenAICompatibleAdapter
 from app.providers.specs import (
@@ -64,6 +71,9 @@ def _load_config(provider_id: str) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         return _empty_config(spec)
+    stored_models = json_loads(row["models_json"], [])
+    if not isinstance(stored_models, list):
+        stored_models = []
     return {
         "provider_id": row["provider_id"],
         "enabled": int(row["enabled"]),
@@ -71,7 +81,7 @@ def _load_config(provider_id: str) -> dict[str, Any]:
         "default_model": row["default_model"],
         "paid_opt_in": int(row["paid_opt_in"]),
         "priority": int(row["priority"]),
-        "models": json_loads(row["models_json"], []),
+        "models": refresh_model_pricing(spec.id, stored_models),
         "models_discovered_at": row["models_discovered_at"],
         "last_test_status": row["last_test_status"],
         "last_test_at": row["last_test_at"],
@@ -137,6 +147,7 @@ def _public_provider(
     models = list(config["models"])
     if config["default_model"] and not any(m.get("id") == config["default_model"] for m in models):
         models.insert(0, model_record(config["default_model"]))
+    models = refresh_model_pricing(spec.id, models)
     return {
         "id": spec.id,
         "name": spec.name,
@@ -165,6 +176,9 @@ def _public_provider(
             "last_test_at": config["last_test_at"],
             "last_latency_ms": config["last_latency_ms"],
             "last_error": config["last_error"],
+            "last_generation": config["extra"].get("last_generation")
+            if isinstance(config["extra"], dict)
+            else None,
             "updated_at": config["updated_at"],
         },
     }
@@ -430,6 +444,190 @@ async def test_provider(provider_id: str) -> dict[str, Any]:
     }
 
 
+def _record_generation_result(
+    provider_id: str,
+    *,
+    ok: bool,
+    latency_ms: int,
+    model: str,
+    error: str = "",
+    source: str = "provider_test",
+) -> None:
+    now = utc_now()
+    status = "connected" if ok else "error"
+    clean_error = redact_text(error) if error else ""
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO provider_configs (provider_id, updated_at) VALUES (?, ?)",
+            (provider_id, now),
+        )
+        row = connection.execute(
+            "SELECT extra_json FROM provider_configs WHERE provider_id = ?", (provider_id,)
+        ).fetchone()
+        extra = json_loads(row["extra_json"], {}) if row is not None else {}
+        if not isinstance(extra, dict):
+            extra = {}
+        extra["last_generation"] = {
+            "status": status,
+            "model": model,
+            "latency_ms": latency_ms,
+            "error": clean_error,
+            "source": source,
+            "tested_at": now,
+        }
+        connection.execute(
+            """
+            UPDATE provider_configs
+            SET last_test_status = ?, last_test_at = ?, last_latency_ms = ?, last_error = ?,
+                extra_json = ?, updated_at = ?
+            WHERE provider_id = ?
+            """,
+            (status, now, latency_ms, clean_error, json_dumps(extra), now, provider_id),
+        )
+
+
+async def test_generation(
+    provider_id: str,
+    *,
+    model: str | None = None,
+    approval_id: str | None = None,
+) -> dict[str, Any]:
+    """Run a minimal chat completion through the configured provider adapter."""
+    if provider_id not in PROVIDER_SPECS:
+        raise ProviderConfigError(f"Unknown provider: {provider_id}")
+    if get_setting("system.global_stop", False):
+        return {
+            "ok": False,
+            "status": "blocked",
+            "code": "global_stop",
+            "error": "Global emergency stop is active. Resume execution in Security Center before testing generation.",
+            "latency_ms": 0,
+            "model": "",
+            "reply": "",
+        }
+    config = _load_config(provider_id)
+    public = get_provider(provider_id)
+    chosen = (model if model is not None else config["default_model"] or "").strip()
+    if not chosen:
+        raise ProviderConfigError("Set a default model or specify a model for the generation test.")
+    if len(chosen) > 200:
+        raise ProviderConfigError("Model name must be at most 200 characters.")
+
+    models = public["config"]["models"]
+    known_models = {
+        item.get("id") for item in models if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    if chosen not in known_models and chosen != config["default_model"]:
+        raise ProviderConfigError(
+            "Select a discovered model or save it as the provider default first."
+        )
+    record = next(
+        (item for item in models if isinstance(item, dict) and item.get("id") == chosen),
+        None,
+    )
+    pricing = record.get("pricing") if record is not None else None
+    if provider_id == "gemini" and pricing is None:
+        pricing = gemini_free_tier_pricing(chosen)
+    candidate = {
+        "provider_id": provider_id,
+        "provider_name": public["name"],
+        "model": chosen,
+        "classification": public["classification"],
+        "pricing": pricing,
+    }
+    if requires_paid_approval(public["classification"], pricing) and not public["config"]["paid_opt_in"]:
+        return {
+            "ok": False,
+            "status": "error",
+            "code": "paid_opt_in_required",
+            "error": "Paid usage opt-in is required for this provider before running a paid generation test.",
+            "latency_ms": 0,
+            "model": chosen,
+            "reply": "",
+        }
+    if requires_paid_approval(public["classification"], pricing):
+        from app.providers.runtime import _authorize_paid_candidate
+
+        try:
+            _authorize_paid_candidate(
+                candidate,
+                approval_id=approval_id,
+                subject_id=f"provider-test:{provider_id}:{chosen}",
+                task_type="provider_test",
+            )
+        except ProviderError as exc:
+            result: dict[str, Any] = {
+                "ok": False,
+                "status": "approval_required"
+                if exc.code == "paid_approval_required"
+                else "error",
+                "code": exc.code,
+                "error": redact_text(exc.message),
+                "latency_ms": 0,
+                "model": chosen,
+                "reply": "",
+            }
+            if exc.approval_id:
+                result["approval_id"] = exc.approval_id
+            return result
+
+    started = time.monotonic()
+    try:
+        adapter = build_adapter(provider_id)
+        async with build_http_client(adapter.read_timeout) as client:
+            result = await adapter.chat(
+                client,
+                chosen,
+                [{"role": "user", "content": "Reply with exactly OK."}],
+                max_tokens=8,
+                temperature=0.0,
+            )
+    except ProviderError as exc:
+        latency_ms = int((time.monotonic() - started) * 1000)
+        error = redact_text(exc.message)
+        _record_generation_result(
+            provider_id, ok=False, latency_ms=latency_ms, model=chosen, error=error
+        )
+        return {
+            "ok": False,
+            "status": "error",
+            "code": exc.code,
+            "error": error,
+            "latency_ms": latency_ms,
+            "model": chosen,
+            "reply": "",
+        }
+
+    latency_ms = int((time.monotonic() - started) * 1000)
+    _record_generation_result(
+        provider_id, ok=True, latency_ms=latency_ms, model=chosen
+    )
+    usage_event = record_usage(
+        provider_id,
+        chosen,
+        result.usage,
+        kind="provider_test",
+        reference_id=f"provider-test:{provider_id}:{chosen}",
+    )
+    with get_connection() as connection:
+        record_audit(
+            connection,
+            "provider.generation_test",
+            provider_id,
+            f"connected · {chosen} · {latency_ms} ms",
+        )
+    return {
+        "ok": True,
+        "status": "connected",
+        "error": "",
+        "latency_ms": latency_ms,
+        "model": chosen,
+        "reply": truncate(redact_text(result.text), 500),
+        "usage": result.usage,
+        "usage_event": usage_event,
+    }
+
+
 async def discover_models(provider_id: str) -> list[dict[str, Any]]:
     adapter = build_adapter(provider_id)
     started = time.monotonic()
@@ -446,8 +644,25 @@ async def discover_models(provider_id: str) -> list[dict[str, Any]]:
     return models
 
 
-def mark_call_result(provider_id: str, ok: bool, latency_ms: int | None = None, error: str = "") -> None:
+def mark_call_result(
+    provider_id: str,
+    ok: bool,
+    latency_ms: int | None = None,
+    error: str = "",
+    *,
+    model: str = "",
+) -> None:
     try:
+        if model:
+            _record_generation_result(
+                provider_id,
+                ok=ok,
+                latency_ms=latency_ms or 0,
+                model=model,
+                error=error,
+                source="chat",
+            )
+            return
         _record_test_result(
             provider_id,
             status="connected" if ok else "error",

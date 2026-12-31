@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.providers.errors import ProviderError
-from app.providers.schemas import ProviderChatTest, ProviderUpdate
+from app.providers.schemas import ProviderChatTest, ProviderGenerationTest, ProviderUpdate
 from app.providers.runtime import complete_with_router
 from app.providers.service import (
     ProviderConfigError,
@@ -15,6 +15,7 @@ from app.providers.service import (
     discover_models,
     get_provider,
     list_providers,
+    test_generation,
     test_provider,
 )
 
@@ -66,6 +67,7 @@ async def test_provider_chat(provider_id: str, payload: ProviderChatTest) -> dic
             manual_model=payload.model,
             kind="provider_test",
             reference_id=provider_id,
+            enforce_paid_approval=False,
         )
         return {
             "ok": True,
@@ -77,6 +79,22 @@ async def test_provider_chat(provider_id: str, payload: ProviderChatTest) -> dic
         }
     except ProviderConfigError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=exc.message) from exc
+
+
+@router.post("/{provider_id}/test-generation")
+async def test_provider_generation(
+    provider_id: str, payload: ProviderGenerationTest | None = None
+) -> dict[str, Any]:
+    try:
+        return await test_generation(
+            provider_id,
+            model=payload.model if payload else None,
+            approval_id=payload.approval_id if payload else None,
+        )
+    except ProviderConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=exc.message) from exc
 

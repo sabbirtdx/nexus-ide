@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, File, Folder, RefreshCw, Save, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Eye, File, Folder, RefreshCw, Save, RotateCcw } from 'lucide-react'
+import GitInspectionPanel from './GitInspectionPanel'
 import {
   getProject,
   listProjectFiles,
@@ -136,10 +137,12 @@ export default function ProjectWorkspacePage() {
           <h1>{project?.name ?? 'Project workspace'}</h1>
           <p>{project?.description || 'Browse and edit files in this local project.'}</p>
         </div>
-        <button className="secondary-button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} /> Refresh files</button>
+        <div className="projects-heading-actions"><Link to={`/workspace?project=${encodeURIComponent(projectId)}${selectedFile ? `&file=${encodeURIComponent(selectedFile)}` : ""}`} className="secondary-button"><File size={14} /> Open full code workspace</Link><button className="secondary-button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}><RefreshCw size={14} /> Refresh files</button></div>
       </div>
 
       {error && <div className="project-error" role="alert"><strong>Workspace unavailable</strong><span>{error}</span><small>Check that the local runtime is running and the project workspace still exists.</small></div>}
+
+      {project && <GitInspectionPanel projectId={project.id} />}
 
       <div className="workspace-browser">
         <aside className="file-explorer">
@@ -174,6 +177,7 @@ export default function ProjectWorkspacePage() {
             <div className="editor-toolbar">
               <span>{hasUnsavedChanges ? 'Unsaved changes' : 'Saved version'}</span>
               <div>
+                {/\.(html?|svg)$/i.test(selectedFile) && <Link className="secondary-button" to={`/workspace?project=${encodeURIComponent(projectId)}&tab=preview&file=${encodeURIComponent(selectedFile)}`}><Eye size={13} /> Preview saved version</Link>}
                 <button className="secondary-button" onClick={() => setDraftContent(fileContent)} disabled={!hasUnsavedChanges || saving}><RotateCcw size={13} /> Discard</button>
                 <button className="primary-button" onClick={() => setConfirmSave(true)} disabled={!hasUnsavedChanges || saving || loadingFile}><Save size={13} /> Review save</button>
               </div>

@@ -96,3 +96,86 @@ manifests on branch `local-foundation`.
 - **Packaging:** the portable bundle is not a native installer and requires
   Python 3.11+ plus first-run pip network access; native Tauri/desktop
   installers are not built.
+
+
+## Follow-up verification — credential-vault key path (2026-12-29)
+
+The capability-completion branch adds defense-in-depth to the AES-GCM credential vault:
+
+- The vault key reader rejects symbolic links and non-regular files. It uses `O_NOFOLLOW` where available and validates the opened file descriptor with `fstat`.
+- POSIX vault data directories are set to owner-only `0700`; vault key files are set to owner-read/write `0600`, including existing key files.
+- New key files are created exclusively (`O_EXCL`), written and flushed, then `fsync` is called. A concurrent creator is handled by reopening and validating the existing key.
+- Read-only key lookup does not create a missing key.
+- Five regression tests were added in `runtime/tests/test_vault_key_security.py`; runtime CI passed in run [#626](https://github.com/sabbirtdx/nexus-ide/actions/runs/52513592558).
+
+**Platform and data-at-rest limits:** POSIX mode enforcement is not Windows ACL enforcement; Windows ACL behavior remains unimplemented/unverified. SQLite and workspace contents are not encrypted by this change. The SQLite data directory and database file are restricted to owner-only POSIX permissions by the connection layer, but this is access control, not encryption. Full database/workspace encryption remains not implemented.
+
+
+## Follow-up verification — workspace file permissions (2026-12-29)
+
+The POSIX descriptor-based workspace writer now prevents a file's group/other permission bits from being carried forward during an atomic rewrite. It preserves only the owner's permission bits (including owner execute when present). This closes a gap where an existing workspace file created with permissive mode bits could retain those bits after an API rewrite.
+
+Two regression tests cover rewriting a group/world-readable file to owner-only mode and preserving owner execute while stripping group/other access. These tests are pending CI verification on the current branch. This is POSIX filesystem access control, not file-content encryption; Windows workspace ACL behavior remains unverified.
+
+
+## Follow-up verification — Windows credential-vault ACLs (2026-12-29)
+
+The capability branch now includes a Windows-specific ACL enforcement path for the credential-vault directory and key file:
+
+- Adds the Windows-only pywin32 runtime dependency; POSIX and Termux installations do not install it.
+- Applies a protected DACL granting full control only to the current user, LocalSystem, and the local Administrators group. Directory ACEs inherit to newly created children.
+- Opens the target with Windows reparse-point handling, rejects symlinks/junctions/reparse points, applies the DACL through the opened handle, then verifies the exact allowed principals and access masks.
+- Vault initialization secures the data directory before key creation. Existing key files are secured before reading; newly created keys are secured after writing. Any ACL failure raises a vault error (fail closed) rather than silently falling back to permissive access.
+- Adds Windows-only regression tests for directory/key DACL enforcement, idempotence, and reparse-point rejection, plus a dedicated windows-latest CI job.
+
+**Verification status:** code and Windows CI coverage have been pushed to feature/capability-completion; the new Windows runner has not yet completed. Do not classify Windows ACL protection as verified until that job passes. This change protects the credential-vault key path only; SQLite and workspace contents remain unencrypted. Local Administrators and SYSTEM retain access by design, and administrators can take ownership of files.
+
+
+### Windows ACL verification result — CI run #652 (2026-12-29)
+
+The Windows vault ACL job passed in [GitHub Actions run #652](https://github.com/sabbirtdx/nexus-ide/actions/runs/52517769197). The same run passed Linux runtime tests, frontend tests/build, one-command setup smoke, Playwright browser E2E, LAN-boundary/ownership verification, and portable Linux bundle smoke.
+
+The verified scope is limited to the credential-vault directory and key file on the Windows CI runner. It does not establish Windows ACL hardening for project workspace files, encrypt the SQLite database/workspaces, or replace a physical Windows-device installation test.
+
+
+## Follow-up verification — Windows SQLite database ACLs (2026-12-29)
+
+The Windows DACL helper is now also used by the SQLite connection layer:
+
+- The local data directory receives a protected DACL before SQLite can create the database or journal/WAL sidecars.
+- Existing database files are checked for reparse points and secured before SQLite opens them.
+- The database file DACL is verified again after connection; ACL failures stop database access rather than falling back to permissive access.
+- The DACL policy grants full control to the current user, LocalSystem, and local Administrators. This is access control, not SQLCipher/database encryption.
+- A Windows regression test creates and reopens a SQLite database through the normal connection helper.
+
+**Verification:** Windows ACL tests, including the SQLite database test, passed in [CI run #660](https://github.com/sabbirtdx/nexus-ide/actions/runs/52519257890). All six jobs in that run passed. This does not encrypt SQLite pages, establish workspace-file ACL protection, or replace a physical Windows-device test.
+
+
+## Windows local-data ACL follow-up — 2026-12-29
+
+The protected Windows DACL policy now covers more than the credential vault:
+
+- **SQLite:** data directory and existing database files are secured before opening; existing -wal, -shm, and -journal sidecars are secured before SQLite can use them. Newly created sidecars inherit the protected directory DACL. The database file is verified again after connection.
+- **Workspace:** the workspace root and project root are secured; Windows filesystem operations secure each traversed parent directory and each existing file before reads/mutations. Newly created nested directories and files receive protected ACLs. Reparse points are rejected.
+- **Backups:** the data and backups directories receive protected ACLs; existing backup archives are secured before use; new archives are secured after atomic publication. Backup symlink/junction checks occur before path resolution.
+
+The DACL grants full access only to the current user, LocalSystem, and local Administrators. Failures are fail-closed. This is filesystem access control, **not** SQLCipher or workspace-content encryption.
+
+**Verification:** [CI run #671](https://github.com/sabbirtdx/nexus-ide/actions/runs/52520883272) passed all six jobs, including Windows ACL tests for vault, SQLite, workspace, and backup paths. A physical Windows device test remains outstanding.
+
+
+## Static preview hardening — 2026-12-29
+
+The HTML preview path now removes script nodes, stylesheet links, base elements, forms, nested frames/objects/embeds, meta refresh redirects, and navigable anchor targets before creating the sandboxed blob document. The blob CSP adds a navigation restriction. The iframe remains sandboxed without script, form, popup, or top-navigation permissions. Frontend regression tests exercise malicious script, refresh, anchor, iframe, and form content. Verified in [CI run #679](https://github.com/sabbirtdx/nexus-ide/actions/runs/52521713639), all six jobs passed.
+
+
+## Backup/restore temporary-file hardening — 2026-12-29
+
+- Temporary plaintext ZIP archives are now created inside the protected backups directory, not the shared OS temporary directory; POSIX mode is 0600 and Windows DACL is verified before writing.
+- SQLite snapshot, verification, and restore temporary files receive restrictive POSIX permissions or a protected Windows DACL before database content is written.
+- Database restore uses the normal protected database connection helper.
+- Workspace restore protects the root, staging tree, nested directories, and restored files; failed full-tree swaps attempt to restore the original workspace.
+- Vault-key restore protects its temporary and final files.
+- Archive manifest and restore paths reject Windows-style traversal, drive syntax, symbolic links, and reparse points.
+
+**Verification:** [CI run #693](https://github.com/sabbirtdx/nexus-ide/actions/runs/52522590190) passed all six jobs, including Windows backup creation/verification/restore and cross-platform runtime tests. This is filesystem access control, not encrypted SQLite or workspace content.

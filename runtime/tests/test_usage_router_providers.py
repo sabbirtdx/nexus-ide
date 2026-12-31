@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.providers.http import set_transport_override
+from app.providers.errors import ProviderError
+from app.providers import runtime as provider_runtime
+from app.router.service import evaluate_candidate
 
 from .conftest import (
     configure_mock_provider,
@@ -185,6 +189,129 @@ def test_provider_test_and_discovery_use_mocked_transport(client: TestClient) ->
     assert failed.json()["status"] == "error"
 
 
+def test_provider_generation_test_runs_minimal_chat_and_records_result(client: TestClient) -> None:
+    configure_mock_provider(client)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/chat/completions")
+        return httpx.Response(200, json=openai_chat_response("OK"))
+
+    set_transport_override(httpx.MockTransport(handler))
+    tested = client.post("/api/v1/providers/openai_compatible/test-generation", json={})
+    assert tested.status_code == 200, tested.text
+    body = tested.json()
+    assert body["ok"] is True
+    assert body["status"] == "connected"
+    assert body["model"] == "mock-model"
+    assert body["reply"] == "OK"
+
+    listed = client.get("/api/v1/providers/openai_compatible").json()
+    generation = listed["config"]["last_generation"]
+    assert generation["status"] == "connected"
+    assert generation["model"] == "mock-model"
+    assert listed["config"]["last_test_status"] == "connected"
+
+
+def test_provider_generation_test_reports_sanitized_failure(client: TestClient) -> None:
+    configure_mock_provider(client)
+
+    async def failing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": {"message": "invalid test key sk-secret-should-not-leak"}})
+
+    set_transport_override(httpx.MockTransport(failing))
+    tested = client.post("/api/v1/providers/openai_compatible/test-generation", json={})
+    assert tested.status_code == 200, tested.text
+    body = tested.json()
+    assert body["ok"] is False
+    assert body["status"] == "error"
+    assert "sk-secret-should-not-leak" not in body["error"]
+    listed = client.get("/api/v1/providers/openai_compatible").json()
+    assert listed["config"]["last_generation"]["status"] == "error"
+    assert "sk-secret-should-not-leak" not in listed["config"]["last_generation"]["error"]
+
+
+def test_provider_generation_test_requires_paid_approval_for_hosted_model(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/openai",
+        json={
+            "enabled": True,
+            "default_model": "gpt-test",
+            "api_key": "sk-test-paid-provider",
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    called = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        called.append(request)
+        return httpx.Response(200, json=openai_chat_response("OK", model="gpt-test"))
+
+    set_transport_override(httpx.MockTransport(handler))
+    blocked = client.post("/api/v1/providers/openai/test-generation", json={})
+    assert blocked.status_code == 200, blocked.text
+    body = blocked.json()
+    assert body["ok"] is False
+    assert body["status"] == "approval_required"
+    assert body["code"] == "paid_approval_required"
+    assert called == []
+    approval_id = body["approval_id"]
+    pending = client.get(f"/api/v1/approvals/{approval_id}")
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["kind"] == "paid_usage"
+    assert pending.json()["subject_id"] == "provider-test:openai:gpt-test"
+    assert pending.json()["status"] == "pending"
+    decided = client.post(
+        f"/api/v1/approvals/{approval_id}/decision",
+        json={"approved": True, "note": "approved provider generation test"},
+    )
+    assert decided.status_code == 200, decided.text
+    approved = client.post(
+        "/api/v1/providers/openai/test-generation",
+        json={"approval_id": approval_id},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["ok"] is True
+    assert len(called) == 1
+
+
+def test_provider_generation_test_requires_paid_opt_in_before_approval(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/openai",
+        json={
+            "enabled": True,
+            "default_model": "gpt-test",
+            "api_key": "sk-test-paid-provider",
+        },
+    )
+    assert configured.status_code == 200, configured.text
+    called = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        called.append(request)
+        return httpx.Response(200, json=openai_chat_response("OK", model="gpt-test"))
+
+    set_transport_override(httpx.MockTransport(handler))
+    blocked = client.post("/api/v1/providers/openai/test-generation", json={})
+    assert blocked.status_code == 200, blocked.text
+    body = blocked.json()
+    assert body["ok"] is False
+    assert body["status"] == "error"
+    assert body["code"] == "paid_opt_in_required"
+    assert called == []
+
+
+def test_provider_generation_test_rejects_unknown_model(client: TestClient) -> None:
+    configure_mock_provider(client)
+    rejected = client.post(
+        "/api/v1/providers/openai_compatible/test-generation",
+        json={"model": "not-discovered"},
+    )
+    assert rejected.status_code == 400
+    assert "Select a discovered model" in rejected.json()["detail"]
+
+
 def test_usage_summary_and_budget_gate_model_calls(client: TestClient) -> None:
     project = create_project(client, "Budget Project")
     configure_mock_provider(client)
@@ -286,6 +413,433 @@ def test_clearing_enabled_provider_key_preserves_credential_on_rejection(
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["has_api_key"] is False
     assert cleared.json()["config"]["enabled"] is False
+
+
+def test_free_mode_rejects_unknown_or_paid_provider_even_after_opt_in(client: TestClient) -> None:
+    configured = client.put(
+        "/api/v1/providers/openai_compatible",
+        json={
+            "enabled": True,
+            "base_url": "https://8.8.8.8/v1",
+            "default_model": "remote-model",
+            "api_key": "sk-free-mode-policy-test",
+            "paid_opt_in": True,
+        },
+    )
+    assert configured.status_code == 200, configured.text
+
+    free_selection = client.post("/api/v1/router/select", json={"task_type": "coding", "mode": "free"})
+    assert free_selection.status_code == 200
+    body = free_selection.json()
+    assert body["selected"] is None
+    assert body["rejected"]
+
+    manual_free_selection = client.post(
+        "/api/v1/router/select",
+        json={
+            "task_type": "coding",
+            "mode": "free",
+            "manual_provider": "openai_compatible",
+            "manual_model": "remote-model",
+        },
+    )
+    assert manual_free_selection.status_code == 200
+    assert manual_free_selection.json()["selected"] is None
+
+
+def test_free_mode_rejects_invalid_mode_value(client: TestClient) -> None:
+    response = client.post("/api/v1/router/select", json={"mode": "unlimited"})
+    assert response.status_code == 422
+
+
+def test_free_mode_allows_only_verified_zero_cost_models_from_free_tier_providers() -> None:
+    provider = {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 100,
+            "priority": 100,
+            "default_model": "",
+        },
+    }
+    requirement = {"task_type": "coding", "required_context": 0, "requires_tools": False}
+    settings = {
+        "allowed_models": None,
+        "blocked_models": [],
+        "local_first": True,
+        "preferred_providers": [],
+        "require_tested_providers": False,
+    }
+
+    free_model = {
+        "id": "example/free-model",
+        "name": "Free model",
+        "capabilities": ["coding"],
+        "context_window": 8192,
+        "pricing": {
+            "prompt_per_million_usd": 0,
+            "completion_per_million_usd": 0,
+            "all_listed_prices_zero": True,
+        },
+    }
+    selected, reason = evaluate_candidate(provider, free_model, requirement, settings, mode="free")
+    assert selected is not None, reason
+    assert selected["model"] == "example/free-model"
+
+    paid_model = {
+        **free_model,
+        "id": "example/paid-model",
+        "pricing": {
+            "prompt_per_million_usd": 0.15,
+            "completion_per_million_usd": 0.60,
+        },
+    }
+    selected, reason = evaluate_candidate(provider, paid_model, requirement, settings, mode="free")
+    assert selected is None
+    assert "zero-cost" in reason
+
+    unknown_price_model = {**free_model, "pricing": None}
+    selected, reason = evaluate_candidate(
+        provider, unknown_price_model, requirement, settings, mode="free"
+    )
+    assert selected is None
+    assert "verified zero-cost pricing" in reason
+
+
+def test_free_mode_does_not_require_paid_opt_in_for_verified_free_tier_model() -> None:
+    provider = {
+        "id": "groq",
+        "name": "Groq",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 100,
+            "priority": 100,
+            "default_model": "",
+        },
+    }
+    model = {
+        "id": "example/free-model",
+        "name": "Free model",
+        "capabilities": ["chat"],
+        "context_window": 8192,
+        "pricing": {
+            "prompt_per_million_usd": 0,
+            "completion_per_million_usd": 0,
+            "all_listed_prices_zero": True,
+        },
+    }
+    settings = {
+        "allowed_models": None,
+        "blocked_models": [],
+        "local_first": True,
+        "preferred_providers": [],
+        "require_tested_providers": False,
+    }
+    selected, reason = evaluate_candidate(
+        provider,
+        model,
+        {"task_type": "general", "required_context": 0, "requires_tools": False},
+        settings,
+        mode="free",
+    )
+    assert selected is not None, reason
+
+
+
+def test_paid_model_requires_one_use_approval_bound_to_model_and_pricing(monkeypatch) -> None:
+    created = []
+    consumed = []
+    candidate = {
+        "provider_id": "openai",
+        "provider_name": "OpenAI",
+        "model": "gpt-test-paid",
+        "classification": "paid",
+        "pricing": {
+            "prompt_per_million_usd": 1.25,
+            "completion_per_million_usd": 5.0,
+        },
+    }
+
+    def fake_create(kind, subject_id, *, payload, reason):
+        created.append((kind, subject_id, payload, reason))
+        return {"id": "approval-paid-1"}
+
+    monkeypatch.setattr(provider_runtime, "create_approval", fake_create)
+    monkeypatch.setattr(
+        provider_runtime,
+        "consume_approval",
+        lambda approval_id, kind, subject_id, payload: consumed.append(
+            (approval_id, kind, subject_id, payload)
+        ),
+    )
+
+    with pytest.raises(ProviderError) as required:
+        provider_runtime._authorize_paid_candidate(
+            candidate,
+            approval_id=None,
+            subject_id="chat-123",
+            task_type="chat",
+        )
+    assert required.value.code == "paid_approval_required"
+    assert len(created) == 1
+    assert created[0][0:2] == ("paid_usage", "chat-123")
+    assert created[0][2]["provider_id"] == "openai"
+    assert created[0][2]["model"] == "gpt-test-paid"
+    assert created[0][2]["task_type"] == "chat"
+    assert created[0][2]["pricing"] == candidate["pricing"]
+    assert consumed == []
+
+    provider_runtime._authorize_paid_candidate(
+        candidate,
+        approval_id="approval-paid-1",
+        subject_id="chat-123",
+        task_type="chat",
+    )
+    assert consumed == [
+        (
+            "approval-paid-1",
+            "paid_usage",
+            "chat-123",
+            {
+                "provider_id": "openai",
+                "model": "gpt-test-paid",
+                "task_type": "chat",
+                "pricing": candidate["pricing"],
+            },
+        )
+    ]
+
+
+def test_non_paid_zero_cost_candidate_does_not_require_paid_approval(monkeypatch) -> None:
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Free/local model must not create or consume paid approval.")
+
+    monkeypatch.setattr(provider_runtime, "create_approval", unexpected)
+    monkeypatch.setattr(provider_runtime, "consume_approval", unexpected)
+    provider_runtime._authorize_paid_candidate(
+        {
+            "provider_id": "ollama",
+            "provider_name": "Ollama",
+            "model": "local-model",
+            "classification": "local",
+            "pricing": {"prompt_per_million_usd": 0, "completion_per_million_usd": 0},
+        },
+        approval_id=None,
+        subject_id="chat-123",
+        task_type="chat",
+    )
+
+
+def test_positive_pricing_requires_approval_even_if_classification_is_not_paid(monkeypatch) -> None:
+    monkeypatch.setattr(
+        provider_runtime,
+        "create_approval",
+        lambda *args, **kwargs: {"id": "approval-priced"},
+    )
+    with pytest.raises(ProviderError) as required:
+        provider_runtime._authorize_paid_candidate(
+            {
+                "provider_id": "openrouter",
+                "provider_name": "OpenRouter",
+                "model": "priced-model",
+                "classification": "free_tier",
+                "pricing": {"prompt_per_million_usd": 0, "completion_per_million_usd": 0.2},
+            },
+            approval_id=None,
+            subject_id="chat-123",
+            task_type="chat",
+        )
+    assert required.value.code == "paid_approval_required"
+
+
+def test_openrouter_pricing_parser_rejects_missing_negative_and_nonzero_extra_fees() -> None:
+    from app.providers.openai_compatible import _parse_model_pricing
+
+    assert _parse_model_pricing({"prompt": "0", "completion": "0"}) == {
+        "prompt_per_million_usd": 0.0,
+        "completion_per_million_usd": 0.0,
+        "all_listed_prices_zero": True,
+    }
+    assert _parse_model_pricing({"prompt": "0.000001", "completion": "0.000002"}) == {
+        "prompt_per_million_usd": 1.0,
+        "completion_per_million_usd": 2.0,
+        "all_listed_prices_zero": False,
+    }
+    assert _parse_model_pricing({"prompt": "-1", "completion": "-1"}) is None
+    assert _parse_model_pricing({"prompt": "0"}) is None
+    assert _parse_model_pricing({"prompt": "0", "completion": "0", "request": "0.01"}) is None
+    assert _parse_model_pricing({"prompt": "0", "completion": "0", "unknown_fee": "free"}) is None
+    assert _parse_model_pricing({"prompt": "0", "completion": "0", "discount": "0"}) == {
+        "prompt_per_million_usd": 0.0,
+        "completion_per_million_usd": 0.0,
+        "all_listed_prices_zero": True,
+    }
+    tiny = _parse_model_pricing({"prompt": "0.00000000000000000001", "completion": "0"})
+    assert tiny is not None
+    assert tiny["prompt_per_million_usd"] > 0
+    assert tiny["all_listed_prices_zero"] is False
+    underflow = _parse_model_pricing({"prompt": "1e-400", "completion": "0"})
+    assert underflow is None
+
+
+def test_gemini_model_discovery_marks_only_verified_free_tier_models() -> None:
+    from app.providers.models import gemini_free_tier_pricing
+
+    free_ids = (
+        "gemini-helium",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-lite",
+        "gemma-4-26b-a4b-it",
+        "gemma-4-31b-it",
+    )
+    for model_id in free_ids:
+        assert gemini_free_tier_pricing(model_id) == {
+            "prompt_per_million_usd": 0.0,
+            "completion_per_million_usd": 0.0,
+            "all_listed_prices_zero": True,
+        }
+
+    for model_id in (
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-preview-09-2025",
+        "gemini-3.5-flash",
+        "gemini-4-helium",
+        "gemini-3.1-pro-preview",
+        "gemini-4-argon",
+        "gemini-3-pro-image",
+        "gemini-omni-1.1-flash",
+        "unknown-new-gemini-model",
+    ):
+        assert gemini_free_tier_pricing(model_id) is None
+
+    from app.providers.models import refresh_model_pricing
+
+    refreshed = refresh_model_pricing(
+        "gemini",
+        [
+            {"id": "gemini-3.8-flash", "pricing": None},
+            {"id": "gemini-2.5-flash", "pricing": {"prompt_per_million_usd": 0, "completion_per_million_usd": 0}},
+        ],
+    )
+    assert refreshed[0]["pricing"] == {
+        "prompt_per_million_usd": 0.0,
+        "completion_per_million_usd": 0.0,
+        "all_listed_prices_zero": True,
+    }
+    assert refreshed[1]["pricing"] is None
+
+
+def test_gemini_free_tier_model_is_eligible_without_paid_opt_in() -> None:
+    from app.providers.models import model_record, gemini_free_tier_pricing
+
+    provider = {
+        "id": "gemini",
+        "name": "Google Gemini",
+        "classification": "free_tier",
+        "requires_paid_opt_in": True,
+        "reasons": [],
+        "config": {
+            "enabled": True,
+            "paid_opt_in": False,
+            "last_test_status": "connected",
+            "last_latency_ms": 703,
+            "priority": 100,
+            "default_model": "gemini-3.8-flash",
+        },
+    }
+    model = model_record(
+        "gemini-3.8-flash",
+        capabilities=["coding"],
+        pricing=gemini_free_tier_pricing("gemini-3.8-flash"),
+    )
+    selected, reason = evaluate_candidate(
+        provider,
+        model,
+        {"task_type": "coding", "required_context": 0, "requires_tools": False},
+        {
+            "allowed_models": None,
+            "blocked_models": [],
+            "local_first": True,
+            "preferred_providers": [],
+            "require_tested_providers": False,
+        },
+        mode="free",
+    )
+    assert selected is not None, reason
+    assert selected["provider_id"] == "gemini"
+    assert selected["model"] == "gemini-3.8-flash"
+
+
+def test_unverified_and_negative_hosted_pricing_requires_paid_approval(monkeypatch) -> None:
+    created = []
+
+    def fake_create(kind, subject_id, *, payload, reason):
+        created.append((kind, subject_id, payload, reason))
+        return {"id": "approval-unpriced"}
+
+    monkeypatch.setattr(provider_runtime, "create_approval", fake_create)
+    for pricing in (
+        None,
+        {"prompt_per_million_usd": -1, "completion_per_million_usd": 0},
+        {"prompt_per_million_usd": 0},
+    ):
+        with pytest.raises(ProviderError) as required:
+            provider_runtime._authorize_paid_candidate(
+                {
+                    "provider_id": "openrouter",
+                    "provider_name": "OpenRouter",
+                    "model": "unpriced-model",
+                    "classification": "free_tier",
+                    "pricing": pricing,
+                },
+                approval_id=None,
+                subject_id="chat-123",
+                task_type="chat",
+            )
+        assert required.value.code == "paid_approval_required"
+    assert len(created) == 3
+    assert "unpriced" in created[0][3].lower() or "unknown" in created[0][3].lower()
+
+
+def test_verified_free_hosted_model_does_not_require_paid_approval(monkeypatch) -> None:
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Verified zero-cost model must not request paid approval.")
+
+    monkeypatch.setattr(provider_runtime, "create_approval", unexpected)
+    monkeypatch.setattr(provider_runtime, "consume_approval", unexpected)
+    provider_runtime._authorize_paid_candidate(
+        {
+            "provider_id": "openrouter",
+            "provider_name": "OpenRouter",
+            "model": "free-model",
+            "classification": "free_tier",
+            "pricing": {
+                "prompt_per_million_usd": 0,
+                "completion_per_million_usd": 0,
+                "all_listed_prices_zero": True,
+            },
+        },
+        approval_id=None,
+        subject_id="chat-123",
+        task_type="chat",
+    )
+
 
 def test_free_tier_provider_routes_only_verified_zero_price_models_automatically(
     client: TestClient,
@@ -480,6 +1034,7 @@ def test_gemini_api_key_uses_header_and_chat_generation_is_verified_separately(
     assert streamed.status_code == 200, streamed.text
     assert "Gemini stream verified." in streamed.text
 
+
 def test_gemini_free_tier_denial_is_clear_and_never_falls_back_to_paid(
     client: TestClient,
 ) -> None:
@@ -530,6 +1085,7 @@ def test_gemini_free_tier_denial_is_clear_and_never_falls_back_to_paid(
     assert "not eligible for Gemini API Free Tier" in sent.json()["detail"]
     assert "will not enable billing" in sent.json()["detail"]
     assert "AIzaSyGeminiFreeTierDenied" not in sent.text
+
 
 def test_anthropic_provider_discovery_and_generation(client: TestClient) -> None:
     api_key = "sk-ant-provider-test-secret"
@@ -630,6 +1186,7 @@ def test_ollama_provider_discovery_and_generation(client: TestClient) -> None:
     assert probe.status_code == 200, probe.text
     assert probe.json()["text"] == "Ollama connection verified."
 
+
 def test_openai_deepseek_and_groq_provider_adapters(client: TestClient) -> None:
     provider_keys = {
         "openai": "sk-openai-provider-test",
@@ -704,6 +1261,7 @@ def test_lm_studio_local_provider_adapter(client: TestClient) -> None:
     assert probe.status_code == 200, probe.text
     assert probe.json()["text"] == "LM Studio connection verified."
 
+
 def test_openrouter_provider_chat_generation(client: TestClient) -> None:
     api_key = "sk-or-provider-test-secret"
     configured = client.put(
@@ -756,7 +1314,7 @@ def test_router_error_explains_gemini_free_tier_pricing_gate(client: TestClient)
         "/api/v1/providers/gemini",
         json={
             "enabled": True,
-            "default_model": "gemini-3.8-flash",
+            "default_model": "gemini-2.5-flash",
             "api_key": "AIzaSyGeminiRouterDiagnostic",
         },
     )
@@ -769,8 +1327,8 @@ def test_router_error_explains_gemini_free_tier_pricing_gate(client: TestClient)
             json={
                 "models": [
                     {
-                        "name": "models/gemini-3.8-flash",
-                        "displayName": "Gemini 3.8 Flash",
+                        "name": "models/gemini-2.5-flash",
+                        "displayName": "Gemini 2.5 Flash",
                         "supportedGenerationMethods": ["generateContent"],
                     }
                 ]

@@ -77,13 +77,31 @@ TOOL_MANIFESTS: list[dict[str, Any]] = [
         "implemented": True,
     },
     {
-        "id": "git.read",
-        "name": "Read Git state",
+        "id": "git.status",
+        "name": "Read Git status",
         "category": "filesystem",
-        "description": "Read Git status and diffs. Not implemented in this runtime.",
+        "description": "Read bounded local Git working-tree status for the selected project.",
         "risk": "read",
         "requires_approval": False,
-        "implemented": False,
+        "implemented": True,
+    },
+    {
+        "id": "git.branches",
+        "name": "List local Git branches",
+        "category": "filesystem",
+        "description": "List local branch names and the current branch without changing repository state.",
+        "risk": "read",
+        "requires_approval": False,
+        "implemented": True,
+    },
+    {
+        "id": "git.diff",
+        "name": "Read local Git diff",
+        "category": "filesystem",
+        "description": "Read bounded staged or unstaged local Git diffs without invoking external diff tools.",
+        "risk": "read",
+        "requires_approval": False,
+        "implemented": True,
     },
     {
         "id": "git.write",
@@ -106,7 +124,7 @@ TOOL_MANIFESTS: list[dict[str, Any]] = [
 ]
 
 TOOLS_BY_ID = {tool["id"]: tool for tool in TOOL_MANIFESTS}
-READ_ONLY_DEFAULT_TOOLS = ["workspace.list", "workspace.read", "workspace.search", "memory.search"]
+READ_ONLY_DEFAULT_TOOLS = ["workspace.list", "workspace.read", "workspace.search", "memory.search", "git.status", "git.branches", "git.diff"]
 BUILDER_ROLES = {"frontend", "backend", "database", "devops"}
 
 

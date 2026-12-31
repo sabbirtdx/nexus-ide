@@ -308,6 +308,8 @@ async def send_message(
     *,
     provider_id: str | None = None,
     model: str | None = None,
+    mode: str = "pro",
+    approval_id: str | None = None,
 ) -> dict[str, Any]:
     chat, user_message, prompt_messages = _prepare_turn(chat_id, content)
     try:
@@ -317,8 +319,10 @@ async def send_message(
             project_id=chat["project_id"],
             manual_provider=provider_id,
             manual_model=model,
+            mode=mode,
             kind="chat",
             reference_id=chat_id,
+            approval_id=approval_id,
         )
     except ProviderError as exc:
         error_message = add_message(chat_id, "assistant", "", status="error", error=exc.message)
@@ -363,6 +367,8 @@ async def stream_message(
     *,
     provider_id: str | None = None,
     model: str | None = None,
+    mode: str = "pro",
+    approval_id: str | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames for a routed chat response, persisting real progress only."""
     chat, _user_message, prompt_messages = _prepare_turn(chat_id, content)
@@ -387,8 +393,10 @@ async def stream_message(
             project_id=chat["project_id"],
             manual_provider=provider_id,
             manual_model=model,
+            mode=mode,
             kind="chat",
             reference_id=chat_id,
+            approval_id=approval_id,
         ):
             event_type = event.get("type")
             if event_type == "meta":

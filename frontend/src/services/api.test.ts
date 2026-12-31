@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest, clearAccessToken, errorText, setAccessToken, withQuery } from './api'
+import { ApiError, apiRequest, clearAccessToken, errorText, setAccessToken, streamChat, withQuery } from './api'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -141,5 +141,28 @@ describe('remote access tokens', () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
     vi.unstubAllGlobals()
+  })
+})
+
+
+describe('streamChat', () => {
+  it('parses CRLF-delimited SSE frames', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('data: {"type":"delta","text":"hello"}\r\n\r\ndata: {"type":"done"}\r\n\r\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const events: Array<{ type: string; text?: string }> = []
+
+    await streamChat('chat-1', 'prompt', {
+      onEvent: event => events.push(event as { type: string; text?: string }),
+    })
+
+    expect(events).toEqual([
+      { type: 'delta', text: 'hello' },
+      { type: 'done' },
+    ])
   })
 })

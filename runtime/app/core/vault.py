@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,12 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.core.utils import mask_secret, new_id, utc_now
+from app.core.windows_acl import (
+    WindowsACLUnavailable,
+    is_reparse_point,
+    secure_directory,
+    secure_file,
+)
 from app.database.connection import get_connection, get_data_dir
 
 
@@ -22,32 +29,93 @@ def _master_key_path() -> Path:
     return get_data_dir() / "vault.key"
 
 
+def _read_master_key(path: Path) -> bytes | None:
+    """Read a key without following symlinks and reject non-regular files."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    if is_reparse_point(path):
+        raise VaultError("The local vault key must not be a symbolic link or reparse point.")
+    if os.name == "nt" and path.exists():
+        if not path.is_file():
+            raise VaultError("The local vault key must be a regular file.")
+        try:
+            secure_file(path)
+        except WindowsACLUnavailable as exc:
+            raise VaultError("The Windows vault key ACL could not be secured.") from exc
+    try:
+        descriptor = os.open(path, flags)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise VaultError("The local vault key could not be opened safely.") from exc
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise VaultError("The local vault key must be a regular file.")
+        if os.name != "nt":
+            # Tighten permissions on pre-existing keys as well as newly-created
+            # ones. The data directory is also restricted to its owner.
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            key = handle.read(33)
+    except OSError as exc:
+        raise VaultError("The local vault key could not be read safely.") from exc
+    finally:
+        os.close(descriptor)
+    if len(key) != 32:
+        raise VaultError("The local vault key is corrupted.")
+    return key
+
+
 def _load_master_key(*, create: bool = True) -> bytes | None:
     path = _master_key_path()
-    if path.exists():
-        try:
-            key = path.read_bytes()
-        except OSError as exc:
-            raise VaultError("The local vault key could not be read.") from exc
-        if len(key) != 32:
-            raise VaultError("The local vault key is corrupted.")
-        return key
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name != "nt":
+            os.chmod(path.parent, 0o700)
+        else:
+            secure_directory(path.parent)
+    except (OSError, WindowsACLUnavailable) as exc:
+        raise VaultError("The local vault directory could not be secured.") from exc
+
+    existing_key = _read_master_key(path)
+    if existing_key is not None:
+        return existing_key
     if not create:
         return None
-    path.parent.mkdir(parents=True, exist_ok=True)
+
     key = os.urandom(32)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(path, flags, 0o600)
     except FileExistsError:
-        return _load_master_key(create=True)
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(key)
-        handle.flush()
-        os.fsync(handle.fileno())
+        # Another process created the key after our initial read.
+        existing_key = _read_master_key(path)
+        if existing_key is None:
+            raise VaultError("The local vault key disappeared during creation.")
+        return existing_key
+    except OSError as exc:
+        raise VaultError("The local vault key could not be created safely.") from exc
+
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        if os.name != "nt":
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=False) as handle:
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        raise VaultError("The local vault key could not be written safely.") from exc
+    finally:
+        os.close(descriptor)
+    if os.name == "nt":
+        try:
+            secure_file(path)
+        except WindowsACLUnavailable as exc:
+            raise VaultError("The Windows vault key ACL could not be secured.") from exc
     return key
 
 

@@ -124,14 +124,97 @@ def detect_sandbox(*, force: bool = False) -> dict[str, Any]:
     return dict(info)
 
 
+def detect_resource_controls(
+    cgroup_root: str = "/sys/fs/cgroup",
+    proc_cgroup_file: str = "/proc/self/cgroup",
+) -> dict[str, Any]:
+    """Read current cgroup-v2 delegation prerequisites without changing host state.
+
+    This is discovery only. It never creates cgroups, writes controller files,
+    or claims resource limits are enforced.
+    """
+    root = os.path.realpath(cgroup_root)
+    version_file = os.path.join(root, "cgroup.controllers")
+    current_relative = ""
+    try:
+        with open(proc_cgroup_file, "r", encoding="ascii") as handle:
+            for line in handle:
+                hierarchy, _controllers, path = line.rstrip("\n").split(":", 2)
+                if hierarchy == "0":
+                    current_relative = path.lstrip("/")
+                    break
+    except (OSError, UnicodeError, ValueError):
+        current_relative = ""
+
+    candidate = os.path.realpath(os.path.join(root, current_relative))
+    try:
+        contained = os.path.commonpath((root, candidate)) == root
+    except ValueError:
+        contained = False
+    current_dir = candidate if contained and os.path.isdir(candidate) else root
+
+    def read_words(filename: str) -> set[str]:
+        try:
+            with open(os.path.join(current_dir, filename), "r", encoding="ascii") as handle:
+                return set(handle.read().split())
+        except (OSError, UnicodeError):
+            return set()
+
+    available = read_words("cgroup.controllers")
+    enabled = read_words("cgroup.subtree_control")
+    required = {"cpu", "memory", "pids"}
+    missing = sorted(required - available)
+    not_enabled = sorted(required - enabled)
+    writable = os.access(current_dir, os.W_OK)
+    is_v2 = os.path.isfile(version_file)
+    return {
+        "cgroup_version": 2 if is_v2 else None,
+        "current_cgroup": current_relative,
+        "available_controllers": sorted(available),
+        "enabled_controllers": sorted(enabled),
+        "required_controllers": sorted(required),
+        "missing_controllers": missing,
+        "controllers_not_enabled": not_enabled,
+        "cgroup_root_writable": os.access(root, os.W_OK),
+        "current_cgroup_writable": writable,
+        "delegation_verified": False,
+        "enforcement_ready": False,
+        "status": (
+            "prerequisites_detected"
+            if is_v2 and not missing and not not_enabled and writable
+            else "unavailable"
+        ),
+    }
+
 def get_terminal_status() -> dict[str, Any]:
     sandbox = detect_sandbox()
+    resource_controls = detect_resource_controls()
     return {
         "supported": sandbox["available"],
         "status": "available" if sandbox["available"] else "blocked",
         "approval_required": True,
         "fallback_to_host": False,
         "sandbox": sandbox,
+        "resource_controls": resource_controls,
+        # These are bounded-work safeguards, not kernel CPU/RAM/PID quotas.
+        # Keep the distinction explicit so Android/Termux is never presented
+        # as having hard resource isolation when cgroup delegation is absent.
+        "resource_safety": {
+            "hard_cpu_limit": resource_controls["enforcement_ready"],
+            "hard_memory_limit": resource_controls["enforcement_ready"],
+            "hard_pid_limit": resource_controls["enforcement_ready"],
+            "command_timeout_seconds": MAX_TIMEOUT_SECONDS,
+            "command_output_limit_chars": MAX_OUTPUT_CHARS,
+            "interactive_session_limit": 4,
+            "interactive_idle_timeout_seconds": 600,
+            "interactive_max_duration_seconds": 3600,
+            "host_shell_fallback": False,
+            "status": (
+                "kernel_limits_available"
+                if resource_controls["enforcement_ready"]
+                else "bounded_execution_only"
+            ),
+        },
         "capabilities": {
             "execute": sandbox["available"],
             # Interactive sessions stream over SSE when the sandbox exists;
