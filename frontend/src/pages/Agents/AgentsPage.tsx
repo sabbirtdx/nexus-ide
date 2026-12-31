@@ -5,6 +5,7 @@ import { api, errorText, withQuery } from '../../services/api'
 import { useProjects } from '../../hooks/useProjects'
 import { EmptyState, ErrorNotice, JsonView, LoadingBlock, Modal, PageHeader, ProjectSelect, Section, StatusBadge } from '../../components/ui'
 import { formatDate, shortId } from '../../lib/format'
+import OpenCodePanel from './OpenCodePanel'
 
 type RoleInfo = {
   id: string
@@ -101,7 +102,7 @@ export default function AgentsPage() {
       <PageHeader
         icon={<Bot size={21} />}
         title="AI Agents"
-        description="Ten specialist roles run inside autonomous task runs or workflows through the routed model runtime. Each run persists its contract and output; nothing here executes tools directly."
+        description="Ten specialist roles run inside autonomous task runs or workflows through the routed model runtime. The local OpenCode ACP integration runs coding sessions in isolated workspace copies behind paid_usage approvals and returns reviewable proposals."
         actions={
           <Link to="/tasks" className="secondary-button small-button">
             Open Task History
@@ -130,9 +131,11 @@ export default function AgentsPage() {
         </div>
       </Section>
 
+      <OpenCodePanel projects={projects} onSessionFinished={() => void loadRuns()} />
+
       <Section
         title="Agent run history"
-        description="Completed agent executions persisted locally, including mocked or live provider runs. Output is redacted before saving."
+        description="All persisted agent executions, including completed, failed, and cancelled runs from mocked or live providers. Output is redacted before saving."
         actions={
           <div className="row-actions">
             <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} allowAll label="" />

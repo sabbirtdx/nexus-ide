@@ -158,6 +158,8 @@ export async function streamChat(
   options: {
     providerId?: string
     model?: string
+    mode?: 'free' | 'pro'
+    approvalId?: string
     signal?: AbortSignal
     onEvent: (event: ChatStreamEvent) => void
   },
@@ -165,6 +167,8 @@ export async function streamChat(
   const body: Record<string, unknown> = { content }
   if (options.providerId) body.provider_id = options.providerId
   if (options.model) body.model = options.model
+  if (options.mode) body.mode = options.mode
+  if (options.approvalId) body.approval_id = options.approvalId
   let response: Response
   try {
     response = await fetch(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/stream`, {
@@ -205,7 +209,7 @@ export async function streamChat(
   for (;;) {
     const { value, done } = await reader.read()
     if (done) break
-    buffer += decoder.decode(value, { stream: true })
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n?/g, '\n')
     let boundary = buffer.indexOf('\n\n')
     while (boundary !== -1) {
       flush(buffer.slice(0, boundary))
@@ -213,7 +217,73 @@ export async function streamChat(
       boundary = buffer.indexOf('\n\n')
     }
   }
-  buffer += decoder.decode()
+  buffer = (buffer + decoder.decode()).replace(/\r\n?/g, '\n')
+  if (buffer.trim()) flush(buffer)
+}
+
+export type OpenCodeStreamEvent = {
+  type: string
+  event?: Record<string, unknown>
+  session?: Record<string, unknown>
+}
+
+/** Consume the SSE stream of an OpenCode ACP session until it completes or closes. */
+export async function streamOpenCodeSession(
+  sessionId: string,
+  afterId: number,
+  onEvent: (event: OpenCodeStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const path = `/opencode/sessions/${encodeURIComponent(sessionId)}/stream`
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${withQuery(path, { after_id: afterId || undefined })}`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream', ...authHeaders() },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    throw new ApiError(`Cannot reach the local runtime at ${runtimeOriginLabel()}. Is it running?`, 0)
+  }
+  if (!response.ok || !response.body) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      payload = null
+    }
+    throw new ApiError(detailMessage(payload, response.status), response.status)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const flush = (frame: string) => {
+    for (const line of frame.split('\n')) {
+      if (!line.startsWith('data:')) continue
+      const raw = line.slice(5).trim()
+      if (!raw) continue
+      try {
+        onEvent(JSON.parse(raw) as OpenCodeStreamEvent)
+      } catch {
+        // Ignore malformed frames rather than aborting the stream.
+      }
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n?/g, '\n')
+    let boundary = buffer.indexOf('\n\n')
+    while (boundary !== -1) {
+      flush(buffer.slice(0, boundary))
+      buffer = buffer.slice(boundary + 2)
+      boundary = buffer.indexOf('\n\n')
+    }
+  }
+  buffer = (buffer + decoder.decode()).replace(/\r\n?/g, '\n')
   if (buffer.trim()) flush(buffer)
 }
 
@@ -265,7 +335,7 @@ export async function streamTerminalSession(
   for (;;) {
     const { value, done } = await reader.read()
     if (done) break
-    buffer += decoder.decode(value, { stream: true })
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n?/g, '\n')
     let boundary = buffer.indexOf('\n\n')
     while (boundary !== -1) {
       flush(buffer.slice(0, boundary))
@@ -273,6 +343,6 @@ export async function streamTerminalSession(
       boundary = buffer.indexOf('\n\n')
     }
   }
-  buffer += decoder.decode()
+  buffer = (buffer + decoder.decode()).replace(/\r\n?/g, '\n')
   if (buffer.trim()) flush(buffer)
 }

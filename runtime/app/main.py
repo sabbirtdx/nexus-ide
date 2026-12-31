@@ -25,6 +25,7 @@ from app.backups.service import backup_scheduler_loop, recover_stale_backups
 from app.chats.routes import router as chats_router
 from app.chats.service import cancel_all_chat_streams
 from app.connections.routes import router as connections_router
+from app.git.routes import router as git_router
 from app.core.config import settings
 from app.database.connection import get_connection, initialize_database, verify_database_integrity
 from app.core.audit import record_audit
@@ -32,6 +33,8 @@ from app.core.utils import truncate
 from app.mcp.routes import router as mcp_router
 from app.marketplace.routes import router as marketplace_router
 from app.memory.routes import router as memory_router
+from app.opencode_acp.routes import router as opencode_router
+from app.opencode_acp.service import cancel_all_opencode_sessions, recover_stale_opencode_sessions
 from app.orchestrator.routes import router as orchestrator_router
 from app.orchestrator.service import cancel_all_runs, recover_stale_runs
 from app.projects.routes import router as projects_router
@@ -134,6 +137,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             application.state.recovered[label] = 0
             application.state.recovery_errors[label] = type(exc).__name__
             logger.exception("Startup recovery failed for %s; continuing startup.", label)
+    try:
+        recover_stale_opencode_sessions()
+    except Exception:
+        logger.exception("Startup recovery failed for OpenCode sessions; continuing startup.")
     stop_event = asyncio.Event()
     application.state.stop_event = stop_event
     background = [
@@ -169,6 +176,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             ("chat stream cleanup", cancel_all_chat_streams),
             ("terminal process cleanup", terminate_active_terminals),
             ("interactive terminal session cleanup", close_all_sessions),
+            ("OpenCode ACP session cleanup", cancel_all_opencode_sessions),
             ("agent run cancellation", cancel_all_runs),
             ("workflow run cancellation", cancel_all_workflow_runs),
         ):
@@ -224,12 +232,14 @@ for _router in (
     memory_router,
     orchestrator_router,
     agents_router,
+    opencode_router,
     terminal_router,
     backups_router,
     workflows_router,
     mcp_router,
     marketplace_router,
     connections_router,
+    git_router,
     security_router,
     auth_router,
 ):

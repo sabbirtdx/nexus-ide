@@ -15,6 +15,49 @@ def blocked_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.terminal.service.detect_sandbox", blocked_sandbox)
 
 
+def test_resource_control_probe_is_read_only_and_does_not_claim_enforcement(tmp_path: Path) -> None:
+    from app.terminal.service import detect_resource_controls
+
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu memory pids\n", encoding="ascii")
+    (root / "cgroup.subtree_control").write_text("cpu memory pids\n", encoding="ascii")
+    proc = tmp_path / "proc-cgroup"
+    proc.write_text("0::/\\n", encoding="ascii")
+
+    result = detect_resource_controls(str(root), str(proc))
+
+    assert result["cgroup_version"] == 2
+    assert result["available_controllers"] == ["cpu", "memory", "pids"]
+    assert result["missing_controllers"] == []
+    assert result["controllers_not_enabled"] == []
+    assert result["current_cgroup_writable"] is True
+    assert result["cgroup_root_writable"] is True
+    assert result["delegation_verified"] is False
+    assert result["enforcement_ready"] is False
+    assert result["status"] == "prerequisites_detected"
+    assert set(root.iterdir()) == {root / "cgroup.controllers", root / "cgroup.subtree_control"}
+
+
+def test_resource_control_probe_reports_missing_controllers(tmp_path: Path) -> None:
+    from app.terminal.service import detect_resource_controls
+
+    root = tmp_path / "cgroup"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu\n", encoding="ascii")
+    (root / "cgroup.subtree_control").write_text("cpu\n", encoding="ascii")
+    proc = tmp_path / "proc-cgroup"
+    proc.write_text("0::/\\n", encoding="ascii")
+
+    result = detect_resource_controls(str(root), str(proc))
+
+    assert result["missing_controllers"] == ["memory", "pids"]
+    assert result["controllers_not_enabled"] == ["memory", "pids"]
+    assert result["delegation_verified"] is False
+    assert result["enforcement_ready"] is False
+    assert result["status"] == "unavailable"
+
+
 def test_terminal_status_reports_blocked_without_host_fallback(
     client: TestClient, blocked_terminal: None
 ) -> None:
@@ -28,6 +71,21 @@ def test_terminal_status_reports_blocked_without_host_fallback(
     assert body["capabilities"]["interactive_shell"] is False
     assert body["capabilities"]["streaming_output"] is False
     assert "bubblewrap" in body["blocked_reason"]
+
+    resource_safety = body["resource_safety"]
+    assert resource_safety["hard_cpu_limit"] is False
+    assert resource_safety["hard_memory_limit"] is False
+    assert resource_safety["hard_pid_limit"] is False
+    assert resource_safety["status"] == "bounded_execution_only"
+    assert resource_safety["command_timeout_seconds"] == 300
+    assert resource_safety["command_output_limit_chars"] == 200_000
+    assert resource_safety["host_shell_fallback"] is False
+
+    resource_controls = body["resource_controls"]
+    assert resource_controls["required_controllers"] == ["cpu", "memory", "pids"]
+    assert resource_controls["delegation_verified"] is False
+    assert resource_controls["enforcement_ready"] is False
+    assert resource_controls["status"] in {"unavailable", "prerequisites_detected"}
 
     probed = client.post("/api/v1/terminal/status/probe")
     assert probed.status_code == 200

@@ -158,7 +158,31 @@ function normalizePath(value: string): string {
   return value.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 }
 
-const PREVIEW_BLOB_CSP = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:"
+const PREVIEW_BLOB_CSP = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; navigate-to 'none'"
+
+function buildStaticPreviewDocument(source: string): string {
+  const doc = new DOMParser().parseFromString(source, 'text/html')
+  // The preview is intentionally static. Strip navigation and active embedding
+  // surfaces even though the iframe sandbox and CSP already block script/forms.
+  doc.querySelectorAll('script, link, base, form, iframe, frame, object, embed, portal').forEach(node => node.remove())
+  doc.querySelectorAll('meta[http-equiv="refresh" i]').forEach(node => node.remove())
+  doc.querySelectorAll('a[href], area[href]').forEach(node => node.removeAttribute('href'))
+  // Defense in depth: remove inline event handlers and document capabilities even
+  // though the sandboxed iframe and restrictive CSP already prevent script execution.
+  doc.querySelectorAll('*').forEach(node => {
+    for (const attribute of Array.from(node.attributes)) {
+      const name = attribute.name.toLowerCase()
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'ping' || name === 'formaction') {
+        node.removeAttribute(attribute.name)
+      }
+    }
+  })
+  const meta = doc.createElement('meta')
+  meta.setAttribute('http-equiv', 'Content-Security-Policy')
+  meta.setAttribute('content', PREVIEW_BLOB_CSP)
+  doc.head.prepend(meta)
+  return `<!doctype html>\n${doc.documentElement.outerHTML}`
+}
 
 function parentOf(path: string): string {
   const index = path.lastIndexOf('/')
@@ -177,6 +201,7 @@ export default function CodeWorkspacePage() {
   const rawTab = params.get('tab')
   const queryTab = rawTab === 'proposals' || rawTab === 'preview' ? rawTab : 'files'
   const queryProposal = params.get('proposal') ?? ''
+  const queryFile = params.get('file') ?? ''
 
   const [projectId, setProjectId] = useState(queryProject)
   const [tab, setTab] = useState<'files' | 'proposals' | 'preview'>(queryTab)
@@ -247,6 +272,7 @@ export default function CodeWorkspacePage() {
   const searchRequestRef = useRef(0)
   const proposalListRequestRef = useRef(0)
   const proposalDetailRequestRef = useRef(0)
+  const initialFileRequestRef = useRef('')
 
   useEffect(() => {
     setPreviewSourceUrl('')
@@ -271,12 +297,7 @@ export default function CodeWorkspacePage() {
       } else {
         const source = await response.text()
         if (controller.signal.aborted) return
-        const doc = new DOMParser().parseFromString(source, 'text/html')
-        const meta = doc.createElement('meta')
-        meta.setAttribute('http-equiv', 'Content-Security-Policy')
-        meta.setAttribute('content', PREVIEW_BLOB_CSP)
-        doc.head.prepend(meta)
-        const sanitized = `<!doctype html>\n${doc.documentElement.outerHTML}`
+        const sanitized = buildStaticPreviewDocument(source)
         createdUrl = URL.createObjectURL(new Blob([sanitized], { type: 'text/html' }))
         setPreviewKind('html')
       }
@@ -561,6 +582,15 @@ export default function CodeWorkspacePage() {
       if (requestId === fileRequestRef.current) setLoadingFile(false)
     }
   }
+
+  useEffect(() => {
+    if (!queryFile || !projectId || projectRef.current !== projectId) return
+    const requestKey = `${projectId}:${queryFile}`
+    if (initialFileRequestRef.current === requestKey) return
+    initialFileRequestRef.current = requestKey
+    void loadFile(queryFile)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryFile, projectId])
 
   function openEntry(entry: Entry) {
     if (entry.kind === 'directory') {
@@ -885,6 +915,8 @@ export default function CodeWorkspacePage() {
       setApplyPending(null)
       if (result.status === 'applied' || result.status === 'partially_applied') {
         setNotice(`Proposal ${shortId(detail.id)} ${result.status === 'applied' ? 'applied' : 'partially applied'}.`)
+        // Refresh the file tree after writes/deletes, without reloading editor tabs or discarding drafts.
+        void loadListing(projectId, currentPath)
       }
       void loadProposals(true)
       if (result.status === 'conflict') {

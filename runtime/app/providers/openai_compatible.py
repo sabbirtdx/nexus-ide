@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from decimal import Decimal, InvalidOperation
 from typing import Any, AsyncIterator
 
@@ -20,6 +21,49 @@ from app.providers.errors import ProviderError
 from app.providers.models import coerce_context_window, infer_capabilities, model_record
 
 STREAM_USAGE_PROVIDERS = {"openai", "openrouter", "groq", "deepseek"}
+
+
+def _exact_price(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        parsed = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    if not parsed.is_finite() or parsed < 0:
+        return None
+    return parsed
+
+
+def _parse_model_pricing(raw_pricing: Any) -> dict[str, float | bool] | None:
+    """Parse per-token pricing without treating missing/negative/tiny values as free."""
+    if not isinstance(raw_pricing, dict):
+        return None
+    exact = {key: _exact_price(value) for key, value in raw_pricing.items()}
+    if any(value is None for value in exact.values()):
+        return None
+    prompt_price = exact.get("prompt")
+    completion_price = exact.get("completion")
+    if prompt_price is None or completion_price is None:
+        return None
+    all_listed_prices_zero = all(value == 0 for value in exact.values())
+    if prompt_price == 0 and completion_price == 0 and not all_listed_prices_zero:
+        return None
+    per_million_prompt = prompt_price * Decimal(1_000_000)
+    per_million_completion = completion_price * Decimal(1_000_000)
+    prompt_per_million = float(per_million_prompt)
+    completion_per_million = float(per_million_completion)
+    if not math.isfinite(prompt_per_million) or not math.isfinite(completion_per_million):
+        return None
+    if (per_million_prompt > 0 and prompt_per_million == 0) or (
+        per_million_completion > 0 and completion_per_million == 0
+    ):
+        return None
+    return {
+        "prompt_per_million_usd": prompt_per_million,
+        "completion_per_million_usd": completion_per_million,
+        "all_listed_prices_zero": all_listed_prices_zero,
+    }
 
 
 class OpenAICompatibleAdapter(BaseAdapter):
@@ -65,38 +109,12 @@ class OpenAICompatibleAdapter(BaseAdapter):
                 modalities = architecture.get("input_modalities")
                 if isinstance(modalities, list) and "image" in modalities:
                     explicit.append("vision")
-            pricing: dict[str, Any] | None = None
-            raw_pricing = item.get("pricing")
-            if isinstance(raw_pricing, dict):
-                try:
-                    raw_prompt = raw_pricing.get("prompt")
-                    raw_completion = raw_pricing.get("completion")
-                    if (
-                        isinstance(raw_prompt, bool)
-                        or isinstance(raw_completion, bool)
-                        or raw_prompt is None
-                        or raw_completion is None
-                    ):
-                        raise ValueError("Model pricing must include both prompt and completion values.")
-                    if any(
-                        isinstance(value, bool) or value is None
-                        for value in raw_pricing.values()
-                    ):
-                        raise ValueError("Every published model price must be numeric.")
-                    exact_prices = [Decimal(str(value)) for value in raw_pricing.values()]
-                    if any(not value.is_finite() for value in exact_prices):
-                        raise ValueError("Every published model price must be finite.")
-                    prompt_price = float(Decimal(str(raw_prompt)))
-                    completion_price = float(Decimal(str(raw_completion)))
-                    pricing = {
-                        "prompt_per_million_usd": round(prompt_price * 1_000_000, 6),
-                        "completion_per_million_usd": round(completion_price * 1_000_000, 6),
-                        "all_listed_prices_zero": all(value == 0 for value in exact_prices),
-                    }
-                    if prompt_price > 0 or completion_price > 0:
-                        explicit.append("paid")
-                except (InvalidOperation, TypeError, ValueError):
-                    pricing = None
+            pricing = _parse_model_pricing(item.get("pricing"))
+            if pricing is None:
+                if isinstance(item.get("pricing"), dict):
+                    explicit.append("unknown-pricing")
+            elif pricing["prompt_per_million_usd"] > 0 or pricing["completion_per_million_usd"] > 0:
+                explicit.append("paid")
             models.append(
                 model_record(
                     model_id,

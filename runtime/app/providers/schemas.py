@@ -22,3 +22,7 @@ class ProviderChatTest(BaseModel):
         max_length=500,
     )
 
+
+class ProviderGenerationTest(BaseModel):
+    model: str | None = Field(default=None, max_length=200)
+    approval_id: str | None = Field(default=None, max_length=100)

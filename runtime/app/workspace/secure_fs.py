@@ -7,10 +7,13 @@ not expose equivalent portable openat semantics there.
 from __future__ import annotations
 
 import hashlib
+import ctypes
+import ctypes.util
 import errno
 import hmac
 import os
 import stat
+import sys
 import uuid
 import threading
 from functools import wraps
@@ -35,6 +38,94 @@ def _serialize_mutation(function):
             return function(*args, **kwargs)
     return wrapped
 
+
+def _link_no_replace(src_name: str, dst_name: str, src_fd: int, dst_fd: int) -> None:
+    """Create a hard link without replacing the destination, including on Android.
+
+    Python builds for Android may omit os.link even though bionic exports
+    linkat(). Keep both directory descriptors and relative names so this
+    operation remains anchored to the already-validated workspace parents.
+    """
+    link = getattr(os, "link", None)
+    if link is not None:
+        try:
+            link(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+            return
+        except NotImplementedError:
+            pass
+
+    libc_name = ctypes.util.find_library("c")
+    try:
+        libc = ctypes.CDLL(libc_name or None, use_errno=True)
+        linkat = libc.linkat
+    except (OSError, AttributeError) as exc:
+        raise OSError(errno.ENOTSUP, "Atomic no-overwrite rename is unsupported on this platform.") from exc
+
+    linkat.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    linkat.restype = ctypes.c_int
+    result = linkat(src_fd, os.fsencode(src_name), dst_fd, os.fsencode(dst_name), 0)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        if error_number == errno.EEXIST:
+            raise FileExistsError(error_number, os.strerror(error_number), dst_name)
+        raise OSError(error_number, os.strerror(error_number), dst_name)
+
+def _renameat2_no_replace(src_name: str, dst_name: str, src_fd: int, dst_fd: int) -> bool:
+    """Use Linux/Android renameat2(RENAME_NOREPLACE) when available.
+
+    Returns False when the platform or filesystem does not support the flag so
+    the caller can fall back to the hard-link based implementation.
+    """
+    if not sys.platform.startswith(("linux", "android")):
+        return False
+    libc_name = ctypes.util.find_library("c")
+    try:
+        libc = ctypes.CDLL(libc_name or None, use_errno=True)
+        renameat2 = libc.renameat2
+    except (OSError, AttributeError):
+        return False
+    renameat2.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
+    renameat2.restype = ctypes.c_int
+    result = renameat2(
+        src_fd,
+        os.fsencode(src_name),
+        dst_fd,
+        os.fsencode(dst_name),
+        1,  # RENAME_NOREPLACE
+    )
+    if result == 0:
+        return True
+    error_number = ctypes.get_errno()
+    if error_number == errno.EEXIST:
+        raise FileExistsError(error_number, os.strerror(error_number), dst_name)
+    unsupported = {errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP}
+    if hasattr(errno, "ENOTSUP"):
+        unsupported.add(errno.ENOTSUP)
+    if error_number in unsupported:
+        return False
+    raise OSError(error_number, os.strerror(error_number), dst_name)
+
+
+def _rename_no_replace(src_name: str, dst_name: str, src_fd: int, dst_fd: int) -> None:
+    if _renameat2_no_replace(src_name, dst_name, src_fd, dst_fd):
+        return
+    _link_no_replace(src_name, dst_name, src_fd, dst_fd)
+    try:
+        os.unlink(src_name, dir_fd=src_fd)
+    except OSError:
+        try:
+            os.unlink(dst_name, dir_fd=dst_fd)
+        except OSError:
+            pass
+        raise
+
+
 def _flags_directory() -> int:
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
@@ -43,12 +134,32 @@ def _raise_if_symlink_error(exc: OSError) -> None:
     if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
         raise UnsafeFilesystemPath("Symbolic links and non-directory path components are not allowed.") from exc
 
+def _secure_windows_directory(path: Path) -> None:
+    if os.name != "nt":
+        return
+    try:
+        from app.core.windows_acl import secure_directory
+        secure_directory(path)
+    except Exception as exc:
+        raise UnsafeFilesystemPath("Workspace directory ACL could not be secured.") from exc
+
+
+def _secure_windows_file(path: Path) -> None:
+    if os.name != "nt":
+        return
+    try:
+        from app.core.windows_acl import secure_file
+        secure_file(path)
+    except Exception as exc:
+        raise UnsafeFilesystemPath("Workspace file ACL could not be secured.") from exc
+
 @contextmanager
 def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iterator[tuple[int | None, str, Path]]:
     if not parts:
         raise UnsafeFilesystemPath("A file path is required.")
     fallback = root
     if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        _secure_windows_directory(fallback)
         for part in parts[:-1]:
             fallback = fallback / part
             if fallback.is_symlink():
@@ -57,6 +168,7 @@ def parent_handle(root: Path, parts: list[str], *, create: bool = False) -> Iter
                 fallback.mkdir(mode=0o700)
             if not fallback.is_dir():
                 raise UnsafeFilesystemPath("A parent directory is unavailable.")
+            _secure_windows_directory(fallback)
         yield None, parts[-1], fallback
         return
     try:
@@ -91,6 +203,7 @@ def read_file(root: Path, parts: list[str], limit: int) -> bytes:
             target = parent / name
             if target.is_symlink():
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
+            _secure_windows_file(target)
             handle = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         else:
             try:
@@ -124,6 +237,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
             if target.is_symlink():
                 raise UnsafeFilesystemPath("Symbolic links are not allowed.")
             if exists:
+                _secure_windows_file(target)
                 current = read_file(root, parts, 1_048_576)
                 if len(current) > 1_048_576:
                     raise ValueError("file_too_large")
@@ -139,6 +253,7 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 with os.fdopen(out, "wb") as stream:
                     stream.write(data); stream.flush(); os.fsync(stream.fileno())
                 os.replace(temp, target)
+                _secure_windows_file(target)
             except Exception:
                 temp.unlink(missing_ok=True)
                 raise
@@ -163,7 +278,10 @@ def atomic_write(root: Path, parts: list[str], data: bytes, expected_sha256: str
                 if expected_sha256 is None or not hmac.compare_digest(expected_sha256.lower(), current_hash):
                     raise FileConflict("File changed since it was loaded.")
                 exists = True
-                mode = stat.S_IMODE(info.st_mode)
+                # Workspace files are private to the runtime owner. Preserve
+                # owner execute/read/write bits, but never carry group/other
+                # permissions forward when atomically replacing a file.
+                mode = stat.S_IMODE(info.st_mode) & 0o700
             except FileNotFoundError:
                 if expected_sha256 is not None:
                     raise FileConflict("File no longer exists.")
@@ -193,6 +311,7 @@ def delete_file(root: Path, parts: list[str], expected_sha256: str) -> str:
             target = parent / name
             if target.is_symlink() or not target.is_file():
                 raise UnsafeFilesystemPath("Only regular files can be deleted.")
+            _secure_windows_file(target)
             data = read_file(root, parts, 1_048_576)
             digest = hashlib.sha256(data).hexdigest()
             if not hmac.compare_digest(expected_sha256.lower(), digest):
@@ -238,20 +357,22 @@ def rename_file(root: Path, source_parts: list[str], destination_parts: list[str
                 src = src_parent / src_name; dst = dst_parent / dst_name
                 if src.is_symlink() or dst.is_symlink() or dst.exists():
                     raise FileConflict("Destination is unavailable.")
+                _secure_windows_file(src)
                 os.rename(src, dst)
+                _secure_windows_file(dst)
             else:
                 try:
                     os.stat(dst_name, dir_fd=dst_fd, follow_symlinks=False)
                     raise FileConflict("Destination already exists.")
                 except FileNotFoundError:
                     pass
-                # link() is atomic and fails if the destination appeared after
-                # the existence check; plain rename() could overwrite it.
+                # Both primitives are atomic and fail if the destination
+                # appeared after the existence check; plain rename() could
+                # overwrite it.
                 try:
-                    os.link(src_name, dst_name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+                    _rename_no_replace(src_name, dst_name, src_fd, dst_fd)
                 except FileExistsError as exc:
                     raise FileConflict("Destination already exists.") from exc
-                os.unlink(src_name, dir_fd=src_fd)
                 os.fsync(src_fd)
                 if src_fd != dst_fd: os.fsync(dst_fd)
     return digest
@@ -262,10 +383,12 @@ def directory_handle(root: Path, parts: list[str]) -> Iterator[tuple[int | None,
     """Open a directory without following any component symlink."""
     fallback = root
     if os.name == "nt" or not hasattr(os, "O_NOFOLLOW"):
+        _secure_windows_directory(fallback)
         for part in parts:
             fallback = fallback / part
             if fallback.is_symlink() or not fallback.is_dir():
                 raise UnsafeFilesystemPath("Workspace directory is unavailable or symbolic.")
+            _secure_windows_directory(fallback)
         yield None, fallback
         return
     try:

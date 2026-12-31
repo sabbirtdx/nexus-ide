@@ -13,10 +13,11 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Zap,
 } from 'lucide-react'
-import { api, errorText } from '../../services/api'
+import { api, decideApproval, errorText } from '../../services/api'
 import { useProviders } from '../../hooks/useProviders'
 import type { ProviderRecord } from '../../hooks/useProviders'
 import { Checkbox, ErrorNotice, LoadingBlock, PageHeader, StateBadge } from '../../components/ui'
@@ -31,7 +32,7 @@ type ProviderDraft = {
   enabled: boolean
 }
 
-type TestResult = { ok: boolean; text: string }
+type TestResult = { ok: boolean; text: string; approvalId?: string; retryModel?: string }
 
 const CLASSIFICATION_HELP: Record<string, string> = {
   local: 'Runs on a local or loopback endpoint. No paid usage is expected.',
@@ -206,44 +207,63 @@ export default function ModelsPage() {
     }
   }
 
-  async function testProviderChat(provider: ProviderRecord) {
-    const model = provider.config.default_model.trim()
+  async function testGeneration(provider: ProviderRecord, retry?: { model: string; approvalId: string }) {
+    const model = (retry?.model ?? drafts[provider.id]?.default_model ?? provider.config.default_model ?? '').trim()
     if (!model) {
-      setErrorFor(provider.id, 'Set a default model before testing chat generation.')
+      setErrorFor(provider.id, 'Set a default model first so NEXUS can run a minimal generation check.')
       return
     }
-    const confirmed = window.confirm(
-      `Send one real generation request to ${provider.name} using ${model}? This may consume free quota or incur charges if the selected project/model is billable. NEXUS will not switch to a paid model automatically.`,
-    )
-    if (!confirmed) return
-    setBusyFor(provider.id, 'chat-test')
+    setBusyFor(provider.id, retry ? 'approve-generate' : 'generate')
     setErrorFor(provider.id, '')
     try {
       const result = await api.post<{
         ok: boolean
-        model: string
-        text: string
-        latency_ms: number
-        usage: Record<string, unknown>
-      }>(`/providers/${encodeURIComponent(provider.id)}/test-chat`, { model })
+        status: string
+        code?: string
+        error?: string
+        latency_ms?: number
+        model?: string
+        reply?: string
+        approval_id?: string
+      }>(
+        `/providers/${encodeURIComponent(provider.id)}/test-generation`,
+        retry ? { model, approval_id: retry.approvalId } : { model },
+      )
       setResults(prev => ({
         ...prev,
         [provider.id]: {
-          ok: result.ok,
-          text: `Chat generation succeeded with ${result.model} in ${result.latency_ms} ms: ${result.text.slice(0, 240)}`,
+          ok: Boolean(result.ok),
+          text: result.ok
+            ? `Generation OK in ${result.latency_ms ?? '?'} ms — ${result.model || model}: ${result.reply || '(empty reply)'}`
+            : result.status === 'approval_required'
+              ? `Paid approval required: ${result.error || 'Approve the request in Approvals, then retry.'}`
+              : `Generation failed: ${result.error || result.status || 'unknown error'}`,
+          approvalId: result.status === 'approval_required' ? result.approval_id : undefined,
+          retryModel: result.status === 'approval_required' ? model : undefined,
         },
       }))
       reload()
     } catch (reason) {
       setResults(prev => ({
         ...prev,
-        [provider.id]: { ok: false, text: errorText(reason, 'Chat generation test failed.') },
+        [provider.id]: { ok: false, text: errorText(reason, 'Generation test failed.') },
       }))
     } finally {
       setBusyFor(provider.id, '')
     }
   }
 
+  async function approveAndRetryGeneration(provider: ProviderRecord, approvalId: string, model: string) {
+    setBusyFor(provider.id, 'approve-generate')
+    setErrorFor(provider.id, '')
+    try {
+      await decideApproval(approvalId, true, 'Approved on Models page for one provider generation test.')
+      await testGeneration(provider, { model, approvalId })
+    } catch (reason) {
+      setErrorFor(provider.id, errorText(reason, 'Could not approve the generation request.'))
+      setBusyFor(provider.id, '')
+    }
+  }
   async function discoverModels(provider: ProviderRecord) {
     setBusyFor(provider.id, 'discover')
     setErrorFor(provider.id, '')
@@ -278,9 +298,10 @@ export default function ModelsPage() {
         <span>
           Free-first routing uses a free_tier model automatically only when its input and output prices are both explicitly $0.
           Paid or unknown models require the provider paid-usage opt-in and manual provider/model selection; automatic routing never
-          chooses paid or unknown models. Gemini and Groq do not expose per-model prices through their model-list APIs, so NEXUS
-          treats those models as unverified until you explicitly opt in. After updating NEXUS, use Discover models again
-          so cached OpenRouter models receive the complete pricing metadata required for verified-free routing.
+          chooses paid or unknown models. Gemini and Groq do not expose per-model prices through their model-list APIs; only the
+          explicitly verified free-tier Gemini models are treated as $0, while other Gemini and Groq models remain unverified until
+          you explicitly opt in. After updating NEXUS, use Discover models again so cached models receive the complete pricing
+          metadata required for verified-free routing.
         </span>
       </div>
       {notice && (
@@ -336,10 +357,10 @@ export default function ModelsPage() {
                     </button>
                     <button
                       className="secondary-button small-button"
-                      onClick={() => void testProviderChat(provider)}
-                      disabled={Boolean(providerBusy) || !provider.config.default_model}
+                      onClick={() => void testGeneration(provider)}
+                      disabled={Boolean(providerBusy)}
                     >
-                      {providerBusy === 'chat-test' ? <Loader2 size={13} className="spin" /> : <MessageSquare size={13} />} Test chat
+                      {providerBusy === 'generate' ? <Loader2 size={13} className="spin" /> : <MessageSquare size={13} />} Test chat
                     </button>
                     <button
                       className="ghost-button small-button"
@@ -372,6 +393,15 @@ export default function ModelsPage() {
                       Default: <strong className="mono">{provider.config.default_model}</strong>
                     </span>
                   )}
+                  {provider.config.last_generation && (
+                    <span>
+                      Last generation:{' '}
+                      <strong>
+                        {provider.config.last_generation.status} · {provider.config.last_generation.model}
+                        {provider.config.last_generation.tested_at ? ` · ${formatDate(provider.config.last_generation.tested_at)}` : ''}
+                      </strong>
+                    </span>
+                  )}
                 </div>
                 {provider.reasons.length > 0 && (
                   <ul className="reason-list">
@@ -393,6 +423,15 @@ export default function ModelsPage() {
                 {test && (
                   <div className={`notice ${test.ok ? 'notice-ok' : 'notice-error'}`} role="status">
                     <span>{test.text}</span>
+                    {!test.ok && test.approvalId && test.retryModel && (
+                      <button
+                        className="ghost-button small-button"
+                        onClick={() => void approveAndRetryGeneration(provider, test.approvalId!, test.retryModel!)}
+                        disabled={Boolean(providerBusy)}
+                      >
+                        {providerBusy === 'approve-generate' ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />} Approve &amp; retry
+                      </button>
+                    )}
                   </div>
                 )}
 

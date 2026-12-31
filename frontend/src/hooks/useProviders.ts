@@ -42,6 +42,14 @@ export type ProviderRecord = {
     last_test_at?: string | null
     last_latency_ms?: number | null
     last_error?: string
+    last_generation?: {
+      status: string
+      model: string
+      latency_ms?: number
+      error?: string
+      source?: string
+      tested_at?: string
+    } | null
     updated_at?: string | null
   }
 }

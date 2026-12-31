@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+from app.core.windows_acl import (
+    WindowsACLUnavailable,
+    is_reparse_point,
+    secure_directory,
+    secure_file,
+)
 
 
 def get_data_dir() -> Path:
@@ -24,6 +32,47 @@ def get_workspace_root() -> Path:
     return Path(configured).expanduser() if configured else get_data_dir() / "workspaces"
 
 
+def _validate_database_paths(data_dir: Path, database_path: Path) -> None:
+    """Reject redirected or non-regular database paths before SQLite opens them."""
+    try:
+        if data_dir.is_symlink():
+            raise RuntimeError("The NEXUS data directory must not be a symbolic link.")
+        if database_path.is_symlink():
+            raise RuntimeError("The NEXUS SQLite database must not be a symbolic link.")
+        for candidate in (
+            database_path,
+            Path(str(database_path) + "-wal"),
+            Path(str(database_path) + "-shm"),
+            Path(str(database_path) + "-journal"),
+        ):
+            if candidate.is_symlink():
+                raise RuntimeError("SQLite database and sidecar paths must not be symbolic links.")
+            if candidate.exists() and not stat.S_ISREG(candidate.lstat().st_mode):
+                raise RuntimeError("SQLite database and sidecar paths must be regular files.")
+    except OSError as exc:
+        raise RuntimeError("The NEXUS local database path could not be validated safely.") from exc
+
+
+def _secure_windows_database_files(data_dir: Path, database_path: Path) -> None:
+    """Protect the database and any pre-existing SQLite journal/WAL sidecars."""
+    if os.name != "nt":
+        return
+    try:
+        secure_directory(data_dir)
+        for candidate in (
+            database_path,
+            Path(str(database_path) + "-wal"),
+            Path(str(database_path) + "-shm"),
+            Path(str(database_path) + "-journal"),
+        ):
+            if is_reparse_point(candidate):
+                raise WindowsACLUnavailable("SQLite database paths must not be reparse points.")
+            if candidate.exists():
+                secure_file(candidate)
+    except WindowsACLUnavailable as exc:
+        raise RuntimeError("The Windows local database directory, file, or sidecar ACL could not be secured.") from exc
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     # The local database contains account/session metadata, project state, chat
@@ -31,12 +80,23 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     data_dir = get_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     database_path = data_dir / "nexus.sqlite3"
+    _validate_database_paths(data_dir, database_path)
     if os.name != "nt":
         os.chmod(data_dir, 0o700)
+    else:
+        # Protect the parent and any pre-existing SQLite sidecars before SQLite
+        # can open them; new sidecars inherit the protected directory DACL.
+        _secure_windows_database_files(data_dir, database_path)
     connection = sqlite3.connect(database_path, timeout=10)
     try:
         if os.name != "nt":
             os.chmod(database_path, 0o600)
+        else:
+            try:
+                secure_file(database_path)
+            except WindowsACLUnavailable as exc:
+                connection.close()
+                raise RuntimeError("The Windows local database file ACL could not be secured.") from exc
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
@@ -69,6 +129,12 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
         return {"ok": False, "detail": "Database file does not exist.", "schema_version": 0}
     connection: sqlite3.Connection | None = None
     try:
+        _validate_database_paths(database_path.parent, database_path)
+        if os.name == "nt":
+            _secure_windows_database_files(database_path.parent, database_path)
+        else:
+            os.chmod(database_path.parent, 0o700)
+            os.chmod(database_path, 0o600)
         connection = sqlite3.connect(str(database_path), timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
@@ -82,8 +148,8 @@ def verify_database_integrity(*, quick: bool = True) -> dict[str, Any]:
             schema_version = int(version_row["version"]) if version_row else 0
         except sqlite3.Error:
             schema_version = 0
-    except sqlite3.Error as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}", "schema_version": 0}
+    except (sqlite3.Error, RuntimeError, OSError) as exc:
+        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"[:500], "schema_version": 0}
     finally:
         if connection is not None:
             connection.close()

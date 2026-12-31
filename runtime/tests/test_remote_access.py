@@ -146,6 +146,10 @@ def test_cli_start_gates_non_loopback_binding(
         ran["host"] = kwargs.get("host", "")
 
     monkeypatch.setattr("uvicorn.run", fake_run)
+    # This test verifies the CLI's remote-access security gate, not the host
+    # operating system's ability to bind wildcard interfaces. Keep the socket
+    # capability check covered separately and make this unit test deterministic.
+    monkeypatch.setattr(cli, "_port_available", lambda host, port: True)
     code = cli.cmd_start(argparse.Namespace(host="0.0.0.0", port=8765, force=True))
     assert code == 0
     assert ran["host"] == "0.0.0.0"

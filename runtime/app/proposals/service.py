@@ -141,6 +141,7 @@ def create_proposal(
     summary: str = "",
     run_id: str | None = None,
     task_id: str | None = None,
+    expected_base_sha: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     """Persist a proposed set of file changes. Never writes project files."""
     get_project(project_id)
@@ -150,6 +151,7 @@ def create_proposal(
         raise ProposalError(f"A proposal can include at most {MAX_FILES_PER_PROPOSAL} files.")
 
     base_sha: dict[str, str] | None = None
+    seen_paths: set[str] = set()
     total_bytes = 0
     for item in files:
         if not isinstance(item, dict):
@@ -158,6 +160,9 @@ def create_proposal(
         if not isinstance(raw_path, str):
             raise ProposalError("Each proposed file needs a path.")
         normalized = normalize_workspace_relative_path(raw_path)
+        if normalized in seen_paths:
+            raise ProposalError(f"Duplicate path in proposal: {normalized}")
+        seen_paths.add(normalized)
         action = str(item.get("action") or "write")
         if action not in {"write", "delete"}:
             raise ProposalError(f"Unsupported proposal action: {action}")
@@ -175,6 +180,15 @@ def create_proposal(
             raise ProposalError(str(exc)) from exc
         if info["exists"] and not info["is_file"]:
             raise ProposalError(f"Path is not a regular file: {normalized}")
+        if expected_base_sha is not None:
+            if normalized not in expected_base_sha:
+                raise ProposalError(f"No expected base was provided for: {normalized}")
+            current_base = info["sha256"] if info["is_file"] else None
+            expected_base = expected_base_sha[normalized]
+            if (current_base or None) != (expected_base or None):
+                raise WorkspaceConflictError(
+                    f"Project file changed during proposal preparation: {normalized}"
+                )
         base_sha = base_sha or {}
         base_sha[normalized] = info["sha256"] or ""
 
@@ -281,9 +295,30 @@ def preview_proposal(proposal_id: str) -> dict[str, Any]:
                 lineterm="",
             )
         )
+        with get_connection() as connection:
+            competing_rows = connection.execute(
+                """
+                SELECT p.id, p.title, p.status
+                FROM proposals p
+                JOIN proposal_changes pc ON pc.proposal_id = p.id
+                WHERE p.project_id = ?
+                  AND p.id != ?
+                  AND pc.path = ?
+                  AND p.status IN ('pending', 'conflict', 'partially_applied')
+                  AND pc.status IN ('pending', 'conflict', 'failed')
+                ORDER BY p.created_at ASC
+                LIMIT 20
+                """,
+                (proposal["project_id"], proposal_id, change["path"]),
+            ).fetchall()
+        proposal_conflicts = [
+            {"proposal_id": row["id"], "title": row["title"], "status": row["status"]}
+            for row in competing_rows
+        ]
         items.append(
             {
                 "path": change["path"],
+                "proposal_conflicts": proposal_conflicts,
                 "action": change["action"],
                 "rationale": change["rationale"],
                 "status": change["status"],
@@ -299,7 +334,9 @@ def preview_proposal(proposal_id: str) -> dict[str, Any]:
     return {
         "proposal": {key: value for key, value in proposal.items() if key != "changes"},
         "files": items,
-        "has_conflicts": any(item["conflicts"] for item in items),
+        "has_conflicts": any(
+            item["conflicts"] or item["proposal_conflicts"] for item in items
+        ),
     }
 
 
@@ -311,15 +348,46 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
         raise ProposalError("This proposal has already been applied.")
     if proposal["status"] == "rejected":
         raise ProposalError("This proposal was rejected and cannot be applied.")
-    try:
-        consume_approval(approval_id, "proposal_apply", proposal_id, {})
-    except ApprovalError as exc:
-        raise ProposalError(str(exc)) from exc
+
+    # Competing pending changes must be resolved before approval is consumed.
+    # This prevents two individually approved proposals from silently overwriting
+    # one another when they target the same project file.
+    with get_connection() as connection:
+        competing = connection.execute(
+            """
+            SELECT pc.path, p.id, p.title, p.status
+            FROM proposal_changes pc
+            JOIN proposals p ON p.id = pc.proposal_id
+            WHERE pc.proposal_id != ?
+              AND p.id != ?
+              AND p.project_id = ?
+              AND pc.path IN (
+                  SELECT own.path FROM proposal_changes own
+                  WHERE own.proposal_id = ?
+              )
+              AND p.status IN ('pending', 'conflict', 'partially_applied')
+              AND pc.status IN ('pending', 'conflict', 'failed')
+            ORDER BY pc.path, p.created_at ASC
+            LIMIT 50
+            """,
+            (proposal_id, proposal_id, project_id, proposal_id),
+        ).fetchall()
+    if competing:
+        details = [
+            {"path": row["path"], "proposal_id": row["id"], "title": row["title"], "status": row["status"]}
+            for row in competing
+        ]
+        raise ProposalError(
+            "Another unresolved proposal changes one or more of the same files. "
+            "Resolve the competing proposal before applying this change set."
+        )
 
     now = utc_now()
     changes = proposal["changes"]
     precheck: dict[str, str] = {}
     for change in changes:
+        if change["status"] == "applied":
+            continue
         try:
             info = inspect_workspace_file(project_id, change["path"])
         except (InvalidWorkspacePathError, WorkspaceFileTooLargeError, ProjectNotFoundError) as exc:
@@ -356,9 +424,18 @@ def apply_proposal(proposal_id: str, approval_id: str) -> dict[str, Any]:
         result["conflicts"] = precheck
         return result
 
+    # Consume the approval only after all non-mutating conflict checks pass.
+    # A stale proposal must remain retryable/reviewable without burning approval.
+    try:
+        consume_approval(approval_id, "proposal_apply", proposal_id, {})
+    except ApprovalError as exc:
+        raise ProposalError(str(exc)) from exc
+
     applied: list[str] = []
     failed: dict[str, str] = {}
     for change in changes:
+        if change["status"] == "applied":
+            continue
         try:
             if change["action"] == "write":
                 result = write_workspace_text_file(

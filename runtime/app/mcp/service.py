@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 from typing import Any
 
 import httpx
@@ -292,30 +293,49 @@ async def _await_response(process: asyncio.subprocess.Process, request_id: int, 
 
 
 async def _terminate(process: asyncio.subprocess.Process) -> None:
+    """Close an MCP session and ensure its isolated process group is gone."""
     try:
         if process.stdin is not None:
             process.stdin.close()
     except (BrokenPipeError, OSError):
         pass
-    if process.returncode is None:
+
+    # stdio sessions are launched with start_new_session=True, making the
+    # leader PID the process-group ID. Signal the whole group: terminating
+    # only the asyncio child leaves grandchildren running in the background.
+    if os.name == "posix":
         try:
-            await asyncio.wait_for(process.wait(), timeout=1.0)
-        except asyncio.TimeoutError:
-            try:
-                process.terminate()
-            except ProcessLookupError:
-                pass
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        if process.returncode is None:
             try:
                 await asyncio.wait_for(process.wait(), timeout=2.0)
             except asyncio.TimeoutError:
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=2.0)
-                except asyncio.TimeoutError:
-                    pass
+                pass
+        # The leader may already have exited while descendants ignored TERM.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=2.0)
+        except asyncio.TimeoutError:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+
+    if process.returncode is None:
+        try:
+            await asyncio.wait_for(process.wait(), timeout=2.0)
+        except asyncio.TimeoutError:
+            pass
 
 
 async def _start_session(command: str, args: list[str], timeout: float):

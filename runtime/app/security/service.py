@@ -59,7 +59,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "approvals",
             "name": "Approval gating",
             "state": "IMPLEMENTED AND VERIFIED",
-            "detail": "Applying proposals, deleting/renaming files, restoring or deleting backups, running terminal commands, MCP connections/tool calls, and credential deletion all require a single-use approval whose kind, subject, and payload must match exactly.",
+            "detail": "Applying proposals, deleting/renaming files, restoring or deleting backups, running terminal commands, MCP connections/tool calls, local Git commits and remote pushes, and credential deletion all require a single-use approval whose kind, subject, and payload must match exactly.",
         },
         {
             "id": "credential_vault",
@@ -91,7 +91,7 @@ def _controls() -> list[dict[str, Any]]:
             "id": "emergency_stop",
             "name": "Global emergency stop",
             "state": "IMPLEMENTED",
-            "detail": "Stops active agent runs, workflow runs, chat streams, one-shot sandboxed terminal processes, and interactive PTY sessions; blocks new execution and model calls until explicitly resumed.",
+            "detail": "Stops active agent runs, workflow runs, chat streams, one-shot sandboxed terminal processes, interactive PTY sessions, and OpenCode ACP sessions; blocks new execution and model calls until explicitly resumed.",
         },
         {
             "id": "audit_log",
@@ -132,6 +132,14 @@ def _controls() -> list[dict[str, Any]]:
     ]
 
 
+def _active_opencode_sessions() -> list[str]:
+    try:
+        from app.opencode_acp.service import active_session_ids
+    except Exception:
+        return []
+    return active_session_ids()
+
+
 def get_security_overview() -> dict[str, Any]:
     stop_active = is_global_stop()
     meta = get_setting(STOP_META_KEY, {}) or {}
@@ -145,6 +153,7 @@ def get_security_overview() -> dict[str, Any]:
         "active": {
             "agent_runs": active_run_ids(),
             "workflow_runs": active_workflow_run_ids(),
+            "opencode_sessions": _active_opencode_sessions(),
         },
         "counts": _counts(),
         "controls": _controls(),
@@ -322,10 +331,13 @@ async def trigger_global_stop(reason: str = "") -> dict[str, Any]:
     from app.terminal.interactive import close_all_sessions
     interactive_stopped = await close_all_sessions(reason="emergency_stop")
     workflow_cancelled = await cancel_all_workflow_runs()
+    from app.opencode_acp.service import cancel_all_opencode_sessions
+    opencode_stopped = await cancel_all_opencode_sessions(reason="emergency_stop")
     run_cancelled = await cancel_all_runs()
     return {
         "stopped": {
             "agent_runs": run_cancelled,
+            "opencode_sessions": opencode_stopped,
             "workflow_runs": workflow_cancelled,
             "chat_streams": chat_cancelled,
             "terminal_processes": terminal_stopped,

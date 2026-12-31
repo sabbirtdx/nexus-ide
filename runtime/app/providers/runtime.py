@@ -6,12 +6,67 @@ import time
 from typing import Any, AsyncIterator
 
 from app.core.settings import get_setting
+from app.approvals.service import ApprovalError, consume_approval, create_approval
 from app.providers.base import ChatMessage
 from app.providers.errors import ProviderError
 from app.providers.http import build_http_client
+from app.providers.models import requires_paid_approval
 from app.providers.service import build_adapter, mark_call_result
 from app.router.service import select_model
 from app.usage.service import check_budget, record_usage
+
+
+def _authorize_paid_candidate(
+    candidate: dict[str, Any],
+    *,
+    approval_id: str | None,
+    subject_id: str | None,
+    task_type: str,
+) -> None:
+    """Require a one-use approval bound to this exact provider/model and task."""
+    pricing = candidate.get("pricing") if isinstance(candidate.get("pricing"), dict) else {}
+    prompt_price = pricing.get("prompt_per_million_usd")
+    completion_price = pricing.get("completion_per_million_usd")
+    if not requires_paid_approval(candidate.get("classification"), candidate.get("pricing")):
+        return
+    if not subject_id:
+        raise ProviderError("paid_approval_required", "Paid model use requires an approval subject.")
+    payload = {
+        "provider_id": candidate["provider_id"],
+        "model": candidate["model"],
+        "task_type": task_type,
+        "pricing": {
+            "prompt_per_million_usd": prompt_price,
+            "completion_per_million_usd": completion_price,
+        },
+    }
+    cost_note = (
+        "pricing unknown"
+        if not isinstance(prompt_price, (int, float))
+        or not isinstance(completion_price, (int, float))
+        or prompt_price < 0
+        or completion_price < 0
+        else f"${prompt_price}/M prompt, ${completion_price}/M completion"
+    )
+    if not approval_id:
+        request = create_approval(
+            "paid_usage",
+            subject_id,
+            payload=payload,
+            reason=(
+                f"Paid or unpriced hosted model requested: "
+                f"{candidate.get('provider_name', candidate['provider_id'])} / {candidate['model']} ({cost_note})"
+            ),
+        )
+        raise ProviderError(
+            "paid_approval_required",
+            f"Paid model use is paused. Review and approve request {request['id']} in Approvals, then retry this exact task.",
+            approval_id=str(request["id"]),
+        )
+    try:
+        consume_approval(approval_id, "paid_usage", subject_id, payload)
+    except ApprovalError as exc:
+        raise ProviderError("paid_approval_required", str(exc)) from exc
 
 
 def _ordered_candidates(
@@ -53,6 +108,9 @@ async def complete_with_router(
     temperature: float = 0.2,
     kind: str = "chat",
     reference_id: str | None = None,
+    mode: str = "pro",
+    approval_id: str | None = None,
+    enforce_paid_approval: bool = True,
 ) -> dict[str, Any]:
     if get_setting("system.global_stop", False):
         raise ProviderError(
@@ -67,6 +125,7 @@ async def complete_with_router(
         requires_tools=requires_tools,
         manual_provider=manual_provider,
         manual_model=manual_model,
+        mode=mode,
     )
     selected = decision.get("selected")
     if selected is None:
@@ -88,6 +147,8 @@ async def complete_with_router(
             budget = check_budget(project_id, task_id)
             if not budget["allowed"]:
                 raise ProviderError("budget", budget["reason"])
+        if enforce_paid_approval:
+            _authorize_paid_candidate(candidate, approval_id=approval_id, subject_id=reference_id or task_id or project_id, task_type=task_type)
         adapter = build_adapter(candidate["provider_id"])
         started = time.monotonic()
         try:
@@ -101,7 +162,13 @@ async def complete_with_router(
                 )
         except ProviderError as exc:
             latency_ms = int((time.monotonic() - started) * 1000)
-            mark_call_result(candidate["provider_id"], False, latency_ms, exc.message)
+            mark_call_result(
+                candidate["provider_id"],
+                False,
+                latency_ms,
+                exc.message,
+                model=candidate["model"],
+            )
             prior_attempts.append(
                 {"provider_id": candidate["provider_id"], "model": candidate["model"], "error": exc.message}
             )
@@ -111,7 +178,7 @@ async def complete_with_router(
             raise
         latency_ms = int((time.monotonic() - started) * 1000)
         chosen = candidate
-        mark_call_result(candidate["provider_id"], True, latency_ms)
+        mark_call_result(candidate["provider_id"], True, latency_ms, model=candidate["model"])
         break
     if result is None:  # pragma: no cover - loop always returns or raises
         raise ProviderError("policy", "No eligible AI model is available.")
@@ -146,6 +213,8 @@ async def stream_with_router(
     temperature: float = 0.2,
     kind: str = "chat",
     reference_id: str | None = None,
+    mode: str = "pro",
+    approval_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     if get_setting("system.global_stop", False):
         yield {
@@ -159,6 +228,7 @@ async def stream_with_router(
         project_id=project_id,
         manual_provider=manual_provider,
         manual_model=manual_model,
+        mode=mode,
     )
     selected = decision.get("selected")
     if selected is None:
@@ -196,6 +266,11 @@ async def stream_with_router(
                 "provider_name": candidate.get("provider_name", candidate["provider_id"]),
                 "model": candidate["model"],
             }
+        try:
+            _authorize_paid_candidate(candidate, approval_id=approval_id, subject_id=reference_id or project_id, task_type=task_type)
+        except ProviderError as exc:
+            yield {"type": "error", "code": exc.code, "message": exc.message}
+            return
         adapter = build_adapter(candidate["provider_id"])
         yield {
             "type": "meta",
@@ -229,7 +304,12 @@ async def stream_with_router(
                             reference_id=reference_id,
                         )
                         recorded = True
-                        mark_call_result(candidate["provider_id"], True, int((time.monotonic() - started) * 1000))
+                        mark_call_result(
+                            candidate["provider_id"],
+                            True,
+                            int((time.monotonic() - started) * 1000),
+                            model=candidate["model"],
+                        )
                         yield {"type": "usage", "usage": usage, "usage_event": usage_event}
                     elif event.get("type") == "done":
                         yield {
@@ -240,7 +320,13 @@ async def stream_with_router(
                     else:
                         yield event
         except ProviderError as exc:
-            mark_call_result(candidate["provider_id"], False, int((time.monotonic() - started) * 1000), exc.message)
+            mark_call_result(
+                candidate["provider_id"],
+                False,
+                int((time.monotonic() - started) * 1000),
+                exc.message,
+                model=candidate["model"],
+            )
             prior_attempts.append(
                 {"provider_id": candidate["provider_id"], "model": candidate["model"], "error": exc.message}
             )
@@ -250,7 +336,13 @@ async def stream_with_router(
             yield {"type": "error", "code": exc.code, "message": exc.message}
             return
         except Exception as exc:  # pragma: no cover - defensive; never leak raw error details
-            mark_call_result(candidate["provider_id"], False, int((time.monotonic() - started) * 1000), type(exc).__name__)
+            mark_call_result(
+                candidate["provider_id"],
+                False,
+                int((time.monotonic() - started) * 1000),
+                type(exc).__name__,
+                model=candidate["model"],
+            )
             yield {"type": "error", "code": "internal", "message": "The model stream failed unexpectedly."}
             return
         if not recorded:

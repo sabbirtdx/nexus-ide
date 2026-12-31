@@ -17,7 +17,7 @@ from app.providers.base import (
     normalize_usage,
 )
 from app.providers.errors import ProviderError
-from app.providers.models import coerce_context_window, model_record
+from app.providers.models import coerce_context_window, gemini_free_tier_pricing, model_record
 
 
 class GeminiAdapter(BaseAdapter):
@@ -86,6 +86,7 @@ class GeminiAdapter(BaseAdapter):
                     name=str(item.get("displayName") or model_id),
                     context_window=coerce_context_window(item.get("inputTokenLimit")),
                     capabilities=explicit,
+                    pricing=gemini_free_tier_pricing(model_id),
                 )
             )
         models.sort(key=lambda record: record["id"])

@@ -12,7 +12,7 @@ import sqlite3
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -25,6 +25,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.settings import get_setting, set_setting
 from app.core.utils import json_dumps, json_loads, new_id, redact_text, truncate, utc_now
+from app.core.windows_acl import is_reparse_point, secure_directory, secure_file, WindowsACLUnavailable
 from app.database.connection import (
     get_connection,
     get_data_dir,
@@ -69,13 +70,32 @@ def _backups_dir() -> Path:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         os.chmod(path, 0o700)
+    else:
+        try:
+            secure_directory(path.parent)
+            secure_directory(path)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows backup directory ACL could not be secured.") from exc
     return path
 
 
 def _backup_path(filename: str) -> Path:
-    candidate = (_backups_dir() / Path(filename).name).resolve()
-    if candidate.parent != _backups_dir().resolve():
+    backups_dir = _backups_dir().resolve()
+    lexical_candidate = backups_dir / Path(filename).name
+    if lexical_candidate.parent != backups_dir:
         raise BackupError("Invalid backup filename.")
+    # Check the directory entry before resolve(); resolving first would follow a
+    # symlink/junction and hide the fact that the backup path itself is unsafe.
+    if is_reparse_point(lexical_candidate):
+        raise BackupError("Backup files cannot be symbolic links or reparse points.")
+    candidate = lexical_candidate.resolve()
+    if candidate.parent != backups_dir:
+        raise BackupError("Invalid backup filename.")
+    if os.name == "nt" and candidate.exists():
+        try:
+            secure_file(candidate)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows backup file ACL could not be secured.") from exc
     return candidate
 
 
@@ -207,24 +227,46 @@ def _collect_workspace_files(include_secrets: bool) -> tuple[list[tuple[Path, st
     total_bytes = 0
     if not workspace_root.exists():
         return files, 0, 0
+    if is_reparse_point(workspace_root):
+        raise BackupError("Workspace root cannot be a symbolic link or reparse point.")
+    if os.name == "nt":
+        try:
+            secure_directory(workspace_root)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows workspace root ACL could not be secured for backup.") from exc
     for project_dir in sorted(workspace_root.iterdir()):
-        if not project_dir.is_dir() or project_dir.is_symlink():
+        if not project_dir.is_dir() or is_reparse_point(project_dir):
             continue
+        if os.name == "nt":
+            try:
+                secure_directory(project_dir)
+            except WindowsACLUnavailable as exc:
+                raise BackupError("A Windows project workspace ACL could not be secured for backup.") from exc
         for current, directory_names, file_names in os.walk(project_dir, followlinks=False):
             current_path = Path(current)
             kept: list[str] = []
             for name in sorted(directory_names):
                 child = current_path / name
-                if _skip_name(name, include_secrets) or child.is_symlink():
+                if _skip_name(name, include_secrets) or is_reparse_point(child):
                     continue
+                if os.name == "nt":
+                    try:
+                        secure_directory(child)
+                    except WindowsACLUnavailable as exc:
+                        raise BackupError("A Windows workspace directory ACL could not be secured for backup.") from exc
                 kept.append(name)
             directory_names[:] = kept
             for name in sorted(file_names):
                 if _skip_name(name, include_secrets):
                     continue
                 path = current_path / name
-                if path.is_symlink() or not path.is_file():
+                if is_reparse_point(path) or not path.is_file():
                     continue
+                if os.name == "nt":
+                    try:
+                        secure_file(path)
+                    except WindowsACLUnavailable as exc:
+                        raise BackupError("A Windows workspace file ACL could not be secured for backup.") from exc
                 try:
                     size = path.stat().st_size
                 except OSError:
@@ -250,6 +292,14 @@ def _snapshot_database(include_secrets: bool) -> bytes:
     source_path = get_database_path()
     with tempfile.NamedTemporaryFile(prefix="nexus-db-snapshot-", suffix=".sqlite3", delete=False) as handle:
         temp_path = Path(handle.name)
+    if os.name == "nt":
+        try:
+            secure_file(temp_path)
+        except WindowsACLUnavailable as exc:
+            temp_path.unlink(missing_ok=True)
+            raise BackupError("The Windows database snapshot ACL could not be secured.") from exc
+    else:
+        os.chmod(temp_path, 0o600)
     try:
         source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
         destination = sqlite3.connect(str(temp_path))
@@ -379,29 +429,52 @@ def create_backup(
             "workspace_files": [],
         }
 
-        archive_buffer = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024, mode="w+b")
+        # Keep the temporary plaintext ZIP inside the already-protected backup
+        # directory. SpooledTemporaryFile may spill into a shared OS temp folder.
+        with tempfile.NamedTemporaryFile(
+            prefix=".nexus-archive-", suffix=".tmp", dir=backups_dir, delete=False
+        ) as temp_archive:
+            archive_temp_path = Path(temp_archive.name)
+        if os.name == "nt":
+            try:
+                secure_file(archive_temp_path)
+            except WindowsACLUnavailable as exc:
+                archive_temp_path.unlink(missing_ok=True)
+                raise BackupError("The Windows temporary backup archive ACL could not be secured.") from exc
+        else:
+            os.chmod(archive_temp_path, 0o600)
         try:
-            with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr(DB_ENTRY, db_bytes)
-                for path, arcname in workspace_files:
-                    try:
-                        raw = path.read_bytes()
-                    except OSError as exc:
-                        raise BackupError(f"Could not read workspace file during backup: {exc}") from exc
-                    archive.writestr(arcname, raw)
-                    manifest["workspace_files"].append(
-                        {"path": arcname, "size": len(raw), "sha256": _sha256_hex(raw)}
-                    )
-                if include_secrets:
-                    vault_key_path = get_data_dir() / "vault.key"
-                    if vault_key_path.exists():
-                        archive.writestr(VAULT_KEY_ENTRY, vault_key_path.read_bytes())
-                        manifest["vault_key_included"] = True
-                archive.writestr(MANIFEST_ENTRY, json_dumps(manifest))
-            archive_buffer.seek(0)
-            archive_bytes = archive_buffer.read()
+            with archive_temp_path.open("w+b") as archive_buffer:
+                with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                    archive.writestr(DB_ENTRY, db_bytes)
+                    for path, arcname in workspace_files:
+                        try:
+                            raw = path.read_bytes()
+                        except OSError as exc:
+                            raise BackupError(f"Could not read workspace file during backup: {exc}") from exc
+                        archive.writestr(arcname, raw)
+                        manifest["workspace_files"].append(
+                            {"path": arcname, "size": len(raw), "sha256": _sha256_hex(raw)}
+                        )
+                    if include_secrets:
+                        vault_key_path = get_data_dir() / "vault.key"
+                        if is_reparse_point(vault_key_path):
+                            raise BackupError("The vault key cannot be a symbolic link or reparse point.")
+                        if vault_key_path.exists():
+                            if os.name == "nt":
+                                try:
+                                    secure_file(vault_key_path)
+                                except WindowsACLUnavailable as exc:
+                                    raise BackupError("The Windows vault key ACL could not be secured for backup.") from exc
+                            archive.writestr(VAULT_KEY_ENTRY, vault_key_path.read_bytes())
+                            manifest["vault_key_included"] = True
+                    archive.writestr(MANIFEST_ENTRY, json_dumps(manifest))
+                archive_buffer.flush()
+                os.fsync(archive_buffer.fileno())
+                archive_buffer.seek(0)
+                archive_bytes = archive_buffer.read()
         finally:
-            archive_buffer.close()
+            archive_temp_path.unlink(missing_ok=True)
 
         final_bytes = _encrypt_payload(archive_bytes, passphrase) if passphrase else archive_bytes
         digest = _sha256_hex(final_bytes)
@@ -414,6 +487,8 @@ def create_backup(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_target, target)
+        if os.name == "nt":
+            secure_file(target)
         summary = _manifest_summary(manifest)
         with get_connection() as connection:
             connection.execute(
@@ -536,7 +611,16 @@ def _verify_protected_file(backup_id: str, passphrase: str | None) -> tuple[dict
             bad_files = 0
             for item in manifest["workspace_files"]:
                 entry = item.get("path", "")
-                if not isinstance(entry, str) or entry.startswith("/") or ".." in Path(entry).parts or not entry.startswith("workspaces/"):
+                entry_parts = entry.split("/") if isinstance(entry, str) else []
+                if (
+                    not isinstance(entry, str)
+                    or not entry.startswith("workspaces/")
+                    or entry.startswith("/")
+                    or "\\" in entry
+                    or "\x00" in entry
+                    or PureWindowsPath(entry).drive
+                    or any(part in {"", ".", ".."} for part in entry_parts)
+                ):
                     bad_files += 1
                     continue
                 if entry not in names:
@@ -554,8 +638,19 @@ def _verify_protected_file(backup_id: str, passphrase: str | None) -> tuple[dict
                 add("vault_key", VAULT_KEY_ENTRY in names, "Vault key entry is present.")
 
             with tempfile.NamedTemporaryFile(prefix="nexus-verify-", suffix=".sqlite3", delete=False) as handle:
-                handle.write(db_raw)
                 verify_db_path = Path(handle.name)
+            if os.name == "nt":
+                try:
+                    secure_file(verify_db_path)
+                except WindowsACLUnavailable as exc:
+                    verify_db_path.unlink(missing_ok=True)
+                    raise BackupError("The Windows backup verification database ACL could not be secured.") from exc
+            else:
+                os.chmod(verify_db_path, 0o600)
+            with verify_db_path.open("wb") as handle:
+                handle.write(db_raw)
+                handle.flush()
+                os.fsync(handle.fileno())
             try:
                 conn = sqlite3.connect(str(verify_db_path))
                 try:
@@ -655,9 +750,24 @@ def _extract_workspace_entries(archive_bytes: bytes, manifest: dict[str, Any]) -
 
 
 def _safe_project_destination(project_root: Path, relative_parts: list[str]) -> Path:
-    if any(part in {"", ".", ".."} or part.startswith("/") for part in relative_parts):
+    if any(
+        part in {"", ".", ".."}
+        or part.startswith("/")
+        or "\\" in part
+        or "\x00" in part
+        or ":" in part
+        or PureWindowsPath(part).drive
+        for part in relative_parts
+    ):
         raise BackupError("Backup contains an unsafe workspace path.")
+    cursor = project_root
+    for part in relative_parts[:-1]:
+        cursor = cursor / part
+        if is_reparse_point(cursor):
+            raise BackupError("Backup restore path contains a symbolic link or reparse point.")
     destination = project_root.joinpath(*relative_parts)
+    if is_reparse_point(destination):
+        raise BackupError("Backup restore destination cannot be a symbolic link or reparse point.")
     resolved_parent = destination.parent.resolve()
     root_resolved = project_root.resolve()
     if resolved_parent != root_resolved and root_resolved not in resolved_parent.parents:
@@ -665,17 +775,54 @@ def _safe_project_destination(project_root: Path, relative_parts: list[str]) -> 
     return destination
 
 
+def _secure_workspace_directory_chain(root: Path, target: Path) -> None:
+    """Create and protect each directory in a restore path on every platform."""
+    relative = target.relative_to(root)
+    current = root
+    if os.name == "nt":
+        try:
+            secure_directory(root)
+            for part in relative.parts:
+                current = current / part
+                if is_reparse_point(current):
+                    raise BackupError("Restore path contains a Windows reparse point.")
+                current.mkdir(exist_ok=True)
+                secure_directory(current)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows workspace restore directory ACL could not be secured.") from exc
+        return
+    for part in relative.parts:
+        current = current / part
+        if is_reparse_point(current):
+            raise BackupError("Restore path contains a symbolic link.")
+        current.mkdir(exist_ok=True, mode=0o700)
+        os.chmod(current, 0o700)
+
+
 def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id: str | None) -> dict[str, Any]:
     workspace_root = get_workspace_root()
-    workspace_root.mkdir(parents=True, exist_ok=True)
+    if is_reparse_point(workspace_root):
+        raise BackupError("Workspace root cannot be a symbolic link or reparse point.")
+    workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(workspace_root, 0o700)
+    if os.name == "nt":
+        try:
+            secure_directory(workspace_root)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows workspace root ACL could not be secured.") from exc
     written = 0
     removed = 0
     if scope == "project":
         assert project_id is not None
-        project_root = (workspace_root / project_id).resolve()
+        raw_project_root = workspace_root / project_id
+        if is_reparse_point(raw_project_root):
+            raise BackupError("Project workspace cannot be a symbolic link or reparse point.")
+        project_root = raw_project_root.resolve()
         if project_root.parent != workspace_root.resolve():
             raise BackupError("Invalid project workspace path.")
         project_root.mkdir(parents=True, exist_ok=True)
+        _secure_workspace_directory_chain(workspace_root, project_root)
         restored_paths: set[str] = set()
         for arcname, data in entries:
             suffix = arcname[len("workspaces/") :]
@@ -684,33 +831,60 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
                 continue
             relative_parts = parts[1:]
             destination = _safe_project_destination(project_root, relative_parts)
-            if destination.is_symlink():
-                destination.unlink()
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            temp_file = destination.parent / f".{destination.name}.nexus-restore"
+            _secure_workspace_directory_chain(project_root, destination.parent)
+            if is_reparse_point(destination):
+                raise BackupError("Restore destination cannot be a reparse point.")
+            temp_file = destination.parent / f".{destination.name}.nexus-restore-{new_id()[:8]}"
             temp_file.write_bytes(data)
+            if os.name != "nt":
+                os.chmod(temp_file, 0o600)
+            if os.name == "nt":
+                try:
+                    secure_file(temp_file)
+                except WindowsACLUnavailable as exc:
+                    raise BackupError("The Windows restored workspace file ACL could not be secured.") from exc
             os.replace(temp_file, destination)
+            if os.name == "nt":
+                try:
+                    secure_file(destination)
+                except WindowsACLUnavailable as exc:
+                    raise BackupError("The Windows restored workspace file ACL could not be verified.") from exc
             restored_paths.add(destination.relative_to(project_root).as_posix())
             written += 1
         for current, directory_names, file_names in os.walk(project_root, followlinks=False):
             current_path = Path(current)
-            directory_names[:] = [name for name in directory_names if not _skip_name(name, True)]
+            directory_names[:] = [
+                name for name in directory_names
+                if not _skip_name(name, True)
+                and not is_reparse_point(current_path / name)
+            ]
             for name in file_names:
                 if _skip_name(name, True):
                     continue
                 path = current_path / name
-                if path.is_symlink():
-                    path.unlink()
+                if is_reparse_point(path):
                     continue
                 relative = path.relative_to(project_root).as_posix()
                 if relative not in restored_paths:
+                    if os.name == "nt":
+                        try:
+                            secure_file(path)
+                        except WindowsACLUnavailable as exc:
+                            raise BackupError("The Windows workspace file ACL could not be secured before cleanup.") from exc
                     path.unlink()
                     removed += 1
         return {"files_written": written, "files_removed": removed, "projects_restored": 1}
 
     staging = workspace_root.parent / f".{workspace_root.name}-restore-{new_id()[:8]}"
     backup_old = workspace_root.parent / f".{workspace_root.name}-pre-restore-{new_id()[:8]}"
-    staging.mkdir(parents=True, exist_ok=True)
+    staging.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(staging, 0o700)
+    if os.name == "nt":
+        try:
+            secure_directory(staging)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows restore staging directory ACL could not be secured.") from exc
     try:
         for arcname, data in entries:
             suffix = arcname[len("workspaces/") :]
@@ -718,8 +892,17 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
             if len(parts) < 2:
                 continue
             destination = _safe_project_destination(staging, parts)
-            destination.parent.mkdir(parents=True, exist_ok=True)
+            _secure_workspace_directory_chain(staging, destination.parent)
+            if is_reparse_point(destination):
+                raise BackupError("Restore destination cannot be a reparse point.")
             destination.write_bytes(data)
+            if os.name != "nt":
+                os.chmod(destination, 0o600)
+            if os.name == "nt":
+                try:
+                    secure_file(destination)
+                except WindowsACLUnavailable as exc:
+                    raise BackupError("The Windows restored workspace file ACL could not be verified.") from exc
             written += 1
         old_moved = False
         if workspace_root.exists():
@@ -727,8 +910,14 @@ def _restore_workspaces(entries: list[tuple[str, bytes]], scope: str, project_id
             old_moved = True
         try:
             os.replace(staging, workspace_root)
-        except OSError:
-            if old_moved and not workspace_root.exists():
+            if os.name == "nt":
+                secure_directory(workspace_root)
+        except Exception:
+            # If the new tree was already moved into place but its ACL check
+            # failed, remove it and put the original workspace back.
+            if workspace_root.exists():
+                shutil.rmtree(workspace_root, ignore_errors=True)
+            if old_moved and backup_old.exists():
                 os.replace(backup_old, workspace_root)
             raise
         if old_moved:
@@ -746,19 +935,28 @@ def _restore_database(archive_bytes: bytes) -> None:
     with zipfile.ZipFile(io.BytesIO(archive_bytes), "r") as archive:
         db_bytes = archive.read(DB_ENTRY)
     with tempfile.NamedTemporaryFile(prefix="nexus-restore-", suffix=".sqlite3", delete=False) as handle:
-        handle.write(db_bytes)
         staged_path = Path(handle.name)
+    if os.name == "nt":
+        try:
+            secure_file(staged_path)
+        except WindowsACLUnavailable as exc:
+            staged_path.unlink(missing_ok=True)
+            raise BackupError("The Windows staged database ACL could not be secured.") from exc
+    else:
+        os.chmod(staged_path, 0o600)
+    with staged_path.open("wb") as handle:
+        handle.write(db_bytes)
+        handle.flush()
+        os.fsync(handle.fileno())
     try:
         source = sqlite3.connect(str(staged_path))
-        destination = sqlite3.connect(str(get_database_path()), timeout=10)
         try:
             check = source.execute("PRAGMA integrity_check").fetchone()
             if not check or str(check[0]).lower() != "ok":
                 raise BackupError("Refusing to restore: backup database failed integrity_check.")
-            source.backup(destination)
-            destination.commit()
+            with get_connection() as destination:
+                source.backup(destination)
         finally:
-            destination.close()
             source.close()
     finally:
         staged_path.unlink(missing_ok=True)
@@ -773,13 +971,26 @@ def _restore_vault_key(archive_bytes: bytes, manifest: dict[str, Any]) -> bool:
         key_bytes = archive.read(VAULT_KEY_ENTRY)
     key_path = get_data_dir() / "vault.key"
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = key_path.with_suffix(".key.restore")
+    if os.name == "nt":
+        try:
+            secure_directory(key_path.parent)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows vault directory ACL could not be secured before restore.") from exc
+    temp_path = key_path.with_name(f".vault-key-restore-{new_id()[:8]}")
     temp_path.write_bytes(key_bytes)
-    try:
+    if os.name == "nt":
+        try:
+            secure_file(temp_path)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows restored vault key ACL could not be secured.") from exc
+    else:
         os.chmod(temp_path, 0o600)
-    except OSError:
-        pass
     os.replace(temp_path, key_path)
+    if os.name == "nt":
+        try:
+            secure_file(key_path)
+        except WindowsACLUnavailable as exc:
+            raise BackupError("The Windows restored vault key ACL could not be verified.") from exc
     return True
 
 
